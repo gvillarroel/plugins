@@ -1,11 +1,13 @@
 ---
 name: knowledge-catalog-curator
-description: Explore GCP Knowledge Catalog, profile datasets and documents, compare taxonomy concepts with the native Open Ontologies engine, and review metadata or synthetic lineage before human-approved publication. Use for catalog curation and the bundled Claude/MCP review tool.
+description: Explore GCP Knowledge Catalog, manage distinct domains, use scoped Google catalog skills, profile datasets and documents, and review metadata, ontology evidence or lineage before publication.
 ---
 
 # Knowledge Catalog Curator
 
-Use the bundled Python runtime and English Colorset 1 interfaces to turn source
+The Semantic Curation plugin maintains a customizable operating guide under `kc-knowledge-catalog-curator`. In a plugin session, follow that guide for domain curation. Desktop MCP clients can read it at `kc://skills/kc-knowledge-catalog-curator/SKILL.md`. The standalone installation commands below also work from this distribution.
+
+Use the bundled Python runtime and review interfaces to turn source
 evidence into reviewable metadata. Keep actual catalog resources, synthetic
 lineage, suggested concepts, and human decisions distinct.
 
@@ -31,7 +33,34 @@ For direct Python snippets, use the returned interpreter with `-I` so host
 Read [installation.md](references/installation.md) for GitHub installation,
 Claude Code/Desktop registration, engine setup, migration, and removal.
 
+## Work in one catalog domain
+
+Use the English domain workspace when the user needs a directory, graph, source
+inventory or governance of multiple domains. Start with `list_domains`, select an
+explicit ID, and keep that ID on every subsequent read and edit. Read
+[the domain guide](references/domains.md) for lifecycle, Google skills and the
+portable domain plugin. See [host setup](references/domain-hosts.md) for the
+local Codex or Claude Code plugin and the remote ChatGPT or Claude connection.
+The Google Cloud control uses gcloud or ADC on the server. Discover domains by
+project and region. Read synchronized source metadata through Google's remote
+MCP with `google_mcp_entry`, which rechecks domain membership. Creating a live
+Google domain requires writes enabled for the selected project and region.
+
+For a graph request, render the native card with `open_domain` or `list_domains`.
+Use `compare_domains` for exact counts by category and the two explicit IDs.
+For a document-backed edit, read a stored passage with `read_domain_document`.
+Use `crawl_domain_documents` to acquire a new public source in the chosen domain.
+Use the semantic curation and ontology extraction skills to distinguish a term
+definition, a classification and an ontological relation. Preserve the source's
+own wording in the supporting quote. Preview the scoped batch with
+`preview_semantic_changes`; when the user requested an edit, apply that proposal
+with `apply_semantic_changes`. Reopen the domain to verify its revision and
+the visible evidence. The MCP prompts `compare_domain_inventories` and `improve_domain`
+guide this workflow in clients that support prompts.
+
 ## Curate one decision at a time
+
+For an ontology built from a topic's sources, follow the [source ontology and alignment workflow](references/source-ontologies.md). The extraction and curation skills guide the agent's semantic decisions. The catalog verifies the local evidence, stores the source graphs and applies the reviewed common model. Use this workflow when asked what different products share, which native concepts remain distinct, or how much of a corpus has been reviewed.
 
 - Inspect `status`, `inventory`, `search`, or `get` for catalog questions. Remote
   reads need a configured project/location and authorized user ADC.
@@ -47,7 +76,7 @@ Claude Code/Desktop registration, engine setup, migration, and removal.
   vocabulary constraints, host capabilities, and publication conditions.
 
 Make the next useful action visible without exposing all technical details at
-once. Preserve the English presentation and the included palette. A host's
+once. The review panels and domain workspace use English. A host's
 native chrome remains controlled by that host.
 
 ## Preserve decision boundaries

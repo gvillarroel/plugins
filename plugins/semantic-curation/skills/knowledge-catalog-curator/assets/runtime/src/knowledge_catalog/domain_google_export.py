@@ -1,0 +1,397 @@
+"""Prepare an offline Google import for a single revision and all of its cited document versions."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import tempfile
+from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from . import domain_create
+from .domain_provider import validate_binding
+from .domains import _string
+
+BQ = "https://bigquery.googleapis.com/bigquery/v2"
+KC = "https://dataplex.googleapis.com/v1"
+
+
+def _bytes(data, *, pretty=False):
+    return (
+        json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2 if pretty else None) + "\n"
+    ).encode()
+
+
+def _column(name, type="STRING", mode="REQUIRED", fields=None):
+    result = {"name": name, "type": type, "mode": mode}
+    if fields:
+        result["fields"] = fields
+    return result
+
+
+ITEM_SCHEMA = [
+    _column("domain_id"),
+    _column("revision", "INTEGER"),
+    *(
+        _column(k)
+        for k in (
+            "kind",
+            "id",
+            "title",
+            "subtype",
+            "description",
+            "reference",
+            "access",
+            "operator_id",
+            "origin",
+        )
+    ),
+    _column(
+        "evidence",
+        "RECORD",
+        "NULLABLE",
+        [
+            *(_column(k) for k in ("source_id", "sha256", "url", "locator", "quote")),
+            _column("relation", mode="NULLABLE"),
+            _column("target_id", mode="NULLABLE"),
+        ],
+    ),
+]
+ASSESSMENT_SCHEMA = ITEM_SCHEMA + [
+    _column("assessment", "RECORD", "NULLABLE", [_column("subject_id"), _column("state")])
+]
+DOC_SCHEMA = [
+    _column("domain_id"),
+    _column("revision", "INTEGER"),
+    *(_column(k) for k in ("source_id", "title", "url", "language", "sha256")),
+    _column("fetched_at", "TIMESTAMP"),
+    _column("current", "BOOLEAN"),
+    _column("passages", "RECORD", "REPEATED", [_column("locator"), _column("text")]),
+]
+ONTOLOGY_SCHEMA = [
+    _column("domain_id"), _column("revision", "INTEGER"), _column("topic_id"),
+    _column("section"), _column("position", "INTEGER"), _column("payload"),
+]
+GLOSSARY_SUPPORT_SCHEMA = [
+    _column("domain_id"),_column("revision","INTEGER"),_column("term_id"),_column("claim_id"),
+    _column("reviewed_revision","INTEGER"),_column("reviewed_definition"),_column("definition_sha256"),_column("question"),
+    _column("witnesses","RECORD","REPEATED",[_column(k) for k in ("domain_id","source_id","sha256","locator","quote")]),
+]
+
+
+def ontology_rows(common, bundles):
+    """One independently queryable row for each source graph, alignment and domain concept."""
+    result = []
+    for topic_id, bundle in sorted(bundles.items()):
+        def add(section, values):
+            for n, value in enumerate(values):
+                result.append({**common, "topic_id": topic_id, "section": section, "position": n,
+                               "payload": json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))})
+
+        model = bundle["model"]
+        add("analysis", [{k: v for k, v in bundle.items() if k not in ("model", "sources", "patterns")}])
+        add("model", [{k: v for k, v in model.items() if k not in ("concepts", "mappings", "relations")}])
+        for key in ("concepts", "mappings", "relations"):
+            add(key, model[key])
+        add("sources", bundle["sources"])
+        add("patterns", bundle.get("patterns", []))
+    return result
+
+
+def _rows(store, domain_id, *, include_ontologies=False, include_support=False):
+    from .domain_glossary_support import glossary_support_rows
+    from .domain_ontology import current_ontology_models, ontology_document_versions
+
+    with store._transaction() as conn:
+        snapshot = store._snapshot(conn, domain_id)
+        domain = snapshot["domain"]
+        common = {"domain_id": domain_id, "revision": domain["revision"]}
+        items = []
+        for item in snapshot["items"]:
+            items.append({**common, **{f["name"]: item[f["name"]] for f in ASSESSMENT_SCHEMA if f["name"] in item}})
+        docs = conn.execute(
+            """SELECT d.* FROM domain_documents d WHERE d.domain_id=? AND (
+                            d.current=1 OR EXISTS (SELECT 1 FROM semantic_evidence e
+                            WHERE e.domain_id=d.domain_id AND e.source_id=d.source_id AND e.sha256=d.sha256))
+                            ORDER BY d.source_id,d.sha256""",
+            (domain_id,),
+        )
+        versions = {(d["source_id"], d["sha256"]): d for d in docs}
+        support = glossary_support_rows(conn,domain_id)
+        required = ontology_document_versions(conn,domain_id) | {
+            (w["source_id"],w["sha256"]) for row in support for w in row["witnesses"]}
+        for source_id, digest in required - versions.keys():
+            doc = conn.execute("SELECT * FROM domain_documents WHERE domain_id=? AND source_id=? AND sha256=?",
+                               (domain_id, source_id, digest)).fetchone()
+            if not doc:
+                raise ValueError("A semantic record refers to a missing version of a source document.")
+            versions[source_id, digest] = doc
+        documents = [
+            {
+                **common,
+                **{k: d[k] for k in ("source_id", "title", "url", "language", "sha256", "fetched_at")},
+                "current": bool(d["current"]),
+                "passages": [{"locator": p["locator"], "text": p["text"]} for p in json.loads(d["passages"])],
+            }
+            for _, d in sorted(versions.items())
+        ]
+        result = (domain,items,documents)
+        if include_ontologies:
+            result += (ontology_rows(common,current_ontology_models(conn,domain_id)),)
+        if include_support:
+            result += ([{**common,**r} for r in support],)
+        return result
+
+
+def _request(method, url, body=None):
+    return {"method": method, "url": url, **({"body": body} if body is not None else {})}
+
+
+def _load(files, project, location, dataset, table, rows, schema, stamp):
+    data = b"".join(_bytes(row) for row in rows)
+    files[f"{table}.ndjson"] = data
+    files[f"{table}.schema.json"] = _bytes(schema, pretty=True)
+    target = {"projectId": project, "datasetId": dataset, "tableId": table}
+    path = f"{BQ}/projects/{project}/datasets/{dataset}/tables"
+    if not rows:
+        return {
+            "rows": 0,
+            "create": _request("POST", path, {"tableReference": target, "schema": {"fields": schema}}),
+            "verify": _request("GET", f"{path}/{table}"),
+        }
+    job_id = f"kc_{table}_{stamp}"
+    job = {
+        "jobReference": {"projectId": project, "location": location, "jobId": job_id},
+        "configuration": {
+            "load": {
+                "destinationTable": target,
+                "sourceFormat": "NEWLINE_DELIMITED_JSON",
+                "schema": {"fields": schema},
+                "createDisposition": "CREATE_IF_NEEDED",
+                "writeDisposition": "WRITE_EMPTY",
+                "maxBadRecords": 0,
+            }
+        },
+    }
+    files[f"{table}.job.json"] = _bytes(job, pretty=True)
+    boundary = f"kc_upload_{stamp}"
+    sep = b"--" + boundary.encode()
+    files[f"{table}.multipart"] = b"\r\n".join(
+        [
+            sep,
+            b"Content-Type: application/json; charset=UTF-8",
+            b"",
+            _bytes(job).rstrip(b"\n"),
+            sep,
+            b"Content-Type: application/octet-stream",
+            b"",
+            data,
+            sep + b"--",
+            b"",
+        ]
+    )
+    return {
+        "rows": len(rows),
+        "load": {
+            **_request(
+                "POST",
+                f"https://bigquery.googleapis.com/upload/bigquery/v2/projects/{project}/jobs?uploadType=multipart",
+            ),
+            "contentType": f'multipart/related; boundary="{boundary}"',
+            "bodyFile": f"{table}.multipart",
+        },
+        "poll": _request("GET", f"{BQ}/projects/{project}/jobs/{job_id}?location={location}"),
+        "verify": _request("GET", f"{path}/{table}"),
+    }
+
+
+def google_package(store, domain_id, project, location, *, google_domain_id=None, owner_name=None,
+                   include_published_projection=False):
+    """Build the trusted REST requests and data bytes from one consistent local revision."""
+    domain, items, docs, ontologies, support = _rows(store,domain_id,include_ontologies=True,include_support=True)
+    target_id = google_domain_id or (domain["binding"].rsplit("/", 1)[1] if domain["binding"] else domain_id)
+    parent = f"projects/{project}/locations/{location}"
+    binding = validate_binding(f"{parent}/dataDomains/{target_id}")
+    if domain["binding"] and binding != domain["binding"]:
+        raise ValueError("The destination must match the Google domain already linked to this workspace.")
+    if owner_name is not None:
+        owner_name = _string(owner_name, "owner", 200, True)
+    identity = [binding, domain, items, docs]
+    if ontologies:
+        identity.append(ontologies)
+    if support:
+        identity.append({"glossary_support_v1":support})
+    if include_published_projection:
+        from . import domain_google_projection as projection
+
+        identity.append({"published_projection":projection.VERSION})
+    fingerprint = hashlib.sha256(_bytes(identity)).hexdigest()
+    stamp = fingerprint[:24]
+    dataset = f"kc_{domain_id.replace('-', '_')}_r{domain['revision']}_{stamp[:12]}"
+    resource = f"//bigquery.googleapis.com/projects/{project}/datasets/{dataset}"
+    ds = f"{BQ}/projects/{project}/datasets"
+    remote = f"{KC}/{binding}"
+    binding_id = f"dataset-{stamp}"
+    bind = f"{remote}/bindings?dataDomainBindingId={binding_id}"
+    files = {}
+    item_schema = ASSESSMENT_SCHEMA if any(i.get("assessment") for i in items) else ITEM_SCHEMA
+    tables = {
+        name: _load(files, project, location, dataset, name, rows, schema, stamp)
+        for name, rows, schema in (("items", items, item_schema), ("documents", docs, DOC_SCHEMA))
+    }
+    if ontologies:
+        tables["ontologies"] = _load(files, project, location, dataset, "ontologies", ontologies, ONTOLOGY_SCHEMA, stamp)
+    if support:
+        tables["glossary_support_v1"] = _load(files,project,location,dataset,"glossary_support_v1",support,GLOSSARY_SUPPORT_SCHEMA,stamp)
+    if include_published_projection:
+        from .domain_google_restore import decode_ontology_rows
+
+        manifest, projected = projection.project_snapshot(domain_id,domain["revision"],project,dataset,
+                                                          decode_ontology_rows(ontologies))
+        tables[projection.TABLE] = _load(files,project,location,dataset,projection.TABLE,projected,projection.SCHEMA,stamp)
+    domain_body = {
+        "displayName": domain["title"],
+        "description": domain["description"],
+        "labels": {"kc_domain": domain_id},
+        "contacts": {
+            "identities": [
+                {"contactName": owner_name or "<actual owner name>", "contactRole": "owner"}
+            ]
+        },
+    }
+    if domain["parent_binding"] or domain["parent_id"]:
+        registered_parent = store.open_domain(domain["parent_id"])["domain"] if domain["parent_id"] else {}
+        domain_body["parentDataDomain"] = (
+            domain["parent_binding"]
+            or registered_parent.get("binding")
+            or validate_binding(f"{parent}/dataDomains/{domain['parent_id']}")
+        )
+    plan = {
+        "mode": "offline",
+        "sourceDomain": domain,
+        "sha256": fingerprint,
+        "gates": {
+            "currentRevisionPublished": domain["status"] == "published"
+            and domain["published_revision"] == domain["revision"],
+            "projectAndLocationWriteEnabled": domain_create.can_create(store.path.parent, project, location),
+            "ownerContactProvided": bool(owner_name),
+            "verifiedLocalGoogleUid": domain["google_uid"] or None,
+        },
+        "targetDomain": {
+            "check": _request("GET", remote),
+            "validateCreateOnly": _request(
+                "POST", f"{KC}/{parent}/dataDomains?dataDomainId={target_id}&validateOnly=true", domain_body
+            ),
+            "createIfMissing": _request(
+                "POST", f"{KC}/{parent}/dataDomains?dataDomainId={target_id}", domain_body
+            ),
+        },
+        "dedicatedDataset": {
+            "preflight": _request("GET", f"{ds}/{dataset}"),
+            "create": _request(
+                "POST",
+                ds,
+                {
+                    "datasetReference": {"projectId": project, "datasetId": dataset},
+                    "location": location,
+                    "labels": {"kc_domain": domain_id, "kc_snapshot": stamp,
+                               **({"kc_ontology": "v1"} if ontologies else {}),
+                               **({"kc_glossary_support":"v1"} if support else {}),
+                               **({"kc_projection": projection.VERSION} if include_published_projection else {})},
+                },
+            ),
+        },
+        "tables": tables,
+        "dataDomainBinding": {
+            "resource": resource,
+            "validate": _request("POST", bind + "&validateOnly=true", {"resource": resource}),
+            "create": _request("POST", bind, {"resource": resource}),
+            "verify": _request("GET", f"{remote}/bindings/{binding_id}"),
+        },
+    }
+    if include_published_projection:
+        plan["published_projection"] = manifest
+    plan["confirmation"] = hashlib.sha256(
+        _bytes(
+            {
+                "content": fingerprint,
+                "domain": plan["targetDomain"],
+                "dataset": plan["dedicatedDataset"],
+                "tables": plan["tables"],
+                "assignment": plan["dataDomainBinding"],
+                **({"published_projection":manifest} if include_published_projection else {}),
+                "files": {name: hashlib.sha256(content).hexdigest() for name, content in files.items()},
+            }
+        )
+    ).hexdigest()
+    return plan, files
+
+
+def export_google(store, domain_id, project, location, output, *, google_domain_id=None, owner_name=None,
+                  include_published_projection=False):
+    """Generate a ZIP atomically under a new filename. All operations in its plan are offline descriptions."""
+    plan, files = google_package(
+        store, domain_id, project, location, google_domain_id=google_domain_id, owner_name=owner_name,
+        include_published_projection=include_published_projection,
+    )
+    files["plan.json"] = _bytes(plan, pretty=True)
+    files["README.md"] = (GUIDE + (PROJECTION_GUIDE if include_published_projection else "")).encode()
+    output = Path(output).expanduser().absolute()
+    output.parent.mkdir(exist_ok=True, parents=True)
+    # Same-volume hard linking provides exclusive, atomic publication on both Windows and POSIX.
+    with tempfile.NamedTemporaryFile(dir=output.parent, prefix=".kc-export-", delete=False) as staged:
+        temporary = Path(staged.name)
+    try:
+        with ZipFile(temporary, "w", compression=ZIP_DEFLATED) as archive:
+            for name, content in files.items():
+                archive.writestr(name, content)
+        os.link(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {
+        "file": str(output),
+        "editorial_domain": domain_id,
+        "revision": plan["sourceDomain"]["revision"],
+        "mode": "offline",
+        "items": plan["tables"]["items"]["rows"],
+        "document_versions": plan["tables"]["documents"]["rows"],
+        "target": plan["targetDomain"]["check"]["url"].removeprefix(KC + "/"),
+        "proposed_dataset": plan["dedicatedDataset"]["create"]["body"]["datasetReference"]["datasetId"],
+        "confirmation": plan["confirmation"],
+        "gates": plan["gates"],
+        **({"planned_projection":plan["published_projection"]} if include_published_projection else {}),
+    }
+
+
+PROJECTION_GUIDE = """
+## Optional published ontology table
+
+This plan includes `published_ontology_v1` with published classes, witnessed relations and editorial omissions.
+Use `kc domains import-google --include-published-projection` with the same domain, destination, owner and
+confirmation. The confirmed writer verifies the uploaded table and records its version and digest in the receipt.
+Use `kc domains read-google-projection` or the MCP tool `read_google_published_ontology` to read a specific
+domain, revision, topic and topic revision. The graph layer returns endpoints of the selected page of arrows.
+"""
+
+
+GUIDE = """# Import a domain revision into Google Cloud
+
+The ZIP contains the proposed destinations and REST requests in `plan.json`. Each NDJSON file stores one UTF-8 record per line. Each sourced class, category and term identifies a document version by its SHA-256 digest, passage locator and quotation. The documents table preserves the cited passages when a newer version of a source is captured.
+
+1. Verify the domain, revision, owner and destination in the plan. Check the operator's authorization, the current revision and the `currentRevisionPublished` and `projectAndLocationWriteEnabled` gates. Prepare a new plan if the revision changes. Use the approved gcloud identity for REST calls.
+2. Read `targetDomain.check`. For an existing domain, compare its UID with its local binding or creation receipt. For a new domain, verify the owner and parent. A 404 means the domain is absent. A 403 leaves its existence unresolved. In that case a confirmed plan permits validating the create-only request and then requesting the exact ID. Stop on a 409 conflict. Before loading any data, read the created domain and verify its UID against the successful creation operation.
+3. Check the dedicated dataset before creating it. A new dataset requires a 404 followed by successful creation. Stop on a conflict. To resume, compare the project, location, dataset ID, creation time and labels with the original creation receipt. Each domain revision has a dedicated dataset.
+4. For each nonempty table, send the exact multipart bytes to the load URL, using the plan's Content-Type and the operator's bearer token. An empty table uses `tables.insert`. On a retry, look up the job ID and verify its destination. Wait for DONE and inspect errorResult. Verify the schema and row count with `tables.get` and the location with `datasets.get`.
+5. The dataset owner grants the required IAM permissions to the domain principal on that dataset. Check the role and resource scope. Run `dataDomainBinding.validate`, inspect its operation, then run `create` and wait for completion. Verify that the resulting binding names the exact dataset. On a conflict, check the original receipt and resource name.
+
+The CLI performs this sequence with `kc domains import-google`. Omit `--confirm` to preview the plan. When applying an approved plan, use its exact confirmation digest and save the resulting JSON receipt. To recover this revision in another workspace, run `kc --home DIRECTORY domains restore-google --receipt receipt.json`.
+
+## Google Cloud documentation
+
+- [Multipart job configuration and data upload](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/insert)
+- [Create a dataset](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/datasets/insert)
+- [Create domains and subdomains](https://docs.cloud.google.com/knowledge-catalog/docs/data-domains-create)
+- [Authorize resources for a domain](https://docs.cloud.google.com/knowledge-catalog/docs/data-domains-resources)
+- [Validate and create a dataset binding](https://docs.cloud.google.com/knowledge-catalog/docs/reference/rest/v1/projects.locations.dataDomains.bindings/create)
+"""

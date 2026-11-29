@@ -15,8 +15,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 SKILL = Path(__file__).resolve().parents[1]
 SOURCE = SKILL / "assets/runtime"
@@ -40,7 +42,7 @@ def write_json(path: Path, value: dict, *, backup: bool = False) -> bool:
         shutil.copy2(path, name)
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="\n", dir=path.parent, delete=False) as stream:
             temporary = Path(stream.name)
             json.dump(value, stream, indent=2)
             stream.write("\n")
@@ -174,7 +176,8 @@ def install(destination: Path | None, home: Path | None, *, dev: bool = False) -
             str(python),
             "-I",
             "-c",
-            "import knowledge_catalog; assert knowledge_catalog.__version__ == '0.3.0'",
+            "import knowledge_catalog, sys; assert knowledge_catalog.__version__ == sys.argv[1]",
+            manifest["version"],
         ],
         check=True,
     )
@@ -264,6 +267,147 @@ def register(root: Path, config: Path, runtime_dir: Path, *, replace_existing: b
     }
 
 
+def register_domain_chat(config: Path, home: Path) -> dict:
+    """Register the domains MCP App with ordinary Claude Desktop using the installed uv executable."""
+    launcher = shutil.which("uv")
+    if not launcher:
+        raise ValueError(
+            "Install uv so that Claude Desktop can launch the domain connector"
+        )
+    config = config.expanduser().resolve()
+    home = outside_payload(home, label="Domain state")
+    settings = read_json(config) if config.exists() else {}
+    servers = settings.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        raise ValueError("mcpServers must be an object")
+    entry = {
+        "command": str(Path(launcher).resolve()),
+        "args": [
+            "run",
+            "--locked",
+            "--isolated",
+            "--python",
+            "3.12",
+            "--no-dev",
+            "--project",
+            str(SOURCE),
+            "python",
+            "-I",
+            "-m",
+            "knowledge_catalog.domain_server",
+            "stdio",
+        ],
+        "env": {"KC_HOME": str(home)},
+    }
+    if "catalog-domains" in servers and servers["catalog-domains"] != entry:
+        raise ValueError(
+            "This Claude Desktop profile already has a different catalog-domains registration"
+        )
+    servers["catalog-domains"] = entry
+    changed = write_json(config, settings, backup=True)
+    return {
+        "desktop_config": str(config),
+        "server": "catalog-domains",
+        "changed": changed,
+        "reload_required": changed,
+        "home": str(home),
+    }
+
+
+def package_domain_chat(output: Path) -> dict:
+    """Build a standalone Claude Desktop UV extension from the same locked sources as the plugin."""
+    output = outside_payload(output, label="Desktop extension")
+    if output.suffix.lower() != ".mcpb":
+        raise ValueError("Choose an output file with extension .mcpb")
+    project = tomllib.loads((SOURCE / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]
+    manifest = {
+        "manifest_version": "0.4",
+        "name": "knowledge-catalog-domains",
+        "display_name": "Knowledge Catalog Domains",
+        "version": project["version"],
+        "description": "Explore and manage your catalog domains inside a Claude conversation.",
+        "author": {"name": "Gerardo Villarroel"},
+        "license": project["license"],
+        "server": {
+            "type": "uv",
+            "entry_point": "server.py",
+            "mcp_config": {
+                "command": "uv",
+                "args": [
+                    "run",
+                    "--locked",
+                    "--isolated",
+                    "--python",
+                    "3.12",
+                    "--no-dev",
+                    "--project",
+                    "${__dirname}",
+                    "python",
+                    "-I",
+                    "${__dirname}/server.py",
+                ],
+            },
+        },
+        "tools_generated": True,
+    }
+    # The package uses the original uv lock and project metadata so its environment matches both chat hosts.
+    include = [
+        "pyproject.toml",
+        "uv.lock",
+        "LICENSE",
+        "README.md",
+        "ontology/*.ttl",
+        "examples/harnesses-specimen-cases.json",
+        "examples/harnesses-schema-review.json",
+        "examples/harnesses-competency-cases.json",
+        "examples/harnesses-glossary-claims.json",
+        "examples/harnesses-vocabulary-cases.json",
+        "examples/harnesses-passage-judgments.json",
+        "src/knowledge_catalog/*.py",
+        "src/knowledge_catalog/reader_*.json",
+        "src/knowledge_catalog/domains.html",
+        "src/knowledge_catalog/domains.js",
+        "src/knowledge_catalog/graph-layout.js",
+        "src/knowledge_catalog/ontology-graph.js",
+        "src/knowledge_catalog/host-bridge*",
+        "src/knowledge_catalog/fonts/*",
+        "src/knowledge_catalog/data_agent_kit.zip",
+        "src/knowledge_catalog/skill_copies.zip",
+    ]
+    sources = sorted(
+        {p for pattern in include for p in SOURCE.glob(pattern) if p.is_file()}
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as temporary:
+        archive = Path(temporary.name)
+    try:
+        with ZipFile(archive, "w") as bundle:
+
+            def put(name, body):
+                bundle.writestr(ZipInfo(name), body, compress_type=ZIP_DEFLATED)
+
+            put(
+                "manifest.json",
+                json.dumps(manifest, ensure_ascii=False, indent=2).encode(),
+            )
+            put(
+                "server.py",
+                b'from knowledge_catalog.domain_server import main\n\nmain(["stdio"])\n',
+            )
+            for path in sources:
+                put(path.relative_to(SOURCE).as_posix(), path.read_bytes())
+        os.replace(archive, output)
+    finally:
+        archive.unlink(missing_ok=True)
+    return {
+        "extension": str(output),
+        "version": project["version"],
+        "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+    }
+
+
 def run(root: Path, arguments: list[str], *, mcp: bool = False) -> int:
     value = installation(root)
     environment = {**os.environ, "KC_HOME": value["home"], "PYTHONUNBUFFERED": "1"}
@@ -309,6 +453,21 @@ def main() -> int:
     registration.add_argument("--desktop-config", type=Path)
     registration.add_argument("--runtime-dir", type=Path)
     registration.add_argument("--replace-existing", action="store_true")
+    domain_chat = commands.add_parser(
+        "register-domain-chat", help="Add the inline domain app to Claude Desktop Chat"
+    )
+    domain_chat.add_argument("--desktop-config", type=Path)
+    domain_chat.add_argument(
+        "--home",
+        type=Path,
+        default=Path(
+            os.environ.get("KC_HOME") or Path.home() / ".knowledge-catalog-curator"
+        ),
+    )
+    domain_bundle = commands.add_parser(
+        "package-domain-chat", help="Build a Claude Desktop .mcpb extension"
+    )
+    domain_bundle.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
         if args.command == "inspect":
@@ -325,6 +484,12 @@ def main() -> int:
             return run(args.installation, args.arguments)
         elif args.command == "mcp":
             return run(args.installation, [], mcp=True)
+        elif args.command == "register-domain-chat":
+            result = register_domain_chat(
+                args.desktop_config or desktop_config(), args.home
+            )
+        elif args.command == "package-domain-chat":
+            result = package_domain_chat(args.output)
         elif args.command == "install-engine":
             value = installation(args.installation)
             subprocess.run(

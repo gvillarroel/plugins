@@ -1,0 +1,1192 @@
+/**
+ * Chat widget regression test. Run from the runtime directory with Node 20+,
+ * uv, npm and Chromium. The test creates a temporary two-domain catalog.
+ *
+ *   npm ci --prefix web
+ *   npm install --prefix web --no-save --package-lock=false playwright@1.57.0
+ *   npm exec --prefix web -- playwright install chromium
+ *   uv run node web/test-domain-chat.mjs
+ *
+ * KC_QA_BROWSER_CHANNEL optionally selects an installed browser, e.g. chrome.
+ * KC_QA_PYTHON and KC_QA_PLAYWRIGHT_MODULE can select existing test runtimes.
+ * KC_QA_HOST_NAME selects the advertised name of the MCP Apps host fixture.
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { build } from "esbuild";
+
+const web = dirname(fileURLToPath(import.meta.url));
+const python = process.env.KC_QA_PYTHON || "python";
+const { chromium } = createRequire(import.meta.url)(
+  process.env.KC_QA_PLAYWRIGHT_MODULE || "playwright",
+);
+const scratchRoot = resolve(tmpdir());
+const home = await mkdtemp(join(scratchRoot, "kc-domain-chat-test-"));
+const env = {
+  ...process.env,
+  PYTHONPATH: resolve(web, "../src"),
+  KC_HOME: home,
+};
+const client = new Client({ name: "domain-chat-test", version: "1" });
+const project = "kc-widget-test";
+const region = "europe-west1";
+const remotePath = `projects/${project}/locations/${region}/dataDomains/`;
+const storedSalesBinding = remotePath + "ventas";
+let browser;
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+// This function runs in the fixture's browser. Its only dependencies are the
+// official SDK classes supplied by the bundle and the forwarded stdio tool.
+async function mount(html, initial, hostName, AppBridge, PostMessageTransport) {
+  const iframe = document.querySelector("iframe");
+  const bridge = new AppBridge(
+    null,
+    { name: hostName, version: "1" },
+    { serverTools: {}, downloadFile: {}, openLinks: {}, message:{text:{}}, updateModelContext: { structuredContent: {} } },
+    {
+      hostContext: {
+        theme: "light",
+        displayMode: "inline",
+        availableDisplayModes: ["inline"],
+      },
+    },
+  );
+  window.setCatalogTheme = (theme) => bridge.setHostContext({ theme });
+  window.deliverCatalogResult = (result) => bridge.sendToolResult(result);
+  bridge.oncalltool = (params) => window.callCatalog(params);
+  bridge.onopenlink = async ({ url }) => { window.openedCatalogUrl = url; return {}; };
+  bridge.onmessage = async ({content}) => { window.requestedOntology = content[0].text; return {}; };
+  bridge.ondownloadfile = (request) => window.saveCatalogArchive(request);
+  bridge.onupdatemodelcontext = async (params) => {
+    window.currentDomain = params.structuredContent.selectedDomain;
+    return {};
+  };
+  bridge.oninitialized = async () => {
+    await bridge.sendToolInput({ arguments: {} });
+    await bridge.sendToolResult(initial);
+  };
+  await bridge.connect(
+    new PostMessageTransport(iframe.contentWindow, iframe.contentWindow),
+  );
+  iframe.srcdoc = html;
+}
+
+try {
+  execFileSync(
+    python,
+    ["-m", "knowledge_catalog.cli", "--home", home, "domains", "demo"],
+    { env },
+  );
+  await client.connect(
+    new StdioClientTransport({
+      command: python,
+      args: [resolve(web, "../tests/stdio_web_fixture.py")],
+      env,
+      stderr: "pipe",
+    }),
+  );
+  const tools = (await client.listTools()).tools;
+  const directory = tools.find((tool) => tool.name === "list_domains");
+  const resource = await client.readResource({ uri: directory._meta.ui.resourceUri });
+  const initial = await client.callTool({
+    name: "list_domains",
+    arguments: {},
+  });
+  assert.equal(initial.isError || false, false);
+  const [sales, support] = await Promise.all(["ventas", "soporte"].map(async (domain_id) => {
+    const result = await client.callTool({ name: "open_domain", arguments: { domain_id } });
+    return result.structuredContent;
+  }));
+  const salesTitle = sales.domain.title, supportTitle = support.domain.title;
+  const orderTitle = sales.items.find((item) => item.kind === "ontology" && item.id === "pedido").title;
+  const supportSource = support.items.find((item) => item.kind === "source" && item.id === "clientes");
+  const supportSourceLabel = supportSource.subtype + " · " + supportSource.id;
+  const linked = { title: salesTitle, binding: storedSalesBinding.replace(project, "123456789"), uid: "fixture-sales" };
+  const unlinked = {
+    title: salesTitle,
+    uid: "fixture-finance",
+    description: "Treasury domain",
+    binding: remotePath + "finanzas",
+  };
+  const entry =
+    'import {AppBridge,PostMessageTransport} from "@modelcontextprotocol/ext-apps/app-bridge";\n' +
+    "window.mount=(html,initial,hostName)=>(" +
+    mount.toString() +
+    ")(html,initial,hostName,AppBridge,PostMessageTransport);";
+  const host = await build({
+    stdin: { contents: entry, resolveDir: web },
+    write: false,
+    bundle: true,
+    format: "iife",
+  });
+  browser = await chromium.launch({
+    channel: process.env.KC_QA_BROWSER_CHANNEL,
+  });
+  const page = await browser.newPage({
+    viewport: { width: 1000, height: 900 },
+  });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const started = deferred(),
+    release = deferred();
+  const searched = [];
+  const creationCalls = [];
+  const statusCalls = [];
+  let preparedArchive;
+  const reportCalls = [];
+  const ontologyExportCalls = [];
+  let ontologyArchiveFault;
+  const reportStarted = deferred(), releaseReport = deferred();
+  let holdReport = false, holdGraph = false, projectedGraphPage;
+  const graphStarted=deferred(), releaseGraph=deferred();
+  const savedArchives = [];
+  await page.exposeFunction("saveCatalogArchive", ({ contents }) => {
+    assert.equal(contents.length, 1);
+    const { uri, mimeType, blob } = contents[0].resource;
+    assert.equal(uri, "file:///" + encodeURIComponent(preparedArchive.filename));
+    assert.equal(mimeType, preparedArchive.content_type);
+    assert.equal(blob, preparedArchive.bytes);
+    const bytes = Buffer.from(blob, "base64");
+    if (mimeType === "application/pdf") assert.equal(bytes.toString("ascii", 0, 5), "%PDF-");
+    else assert.equal(bytes.readUInt32LE(), 0x04034b50);
+    savedArchives.push(preparedArchive.filename);
+    return {};
+  });
+  const createdId = "auditoria";
+  const creationPath = `projects/${project}/locations/${region}/operations/test-audit`;
+  let creation = null;
+  let holdSales = false;
+  await page.exposeFunction("callCatalog", async (params) => {
+    if (projectedGraphPage && params.name === "read_domain_ontology" && params.arguments.view === "graph")
+      return projectedGraphPage(params.arguments);
+    if (params.name === "google_mcp_status") {
+      return {
+        content: [],
+        structuredContent: { reachable: true, project, location: "us-east4", auth_mode: "gcloud" },
+      };
+    }
+    if (params.name === "list_google_domains") {
+      searched.push(params.arguments);
+      const matches = params.arguments.project === project && params.arguments.location === region;
+      return { content: [], structuredContent: {
+        domains: matches ? [linked, unlinked] : [],
+        can_create: matches,
+        operations: matches && creation ? [creation] : [],
+      } };
+    }
+    if (params.name === "create_google_domain") {
+      creationCalls.push(params.arguments);
+      creation = { status: "pending", done: false, binding: remotePath + createdId, operation: creationPath };
+      return { content: [], structuredContent: creation };
+    }
+    if (params.name === "google_domain_creation_status") {
+      statusCalls.push(params.arguments);
+      creation = { ...creation, status: "created", done: true };
+      return { content: [], structuredContent: creation };
+    }
+    const result = await client.callTool(params);
+    if (params.name === "export_domain_ontology" && !result.isError) {
+      ontologyExportCalls.push(params.arguments);
+      if (ontologyArchiveFault === "legacy") delete result.structuredContent.includes_documents;
+      if (ontologyArchiveFault === "stale") result.structuredContent.analysis_revision--;
+      if (ontologyArchiveFault === "truncated") result._meta.content_base64 = result._meta.content_base64.slice(0, -4);
+    }
+    if (holdGraph && params.name==="read_domain_ontology" && params.arguments.view==="graph") {
+      holdGraph=false;graphStarted.resolve();await releaseGraph.promise;
+    }
+    if (["build_domain_plugin", "prepare_google_publication", "export_domain_report", "export_domain_ontology"].includes(params.name) && !result.isError) {
+      preparedArchive = { ...result.structuredContent, bytes: result._meta.content_base64 };
+    }
+    if (params.name === "export_domain_report") {
+      reportCalls.push(params.arguments);
+      if (holdReport) {
+        holdReport = false;
+        reportStarted.resolve();
+        await releaseReport.promise;
+      }
+    }
+    if (
+      holdSales &&
+      params.name === "open_domain" &&
+      params.arguments.domain_id === "ventas"
+    ) {
+      holdSales = false;
+      started.resolve();
+      await release.promise;
+    }
+    return result;
+  });
+  // The test intercepts this URL inside Chromium. No web server listens.
+  const address = "http://127.0.0.1:37533/";
+  await page.route("**/*", (route) =>
+    route.request().url() === address
+      ? route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: '<!doctype html><button>Test conversation</button><iframe title="MCP App test" sandbox="allow-scripts allow-downloads" style="width:100%;height:850px"></iframe>',
+        })
+      : route.abort(),
+  );
+  await page.goto(address);
+  await page.addScriptTag({ content: host.outputFiles[0].text });
+  await page.evaluate(
+    ([html, opening, hostName]) => window.mount(html, opening, hostName),
+    [resource.contents[0].text, initial, process.env.KC_QA_HOST_NAME || "Test chat"],
+  );
+  const app = page.frameLocator("iframe");
+  const select = (title) =>
+    app
+      .getByRole("button", { name: "Open domain " + title, exact: true })
+      .click();
+  await select(supportTitle);
+  await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+  const catalogGraph = app.getByRole("dialog");
+  await app.getByRole("button",{name:"Ontology graph",exact:true}).click();
+  const catalogClasses=support.items.filter(i=>i.kind==="ontology");
+  const catalogIds = new Set(catalogClasses.map(x=>x.id));
+  const connectedClasses = new Set(catalogClasses.filter(x=>x.evidence?.relation==="is_a" &&
+    x.evidence.source_id && x.evidence.locator && x.evidence.quote?.trim() &&
+    x.id!==x.evidence.target_id && catalogIds.has(x.evidence.target_id)).flatMap(x=>[x.id,x.evidence.target_id]));
+  if(connectedClasses.size) {
+    await catalogGraph.locator(".rdf-svg").waitFor();
+    assert.deepEqual((await catalogGraph.locator(".rdf-node").evaluateAll(xs=>xs.map(x=>x.dataset.concept))).sort(),
+      [...connectedClasses].sort());
+  } else await catalogGraph.getByText(catalogClasses.length ? "No relationships between distinct concepts are available in this view."
+    : "This scope has no ontology concepts yet.",{exact:true}).waitFor();
+  await catalogGraph.getByRole("button",{name:"Close",exact:true}).click();
+  const compareFeatures = app.getByRole("button", { name: "Compare features", exact: true });
+  assert.equal(await compareFeatures.count(), 0);
+  const scoped = (id, title, fields) => ({ domain_id: support.domain.id, kind: "taxonomy", id, title, ...fields });
+  const comparisonItems = [
+    scoped("alpha", "Alpha", { subtype: "Product profile" }),
+    scoped("beta", "Beta", { subtype: "Product profile" }),
+    scoped("hosting", "Hosting", {}),
+    scoped("cloud", "Cloud execution", { subtype: "Comparison dimension", evidence: { target_id: "hosting" } }),
+    scoped("local", "Local execution", { subtype: "Comparison dimension", evidence: { target_id: "hosting" } }),
+  ];
+  const showComparisonFixture = async (items) => {
+    await page.evaluate((value) => window.deliverCatalogResult(value), {
+      content: [], structuredContent: { domain: support.domain, items: [...support.items, ...items] },
+    });
+    await compareFeatures.click();
+  };
+  const comparisonDialog = app.getByRole("dialog");
+  await showComparisonFixture(comparisonItems);
+  await comparisonDialog.getByLabel("Feature").selectOption("local");
+  assert.equal(await comparisonDialog.getByText("Unverified", { exact: true }).count(), 2);
+  assert.equal(await comparisonDialog.getByRole("button", { name: "View evidence" }).count(), 0);
+  await comparisonDialog.getByRole("button", { name: "Close" }).click();
+  const citationUrl = "https://example.org/deployment";
+  const citationText = "This runtime starts in the local terminal.";
+  await showComparisonFixture([...comparisonItems,
+    scoped("guide", "Deployment guide", { kind: "source", reference: citationUrl }),
+    scoped("alpha-local", "Terminal process", {
+      description: "Alpha runs on the user's machine.",
+      assessment: { subject_id: "alpha", state: "conditional" },
+      evidence: { relation: "broader", target_id: "local", source_id: "guide",
+        locator: "#deployment", quote: citationText },
+    }),
+  ]);
+  await comparisonDialog.getByLabel("Feature").selectOption("local");
+  await comparisonDialog.getByText("Alpha runs on the user's machine.", { exact: true }).waitFor();
+  assert.equal(await comparisonDialog.getByText("Conditional", { exact: true }).count(), 1);
+  assert.equal(await comparisonDialog.getByText("Unverified", { exact: true }).count(), 1);
+  await comparisonDialog.getByRole("button", { name: "View evidence" }).click();
+  await comparisonDialog.getByText(citationText, { exact: true }).waitFor();
+  await comparisonDialog.getByText("#deployment", { exact: true }).waitFor();
+  await comparisonDialog.getByRole("link", { name: "Open original document" }).click();
+  await page.waitForFunction((url) => window.openedCatalogUrl === url, citationUrl);
+  await comparisonDialog.getByRole("button", { name: "Back to comparison" }).click();
+  assert.equal(await comparisonDialog.getByLabel("Feature").inputValue(), "local");
+  await comparisonDialog.getByRole("button", { name: "Close" }).click();
+  for (const scopedDomain of [support, sales]) {
+    await select(scopedDomain.domain.title);
+    const record = scopedDomain.items.find(item => item.kind === "glossary" && item.id === "cliente");
+    await app.locator("#tabs").getByRole("button", {name:"Glossary", exact:true}).click();
+    await app.getByRole("button", {name:"Look up term", exact:true}).click();
+    const lookup = app.getByRole("dialog", {name:"Look up a glossary term"});
+    const query = lookup.getByRole("searchbox", {name:"Glossary name or abbreviation"});
+    await query.fill(record.title);
+    await query.press("Enter");
+    await lookup.getByText(record.description, {exact:true}).waitFor();
+    await lookup.getByText("No citation registered", {exact:true}).waitFor();
+    await query.fill("nonexistent term in the catalog");
+    await query.press("Enter");
+    await lookup.getByRole("status").getByText(/No registered name/).waitFor();
+    await lookup.getByRole("button", {name:"Close", exact:true}).click();
+  }
+  await app.locator("#tabs").getByRole("button", {name:"Sources", exact:true}).click();
+  await select(salesTitle);
+  await app.getByText("BigQuery · clientes", { exact: true }).waitFor();
+  assert.equal(await compareFeatures.count(), 0);
+  await page.waitForFunction(() => window.currentDomain?.id === "ventas");
+  await select(supportTitle);
+  await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+  // Counts stay visible for both domains and the cells select the owning collection.
+  const compare = app.getByRole("table", { name: "Inventory by domain" });
+  assert.equal(await compare.locator("tbody tr").count(), 7);
+  assert.equal(await compare.locator("tr[data-kind=ontology] td[data-owner=soporte]").innerText(), "0");
+  assert.equal(await compare.locator("tr[data-kind=ontology] td[data-owner=ventas]").innerText(), "1");
+  await compare.getByRole("button", { name: salesTitle + " · Ontology classes / models · 1" }).click();
+  await app.getByText(orderTitle, { exact: true }).waitFor();
+  await app.locator("#tabs").getByRole("button", { name: "Sources", exact: true }).click();
+  await select(supportTitle);
+  await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+  await app.getByRole("button", { name: "List", exact: true }).click();
+  const command = app.getByRole("combobox", { name: "Domain command" });
+  const runCommand = async (line) => {
+    await command.fill(line);
+    await command.press("Enter");
+  };
+  assert.equal(await app.locator("html").getAttribute("lang"), "en");
+  assert.equal(await command.getAttribute("placeholder"), "/domains");
+  for (const line of ["/domains", "/lista", "/map", "/dominios"]) {
+    await runCommand(line);
+    await app.getByRole("heading", { name: line === "/lista" ? "Domain directory" : "Domain map" }).waitFor();
+  }
+  await runCommand("/domain ventas");
+  await app.getByText(salesTitle + " / ventas", {exact:true}).waitFor();
+  await runCommand("/dominio soporte");
+  await app.getByText(supportTitle + " / soporte", {exact:true}).waitFor();
+  await runCommand("/?");
+  const commandHelp = app.getByRole("dialog", { name: "Catalog commands" });
+  await commandHelp.getByRole("button", { name: "/ontologies", exact: true }).waitFor();
+  assert.equal(await commandHelp.getByRole("button", { name: "/ontologias", exact: true }).count(), 0);
+  await commandHelp.getByRole("button", { name: "Close" }).click();
+  await runCommand("/capabilities");
+  const stages = app.getByRole("combobox", {name:"All stages"});
+  await stages.locator('option[value="Preview"]').waitFor({ state: "attached" });
+  await stages.selectOption("Preview");
+  const previewStages = await app.locator("#rows .cap-status").allTextContents();
+  assert.ok(previewStages.length > 0 && previewStages.every((stage) => stage === "Preview"));
+  await runCommand("/sources");
+  await app.getByRole("button", { name: "Add source", exact: true }).click();
+  const sourceForm = app.getByRole("dialog", { name: "Add source" });
+  await sourceForm.getByLabel("How to request access").waitFor();
+  await sourceForm.getByRole("button", { name: "Cancel" }).click();
+  await app.getByRole("group", { name: "Catalog domain map" }).waitFor();
+  await app.getByRole("button", { name: "Evidence", exact: true }).click();
+  await app.getByText("This domain has no documents with extracted passages yet.").waitFor();
+  assert.equal(await app.getByRole("button", { name: "Expand map", exact: true }).count(), 0);
+  await app.getByRole("button", { name: "View map", exact: true }).click();
+  await app.getByRole("group", { name: "Catalog domain map" }).waitFor();
+  await app.getByRole("button", { name: "Evidence", exact: true }).click();
+  await app.getByLabel("Domain shown in graph").selectOption("ventas");
+  await app.getByText("BigQuery · clientes", { exact: true }).waitFor();
+  await app.getByRole("button", { name: "Map", exact: true }).click();
+  await select(supportTitle);
+  await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+
+  const dialog = app.getByRole("dialog");
+  const inspector = app.locator("#inspector");
+  const frame = page.frames().find((frame) => frame.parentFrame());
+  // A report requested for one domain must not appear after switching to another.
+  await frame.evaluate(() => {
+    window.addEventListener("message", (event) => {
+      if (event.data?.result?.structuredContent?.content_type === "application/pdf")
+        window.reportResponseReceived = true;
+    });
+  });
+  holdReport = true;
+  await inspector.getByRole("button", { name: "Export PDF report" }).click();
+  await Promise.race([
+    reportStarted.promise,
+    new Promise((_, reject) => AbortSignal.timeout(8000).addEventListener("abort", () => reject(Error("Report did not start")))),
+  ]);
+  await select(salesTitle);
+  await app.getByText("BigQuery · clientes", { exact: true }).waitFor();
+  releaseReport.resolve();
+  await frame.waitForFunction(() => window.reportResponseReceived);
+  assert.equal(await dialog.count(), 0);
+  assert.deepEqual(reportCalls[0], { domain_id: "soporte", expected_revision: support.domain.revision });
+  // A chat with file-download support receives the exact generated bytes.
+  await runCommand("/report");
+  await dialog.getByText(salesTitle + " / ventas · revision " + sales.domain.revision).waitFor();
+  assert.deepEqual(reportCalls[1], { domain_id: "ventas", expected_revision: sales.domain.revision });
+  await dialog.getByRole("button", { name: "Save file" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await select(supportTitle);
+  await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+  const changeParent = async (id) => {
+    await inspector.getByRole("button", { name: "Governance" }).click();
+    await app.getByRole("button", { name: "Update", exact: true }).click();
+    await dialog.getByLabel("Editorial parent domain").selectOption(id);
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await app.locator("#tabs").getByRole("button", { name: "Sources" }).click();
+  };
+  await changeParent("ventas");
+  const edge = app.getByRole("img", { name: salesTitle + " contains the subdomain " + supportTitle });
+  await edge.waitFor({ state: "attached" });
+  assert.ok(await edge.evaluate((path) => path.getTotalLength() > 20));
+  assert.equal(await edge.getAttribute("marker-end"), "url(#subdomain-arrow)");
+  await inspector.getByRole("button", { name: salesTitle, exact: true }).press("Enter");
+  await app.getByText("BigQuery · clientes", { exact: true }).waitFor();
+  assert.equal(await app.getByText(supportSourceLabel, { exact: true }).count(), 0);
+  await inspector.getByText("Subdomains", { exact: true }).waitFor();
+  await inspector.getByRole("button", { name: supportTitle, exact: true }).press("Enter");
+  await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+  assert.equal(await app.getByText("BigQuery · clientes", { exact: true }).count(), 0);
+  for (const [theme, stroke] of [["dark", "rgb(255, 204, 213)"], ["light", "rgb(158, 27, 50)"]]) {
+    await page.evaluate((v) => window.setCatalogTheme(v), theme);
+    await frame.waitForFunction((expected) =>
+      getComputedStyle(document.querySelector(".hierarchy-edge")).stroke === expected, stroke);
+  }
+  await page.setViewportSize({ width: 320, height: 900 });
+  await app.locator(".hierarchy-compact").waitFor();
+  assert.ok(await frame.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await app.locator(".hierarchy-compact").waitFor({ state: "detached" });
+  await changeParent("");
+  assert.equal(await edge.count(), 0);
+  assert.equal(await inspector.getByRole("button", { name: salesTitle, exact: true }).count(), 0);
+  // Only the provider identity lookup is simulated. A fresh directory read
+  // picks up the binding stored by the same domain action used in the widget.
+  execFileSync(python, ["-c", [
+    "import sys",
+    "from unittest.mock import patch",
+    "from knowledge_catalog.domains import DomainStore, domain_path",
+    "store = DomainStore(domain_path(sys.argv[1]))",
+    "with patch('knowledge_catalog.domain_provider.domain_context', return_value={'uid': 'fixture-sales'}):",
+    "    store.domain_action('ventas', 'update', 1, {'binding': sys.argv[2]})",
+  ].join("\n"), home, storedSalesBinding], { env });
+  await app.getByRole("button", { name: "Refresh catalog" }).click();
+  await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+  const openDirectory = async () => {
+    await app.getByRole("button", { name: "Google Cloud", exact: true }).click();
+    await dialog.getByText("Google MCP is available · Authentication via gcloud").waitFor();
+    assert.equal(await dialog.getByLabel("Google Cloud project").inputValue(), project);
+    assert.equal(await dialog.getByLabel("Region", { exact: true }).inputValue(), "us-east4");
+  };
+  const search = () => dialog.getByRole("button", { name: "Find domains" }).click();
+  await openDirectory();
+  await search();
+  await dialog.getByText(project + " / us-east4 · No visible domains.").waitFor();
+  const createRemote = dialog.getByRole("button", { name: "Create domain in Google Cloud", exact: true });
+  assert.equal(await createRemote.count(), 0);
+  await dialog.getByText("This connection has read access to the directory.", { exact: false }).waitFor();
+  await dialog.getByLabel("Region", { exact: true }).fill(region);
+  await search();
+  await dialog.getByRole("button", { name: unlinked.title + " · " + unlinked.binding }).click();
+  await dialog.getByRole("heading", { name: "Request domain" }).waitFor();
+  assert.equal(await dialog.getByLabel("ID").inputValue(), "finanzas");
+  assert.equal(await dialog.getByLabel("Name", { exact: true }).inputValue(), unlinked.title);
+  assert.equal(await dialog.getByLabel("Description").inputValue(), unlinked.description);
+  const binding = dialog.getByLabel("Google domain (optional)");
+  assert.equal(await binding.inputValue(), unlinked.binding);
+  assert.equal(await binding.isEditable(), false);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await app.locator("#scope").innerText(), supportTitle + " / soporte");
+  assert.equal(await app.locator("#domain-count").innerText(), "2");
+  await openDirectory();
+  await dialog.getByLabel("Region", { exact: true }).fill(region);
+  await search();
+  await dialog.getByRole("button", { name: linked.title + " · " + linked.binding }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await app.getByText("BigQuery · clientes", { exact: true }).waitFor();
+  await page.waitForFunction(() => window.currentDomain?.id === "ventas");
+  assert.deepEqual(searched, [
+    { project, location: "us-east4" },
+    { project, location: region },
+    { project, location: region },
+  ]);
+  const openWritableRegion = async () => {
+    await dialog.getByLabel("Region", { exact: true }).fill(region);
+    await search();
+    await createRemote.waitFor();
+  };
+  await openDirectory();
+  await openWritableRegion();
+  await createRemote.click();
+  await dialog.getByRole("heading", { name: "Create domain in Google Cloud" }).waitFor();
+  await dialog.getByText(project + " / " + region, { exact: true }).waitFor();
+  const role = dialog.getByLabel("Google role");
+  assert.equal(await role.inputValue(), "owner");
+  assert.equal(await role.isEditable(), false);
+  await dialog.getByLabel("Google ID").fill(createdId);
+  await dialog.getByLabel("Domain name").fill("Audit");
+  await dialog.getByLabel("Owner’s name").fill("Audit team");
+  await dialog.getByLabel("Description").fill("Evidence of control");
+  await dialog.getByRole("button", { name: "Create in Google Cloud" }).click();
+  await dialog.getByText("Creation in progress", { exact: true }).waitFor();
+  await dialog.getByText(creationPath, { exact: true }).waitFor();
+  await dialog.getByText(remotePath + createdId, { exact: true }).waitFor();
+  assert.deepEqual(creationCalls, [{
+    project, location: region, id: createdId, title: "Audit",
+    contact_name: "Audit team", contact_role: "owner", description: "Evidence of control",
+  }]);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await openDirectory();
+  await openWritableRegion();
+  const reopen = dialog.getByRole("button", { name: "Check operation · " + createdId });
+  await reopen.click();
+  await dialog.getByText("Creation in progress", { exact: true }).waitFor();
+  const refresh = dialog.getByRole("button", { name: "Check status" });
+  await refresh.click();
+  await dialog.getByText("Domain created", { exact: true }).waitFor();
+  assert.equal(await refresh.count(), 0);
+  assert.deepEqual(statusCalls, [{ project, location: region, operation: creationPath }]);
+  await dialog.getByRole("button", { name: "Back to directory" }).click();
+  await dialog.getByText("Google MCP is available · Authentication via gcloud").waitFor();
+  await openWritableRegion();
+  await reopen.click();
+  await dialog.getByText("Domain created", { exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  assert.equal(await app.locator("#scope").innerText(), salesTitle + " / ventas");
+  assert.equal(await app.locator("#domain-count").innerText(), "2");
+  await select(supportTitle);
+  await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+
+  await frame.evaluate(() => document.fonts.ready);
+  assert.ok(
+    await frame.evaluate(() =>
+      [...document.fonts].some((f) => f.family === "Open Sans" && f.status === "loaded"),
+    ),
+    "Open Sans loads in the sandbox with all network requests blocked",
+  );
+  for (const [theme, surface] of [
+    ["light", "rgb(255, 255, 255)"],
+    ["dark", "rgb(54, 54, 54)"],
+  ]) {
+    await page.evaluate((value) => window.setCatalogTheme(value), theme);
+    await frame.waitForFunction(
+      (expected) => getComputedStyle(document.querySelector(".main-pane")).backgroundColor === expected,
+      surface,
+    );
+    const primary = await app.locator("#new-domain").evaluate((el) => {
+      const css = getComputedStyle(el);
+      return [css.backgroundColor, css.color];
+    });
+    assert.deepEqual(primary, ["rgb(158, 27, 50)", "rgb(255, 255, 255)"]);
+  }
+  await page.setViewportSize({ width: 320, height: 900 });
+  await frame.waitForFunction(() => innerWidth <= 320);
+  assert.ok(await frame.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 1000, height: 900 });
+  // Observe the actual delayed result arriving in the component before
+  // asserting. An unresolved callback would not exercise the stale-result guard.
+  await frame.evaluate(() => {
+    window.addEventListener("message", (event) => {
+      if (event.data?.result?.structuredContent?.domain?.id === "ventas")
+        window.delayedSalesReceived = true;
+    });
+  });
+  holdSales = true;
+  await select(salesTitle);
+  const timeout = AbortSignal.timeout(8000);
+  await Promise.race([
+    started.promise,
+    new Promise((_, reject) =>
+      timeout.addEventListener("abort", () => reject(timeout.reason)),
+    ),
+  ]);
+  await select(supportTitle);
+  await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+  release.resolve();
+  await frame.waitForFunction(() => window.delayedSalesReceived);
+  await page.waitForFunction(() => window.currentDomain?.id === "soporte");
+  assert.equal(await app.locator("#scope").innerText(), supportTitle + " / soporte");
+  assert.equal(
+    await app.getByText("BigQuery · clientes", { exact: true }).count(),
+    0,
+  );
+  assert.equal(
+    await app.getByText(supportSourceLabel, { exact: true }).count(),
+    1,
+  );
+  assert.deepEqual(await page.evaluate(() => window.currentDomain), {
+    id: "soporte",
+    title: supportTitle,
+    revision: 3,
+  });
+  await app.getByRole("button", { name: "Request domain", exact: true }).click();
+  await dialog.getByLabel("ID", { exact: true }).fill("zonas");
+  await dialog.getByLabel("Name", { exact: true }).fill("Zones");
+  await dialog.getByLabel("Editorial parent domain").selectOption("soporte");
+  await dialog.getByRole("button", { name: "Request", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  const supportEdge = app.getByRole("img", { name: supportTitle + " contains the subdomain Zones" });
+  await supportEdge.waitFor({ state: "attached" });
+  for (const [id, title] of [["abasto", "Acquisitions"], ["banca", "Banking"]]) {
+    const result = await client.callTool({ name: "request_domain", arguments: { id, title } });
+    assert.ok(!result.isError);
+  }
+  await app.getByRole("button", { name: "Refresh catalog" }).click();
+  await app.getByText("2 / 2", { exact: true }).waitFor();
+  await supportEdge.waitFor({ state: "attached" });
+  await inspector.getByRole("button", { name: supportTitle, exact: true }).click();
+  await app.getByText("1 / 2", { exact: true }).waitFor();
+  await supportEdge.waitFor({ state: "attached" });
+  await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+  // An assistant tool can edit either column from the chat while the card lacks focus.
+  const chat = page.getByRole("button", { name: "Test conversation" });
+  await app.getByLabel("Compare with", { exact: true }).selectOption("ventas");
+  await app.locator("#tabs").getByRole("button", { name: "Contexts", exact: true }).click();
+  await app.getByText("Domain · " + supportTitle, { exact: true }).waitFor();
+  const peerCount = compare.locator('tr[data-kind="context"] td[data-owner="ventas"]');
+  const oldPeerCount = Number(await peerCount.innerText());
+  async function externalChange(id) {
+    const detail = await client.callTool({ name: "open_domain", arguments: { domain_id: id } });
+    const added = await client.callTool({ name: "domain_action", arguments: {
+      domain_id: id, expected_revision: detail.structuredContent.domain.revision, action: "add",
+      payload: { kind: "context", id: "cambio-chat", title: "Context added in chat to " + id },
+    } });
+    assert.ok(!added.isError);
+  }
+  await chat.click();
+  await externalChange("ventas");
+  await app.locator("#command").focus();
+  await peerCount.getByRole("button", { name: salesTitle + " · Contexts · " + (oldPeerCount + 1) }).waitFor();
+  assert.equal(await app.locator("#record-owner").textContent(), "Domain · " + supportTitle);
+  assert.equal(await app.getByText("Context added in chat to ventas", { exact: true }).count(), 0);
+  await app.getByRole("button", { name: "Request domain", exact: true }).click();
+  await dialog.getByLabel("Name", { exact: true }).fill("Unsaved draft");
+  await chat.click();
+  await externalChange("soporte");
+  await dialog.getByLabel("Name", { exact: true }).focus();
+  assert.equal(await dialog.getByLabel("Name", { exact: true }).inputValue(), "Unsaved draft");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await app.getByText("Context added in chat to soporte", { exact: true }).waitFor();
+  assert.equal(await app.getByLabel("Compare with", { exact: true }).inputValue(), "ventas");
+  await inspector.getByRole("button", { name: "Governance", exact: true }).click();
+  await app.getByRole("button", { name: "Prepare Google Cloud plan" }).click();
+  await dialog.getByLabel("Target project").fill(project);
+  await dialog.getByLabel("Target region").fill(region);
+  await dialog.getByRole("button", { name: "Preview" }).click();
+  await dialog.getByText("Editorial publication pending.").waitFor();
+  await dialog.getByText("Google Cloud is read-only for this target.").waitFor();
+  await dialog.getByText("Enter the owner’s name to prepare domain creation in Google Cloud.").waitFor();
+  assert.equal(preparedArchive.domain_id, "soporte");
+  assert.equal(preparedArchive.target, remotePath + "soporte");
+  const pendingRevision = preparedArchive.revision;
+  await dialog.getByRole("button", { name: "Save file" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await app.getByRole("button", { name: "Review", exact: true }).click();
+  await dialog.getByRole("button", { name: "Mark as reviewed" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await app.getByRole("button", { name: "Publish revision", exact: true }).click();
+  await dialog.getByRole("button", { name: "Publish to this workspace" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await app.getByRole("button", { name: "Download plugin", exact: true }).click();
+  await dialog.getByText(supportTitle + " / soporte · release " + (pendingRevision + 2)).waitFor();
+  await dialog.getByRole("button", { name: "Save file" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(savedArchives, [
+    "ventas-r" + sales.domain.revision + "-report.pdf",
+    "google-soporte-r" + pendingRevision + ".zip", "kc-soporte-r" + (pendingRevision + 2) + ".zip",
+  ]);
+  // A conversational tool result opens the correct domain and reuses the private bytes.
+  const salesRevision = (await client.callTool({ name: "open_domain", arguments: { domain_id: "ventas" } })).structuredContent.domain.revision;
+  const direct = await client.callTool({ name: "export_domain_report", arguments: { domain_id: "ventas", expected_revision: salesRevision } });
+  assert.ok(!direct.isError);
+  preparedArchive = { ...direct.structuredContent, bytes: direct._meta.content_base64 };
+  const reportCount = reportCalls.length;
+  await page.evaluate((result) => window.deliverCatalogResult(result), direct);
+  await dialog.getByText(salesTitle + " / ventas · revision " + salesRevision).waitFor();
+  await dialog.getByRole("button", { name: "Save file" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(reportCalls.length, reportCount);
+  assert.equal(savedArchives.at(-1), preparedArchive.filename);
+  // Hosts omitting binary metadata fetch the exact revision. Without downloadFile, save via the link.
+  const { _meta, ...stripped } = await client.callTool({ name: "export_domain_report", arguments: {
+    domain_id: "soporte", expected_revision: pendingRevision + 2,
+  } });
+  assert.ok(_meta.content_base64 && !stripped.isError);
+  await frame.evaluate(() => { window.catalogHost.canDownload = () => false; });
+  await page.evaluate((result) => window.deliverCatalogResult(result), stripped);
+  const link = dialog.getByRole("link", { name: "Save soporte-r" + (pendingRevision + 2) + "-report.pdf" });
+  const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+  assert.equal(download.suggestedFilename(), preparedArchive.filename);
+  assert.deepEqual(await readFile(await download.path()), Buffer.from(preparedArchive.bytes, "base64"));
+  assert.deepEqual(reportCalls.at(-1), { domain_id: "soporte", expected_revision: pendingRevision + 2 });
+  await dialog.getByRole("button", { name: "Close" }).click();
+  const reviewRequest = { domain_id:"soporte", expected_revision:pendingRevision+2, format:"pdf_with_specimens" };
+  const { _meta:reviewBytes, ...strippedReview } = await client.callTool({name:"export_domain_report",arguments:reviewRequest});
+  await page.evaluate(result => window.deliverCatalogResult(result), strippedReview);
+  await dialog.getByRole("heading",{name:"Specimen review",exact:true}).waitFor();
+  const reviewLink = dialog.getByRole("link",{name:/-specimen-review\.pdf$/});
+  const [reviewDownload] = await Promise.all([page.waitForEvent("download"),reviewLink.click()]);
+  assert.equal(reviewDownload.suggestedFilename(), strippedReview.structuredContent.filename);
+  assert.deepEqual(await readFile(await reviewDownload.path()), Buffer.from(reviewBytes.content_base64,"base64"));
+  assert.deepEqual(reportCalls.at(-1), reviewRequest);
+  await dialog.getByRole("button",{name:"Close"}).click();
+  // Old conversations may contain the original combined PDF or only its metadata.
+  const oldFilename = "soporte-r" + (pendingRevision + 2) + "-specimen-review-with-pending.pdf";
+  const legacy = {...strippedReview, structuredContent:{...strippedReview.structuredContent,
+    filename:oldFilename, approval_filter:"all"}};
+  const originalCalls = reportCalls.length;
+  await page.evaluate(result => window.deliverCatalogResult(result), {...legacy,_meta:reviewBytes});
+  await dialog.getByText("Historical edition with approved and pending content.").waitFor();
+  const oldLink = dialog.getByRole("link",{name:"Save " + oldFilename,exact:true});
+  const [historicDownload] = await Promise.all([page.waitForEvent("download"),oldLink.click()]);
+  assert.deepEqual(await readFile(await historicDownload.path()), Buffer.from(reviewBytes.content_base64, "base64"));
+  assert.equal(reportCalls.length,originalCalls);
+  await dialog.getByRole("button",{name:"Close"}).click();
+  await page.evaluate(result => window.deliverCatalogResult(result), legacy);
+  await dialog.getByText(/original combined file was unavailable/).waitFor();
+  await dialog.getByRole("link",{name:/-specimen-review-pending-changes\.pdf$/}).waitFor();
+  assert.deepEqual(reportCalls.at(-1), {...reviewRequest, approval_filter:"all"});
+  assert.equal(preparedArchive.approval_filter,"pending_changes");
+  await dialog.getByRole("button",{name:"Close"}).click();
+  await runCommand("/domain soporte");
+  await runCommand("/sources");
+  await app.getByRole("button", { name: "Discover documents", exact: true }).click();
+  const seed = "https://docs.example.org/guides/";
+  await dialog.getByLabel("Starting URLs").fill(seed);
+  await dialog.getByLabel("Search topics").fill("cloud\nself-host");
+  await dialog.getByLabel("Page budget").fill("12");
+  await dialog.getByRole("button", { name: "Preview search" }).click();
+  await dialog.getByText(/allow-web-prefix/).waitFor();
+  execFileSync(python, ["-m", "knowledge_catalog.cli", "--home", home, "domains", "allow-web-prefix", "soporte", seed], {env});
+  await dialog.getByRole("button", { name: "Preview search" }).click();
+  await dialog.getByText("3 pages examined · 3 parsed · 2 unique matches · 2 shown").waitFor();
+  await dialog.getByRole("checkbox", { name: "Local runner guide" }).uncheck();
+  await dialog.getByText("Scan details").click();
+  await dialog.getByText(/No topic matches in captured content/).waitFor();
+  await dialog.getByRole("button", { name: "Save selected documents" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await app.locator("#rows").getByText("Cloud runner guide", {exact:true}).waitFor();
+  assert.equal(await app.locator("#rows").getByText("Local runner guide", {exact:true}).count(), 0);
+  const updated = await client.callTool({name: "open_domain", arguments: {domain_id: "soporte"}});
+  assert.equal(updated.structuredContent.domain.revision, pendingRevision + 3);
+  assert.equal(updated.structuredContent.items.filter((i) => i.reference?.startsWith(seed)).length, 1);
+  const untouched = await client.callTool({name: "open_domain", arguments: {domain_id: "ventas"}});
+  assert.equal(untouched.structuredContent.domain.revision, salesRevision);
+  assert.equal(untouched.structuredContent.items.filter((i) => i.reference?.startsWith(seed)).length, 0);
+  await runCommand("/discover");
+  await dialog.getByLabel("Starting URLs").waitFor();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  async function tool(name, input) {
+    const received = await client.callTool({name, arguments:input});
+    assert.ok(!received.isError, received.content?.[0]?.text);
+    return received.structuredContent;
+  }
+  const analysisOwner = "ontology-lab", topic = {domain_id:analysisOwner, topic_id:"deployments"};
+  await tool("request_domain",{id:analysisOwner,title:"Ontology lab"});
+  for (const [i,id] of ["alpha","beta"].entries()) await tool("domain_action",{
+    domain_id:analysisOwner,expected_revision:i+1,action:"add",payload:{kind:"taxonomy",id,title:id.toUpperCase()}});
+  execFileSync(python, ["-m", "knowledge_catalog.cli", "--home", home, "domains", "allow-web-prefix", analysisOwner, seed], {env});
+  await tool("crawl_domain_documents",{domain_id:analysisOwner,expected_revision:3,seed_url:seed+"cloud",max_pages:1});
+  const manifest = await tool("ontology_source_manifest",topic);
+  const source = manifest.rows[0], revision = manifest.domain_revision;
+  const pinned = {source_id:source.source_id,sha256:source.sha256};
+  const document = await tool("read_domain_document",{domain_id:analysisOwner,...pinned});
+  const passage = document.passages.find(p=>p.text.includes("managed sandbox"));
+  const evidence = {locator:passage.locator,quote:passage.text};
+  const concepts = [{id:"worker",label:"Cloud runner",definition:"A worker that runs a task."},
+    {id:"sandbox",label:"Managed sandbox",definition:"A managed execution environment."},
+    {id:"alpha-runner",label:"Alpha runner",definition:"The runner referenced by the Alpha guide."}];
+  const localEdge = {from_id:"worker",predicate:"uses",to_id:"sandbox"};
+  await tool("stage_source_ontology",{...topic,expected_revision:revision,source:{...pinned,status:"analyzed",
+    note:"Deployment terminology.",concepts:concepts.map(c=>({...c,...evidence})),relations:[{...localEdge,...evidence}],
+    observations:[{subject_id:"alpha",local_id:"sandbox",state:"present",qualifier:"Runner scope.",...evidence}]}});
+  const model = {title:"Deployment vocabulary",scope:"Runtime terminology",questions:["Where do tasks execute?"],
+    subjects:["alpha","beta"],concepts,mappings:concepts.map(c=>({source_id:source.source_id,local_id:c.id,
+      canonical_id:c.id,match:"exact",rationale:"Same definition and scope."})),
+    relations:[{...localEdge,evidence:[{source_id:source.source_id,...localEdge}]}],
+    schema_review:{aliases:[],concepts:concepts.map(c=>({id:c.id,role:c.id==="alpha-runner"?"specimen":"schema",
+      reason:c.id==="alpha-runner"?"Names one deployed runner.":"Has a reusable architectural definition."})),
+      relations:[{...localEdge,role:"schema",reason:"A runner can use an execution environment."}]},
+    specimen_cases:[
+      {id:"alpha-sandbox",subject_id:"alpha",concept_id:"sandbox",expected:"present",
+        rationale:"The Alpha guide describes a managed sandbox.",scope:{source_id:source.source_id,local_id:"sandbox"}},
+      {id:"beta-sandbox",subject_id:"beta",concept_id:"sandbox",expected:"unknown",
+        rationale:"Beta has no qualifying observation for a managed sandbox."},
+    ]};
+  const preview = await tool("preview_domain_ontology",{...topic,expected_revision:revision,model});
+  await tool("apply_domain_ontology",{...topic,expected_revision:revision,proposal_id:preview.proposal_id});
+  const updatedDomain = await client.callTool({name:"open_domain",arguments:{domain_id:analysisOwner}});
+  await page.evaluate(r=>window.deliverCatalogResult(r),updatedDomain);
+  await app.getByText("Ontology lab / ontology-lab",{exact:true}).waitFor();
+  const focusedGraph = await client.callTool({name:"open_domain", arguments:{
+    domain_id:analysisOwner, view:"ontology_graph", topic_id:topic.topic_id, concept_id:"worker",
+  }});
+  assert.ok(!focusedGraph.isError);
+  await page.evaluate(r=>window.deliverCatalogResult(r),focusedGraph);
+  await dialog.getByRole("heading",{name:"Cloud runner",exact:true}).waitFor();
+  const canvas=dialog.locator(".rdf-svg");
+  assert.equal(await canvas.locator(".rdf-node").count(),2);
+  assert.match(await dialog.locator(".rdf-stats").textContent(), /2 of 2 concepts shown · 1 relationship · 1 connected component/);
+  await dialog.getByRole("heading",{name:"Ontology schema",exact:true}).waitFor();
+  assert.equal(await canvas.locator('[data-concept="alpha-runner"]').count(),0);
+  assert.equal(await canvas.locator(".rdf-path[marker-end]").count(),1);
+  const arrow=canvas.locator(".rdf-edge[data-from=worker][data-predicate=uses][data-to=sandbox]");
+  assert.equal(await arrow.locator("text").textContent(),"uses");
+  await dialog.getByLabel("Search concepts").fill("sandbox");
+  await dialog.getByLabel("Search concepts").press("Enter");
+  assert.equal(await dialog.getByLabel("Select a concept").inputValue(),"sandbox");
+  await dialog.getByRole("button",{name:"Ask chat",exact:true}).click();
+  await page.waitForFunction(()=>window.requestedOntology?.includes('concept "sandbox" in domain ontology-lab'));
+  const viewBox=await canvas.getAttribute("viewBox");
+  await dialog.getByRole("button",{name:"Zoom in",exact:true}).click();
+  assert.notEqual(await canvas.getAttribute("viewBox"),viewBox);
+  await canvas.focus();await canvas.press("ArrowDown");await canvas.press("Home");
+  await dialog.getByRole("heading",{name:"Explore concepts"}).waitFor();
+  await arrow.locator("text").click();
+  await dialog.locator(".rdf-proof blockquote").getByText(passage.text,{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Open cited passage",exact:true}).click();
+  await dialog.getByText(passage.text,{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Read in context",exact:true}).click();
+  await dialog.locator(".proof-context").first().waitFor();
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await app.getByRole("button",{name:"Ontology graph",exact:true}).click();
+  await dialog.getByLabel("Select a concept").waitFor();
+  await dialog.getByRole("button",{name:"View specimen evidence graph",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Specimen evidence graph",exact:true}).waitFor();
+  await dialog.locator(".rdf-omitted summary").click();
+  await dialog.locator(".rdf-omitted").getByText("Alpha runner",{exact:true}).waitFor();
+  assert.equal(await dialog.getByLabel("Select a concept").locator('option[value="alpha-runner"]').count(),0);
+  assert.equal(await canvas.locator(".rdf-node").count(),2);
+  await dialog.getByLabel("Select a concept").selectOption("worker");
+  await dialog.getByRole("button",{name:"Return to ontology schema",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Cloud runner",exact:true}).waitFor();
+  assert.equal(await canvas.locator('[data-concept="alpha-runner"]').count(),0);
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  const omittedPages = [];
+  const lensRows = {
+    concepts: ["worker","sandbox","queue","self-only","unsupported","uncited"].map(id=>({id,label:id})),
+    relations: [
+      {from_id:"worker",predicate:"uses",to_id:"sandbox",evidence_count:1},
+      {from_id:"queue",predicate:"enqueues",to_id:"worker",evidence:[{source_id:"manual",locator:"§3",quote:"A queue sends tasks to the worker."}]},
+      {from_id:"worker",predicate:"reflects",to_id:"worker",evidence_count:1},
+      {from_id:"self-only",predicate:"reflects",to_id:"self-only",evidence_count:1},
+      {from_id:"worker",predicate:"allegedly_uses",to_id:"unsupported",evidence_count:0},
+      {from_id:"uncited",predicate:"allegedly_uses",to_id:"queue"},
+    ],
+    omitted: Array.from({length:41},(_,i)=>({id:"pending-"+i,label:"Pending "+i,reason:"scoped_canonical_relations_only"})),
+  };
+  projectedGraphPage = ({part,offset,limit}) => {
+    if (part === "omitted") omittedPages.push(offset);
+    const rows = lensRows[part], pageRows = rows.slice(offset,offset+limit);
+    return {content:[],structuredContent:{
+      domain_id:analysisOwner, domain_revision:updatedDomain.structuredContent.domain.revision,
+      analysis_revision:focusedGraph.structuredContent.graph_focus.analysis_revision, topic_id:topic.topic_id,
+      rows:pageRows, total:rows.length, offset, next_offset:offset+pageRows.length<rows.length ? offset+pageRows.length : null,
+      counts:{concepts:6,relations:6,total_concepts:47,omitted_concepts:41},
+    }};
+  };
+  await page.evaluate(r=>window.deliverCatalogResult(r),focusedGraph);
+  const predicateFilter = dialog.getByLabel("Filter relationships");
+  await predicateFilter.waitFor();
+  assert.deepEqual(omittedPages,[0,40]);
+  assert.equal(await canvas.locator(".rdf-node").count(),3);
+  assert.equal(await canvas.locator('[data-concept="self-only"],[data-concept="unsupported"],[data-concept="uncited"]').count(),0);
+  assert.equal(await predicateFilter.locator('option[value="allegedly_uses"]').count(),0);
+  assert.equal(await dialog.locator(".rdf-omitted li").count(),44);
+  assert.match(await dialog.locator(".rdf-omitted li").first().textContent(),/describes a particular implementation/);
+  assert.match(await dialog.locator(".rdf-stats").textContent(),/3 of 47 concepts shown/);
+  await dialog.getByLabel("Select a concept").selectOption("queue");
+  await predicateFilter.selectOption("uses");
+  assert.equal(await dialog.getByLabel("Select a concept").locator('option[value="queue"]').count(),0);
+  assert.equal(await canvas.locator(".rdf-edge").count(),1);
+  await predicateFilter.selectOption("reflects");
+  assert.equal(await canvas.count(),0);
+  await dialog.getByText("This relationship does not connect distinct concepts in this view.",{exact:true}).waitFor();
+  await predicateFilter.selectOption("");
+  assert.equal(await dialog.getByLabel("Select a concept").inputValue(),"queue");
+  await dialog.getByRole("heading",{name:"queue",exact:true}).waitFor();
+  // Selecting an unrelated arrow anchors the picker and restored graph at its subject.
+  const conceptPicker = dialog.getByLabel("Select a concept");
+  await dialog.getByLabel("Search concepts").fill("queue");
+  await arrow.locator("text").dispatchEvent("click");
+  await dialog.getByRole("heading",{name:"uses",exact:true}).waitFor();
+  assert.deepEqual(await dialog.locator(".rdf-endpoints button").allTextContents(),["worker","sandbox"]);
+  assert.equal(await conceptPicker.inputValue(),"worker");
+  assert.equal(await canvas.locator(".rdf-node.rdf-selected").getAttribute("data-concept"),"worker");
+  await predicateFilter.selectOption("uses");
+  assert.equal(await conceptPicker.inputValue(),"worker");
+  // An endpoint already chosen by the reader survives the same click and a redraw.
+  await conceptPicker.selectOption("sandbox");
+  await arrow.locator("text").dispatchEvent("click");
+  await dialog.getByRole("heading",{name:"uses",exact:true}).waitFor();
+  assert.equal(await conceptPicker.inputValue(),"sandbox");
+  await predicateFilter.selectOption("");
+  assert.equal(await conceptPicker.inputValue(),"sandbox");
+  const groupScope = {domain_id:analysisOwner,domain_revision:updatedDomain.structuredContent.domain.revision,
+    topic_id:topic.topic_id,analysis_revision:focusedGraph.structuredContent.graph_focus.analysis_revision,layer:"schema"};
+  const pairs = [["sandbox","worker"],["document","reader"]];
+  const groups = pairs.map(([a,b])=>({...groupScope,anchor_id:a,node_ids:[a,b],node_count:2,edge_count:1,
+    representative:{from_id:b,predicate:"uses",to_id:a,from_label:b,to_label:a}}));
+  const groupedRows = {components:groups,concepts:pairs.flat().map(id=>({id,label:id})),
+    relations:groups.map(({representative})=>({...representative,evidence_count:1}))};
+  projectedGraphPage = ({part,offset}) => ({content:[],structuredContent:{...groupScope,part,component_directory:true,
+    rows:groupedRows[part],total:groupedRows[part].length,offset,next_offset:null,
+    counts:{components:2,concepts:4,relations:2,total_concepts:4,omitted_concepts:0}}});
+  await page.evaluate(r=>window.deliverCatalogResult(r),focusedGraph);
+  const groupPicker = dialog.getByLabel("Connected group",{exact:true});
+  await groupPicker.selectOption("document");
+  assert.match(await dialog.locator(".rdf-stats").textContent(),/2 of 2 concepts in this group · 1 of 1 relationship shown/);
+  assert.deepEqual(await canvas.locator(".rdf-node").evaluateAll(ns=>ns.map(n=>n.dataset.concept).sort()),["document","reader"]);
+  await groupPicker.selectOption("");
+  assert.equal(await canvas.locator(".rdf-node").count(),4);
+  // A foreign directory can contain identical names and memberships.
+  groups[1].domain_id = "wrong-domain";
+  await page.evaluate(r=>window.deliverCatalogResult(r),focusedGraph);
+  await dialog.getByText("The connected group belongs to a different graph or source version.",{exact:true}).waitFor();
+  assert.equal(await canvas.count(),0);
+  projectedGraphPage = null;
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  const openTopicForExport = () => app.getByRole("button",{name:/Topic ontology · Deployment vocabulary · r/}).click();
+  await openTopicForExport();
+  await dialog.getByRole("button",{name:"Export ontologies",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Ontology archive",exact:true}).waitFor();
+  await dialog.getByRole("link",{name:/-ontologies\.zip$/}).waitFor();
+  assert.equal(ontologyExportCalls.at(-1).include_documents,undefined);
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await openTopicForExport();
+  for (const fault of ["legacy","stale","truncated"]) {
+    ontologyArchiveFault = fault;
+    await dialog.getByRole("button",{name:"Export with full source documents",exact:true}).click();
+    await dialog.getByText(fault === "truncated" ? /complete source archive did not reach/ : /server did not confirm/).waitFor();
+    assert.equal(await dialog.getByRole("link",{name:/-with-documents\.zip$/}).count(),0);
+  }
+  ontologyArchiveFault = undefined;
+  await dialog.getByRole("button",{name:"Export with full source documents",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Ontology archive with source documents",exact:true}).waitFor();
+  await dialog.getByText(/full captured text of the sources/).waitFor();
+  const fullLink = dialog.getByRole("link",{name:/-ontologies-with-documents\.zip$/});
+  const [fullDownload] = await Promise.all([page.waitForEvent("download"), fullLink.click()]);
+  assert.deepEqual(await readFile(await fullDownload.path()),Buffer.from(preparedArchive.bytes,"base64"));
+  assert.equal(ontologyExportCalls.at(-1).include_documents,true);
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await app.getByRole("button",{name:/Topic ontology · Deployment vocabulary · r/}).click();
+  await dialog.getByText("Deployment vocabulary",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Specimen checks",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Specimen checks",exact:true}).waitFor();
+  await dialog.getByText("2 passed · 0 failed · 0 unresolved",{exact:true}).waitFor();
+  const positiveCase = dialog.locator(".ontology-row").filter({hasText:"Expected present · Observed present"});
+  await positiveCase.getByText("Cited passage",{exact:true}).click();
+  await positiveCase.getByText(passage.text,{exact:true}).waitFor();
+  const unknownCase = dialog.locator(".ontology-row").filter({hasText:"Expected unknown · Observed unknown"});
+  await unknownCase.getByText("Beta has no qualifying observation for a managed sandbox.",{exact:true}).waitFor();
+  assert.equal(await unknownCase.locator(".ontology-proof").count(),0);
+  await dialog.getByRole("button",{name:"Export specimen review PDF"}).click();
+  await dialog.getByRole("heading",{name:"Specimen review",exact:true}).waitFor();
+  await dialog.getByRole("link",{name:/-specimen-review\.pdf$/}).waitFor();
+  assert.equal(reportCalls.at(-1).format,"pdf_with_specimens");
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await app.getByRole("button",{name:/Topic ontology · Deployment vocabulary · r/}).click();
+  await dialog.getByRole("button",{name:"Specimen checks",exact:true}).click();
+  await dialog.getByLabel("PDF contents",{exact:true}).selectOption({label:"Pending changes only"});
+  await dialog.getByRole("button",{name:"Export specimen review PDF"}).click();
+  await dialog.getByRole("link",{name:/-specimen-review-pending-changes\.pdf$/}).waitFor();
+  assert.equal(preparedArchive.approval_filter,"pending_changes");
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  assert.equal(await inspector.getByLabel("PDF contents").inputValue(),"pending_changes");
+  await app.getByRole("button",{name:/Topic ontology · Deployment vocabulary · r/}).click();
+  await dialog.getByRole("button",{name:"Source coverage",exact:true}).click();
+  await dialog.getByText("1 cited passage · " + source.passage_count + " captured passages",{exact:true}).waitFor();
+  await dialog.getByLabel("Source order").selectOption("lowest_citation_share");
+  await dialog.getByText(/Ranked across this topic/).waitFor();
+  const coverageRow=dialog.locator(".ontology-row").filter({hasText:source.source_id});
+  await coverageRow.getByRole("button",{name:"Read saved document",exact:true}).click();
+  await dialog.locator(".proof-context").first().waitFor();
+  await dialog.getByRole("button",{name:"Back to source coverage"}).click();
+  await dialog.getByText(/Ranked across this topic/).waitFor();
+  assert.equal(await dialog.getByLabel("Source order").inputValue(),"lowest_citation_share");
+  await dialog.getByRole("button",{name:"Open source ontology"}).click();
+  await dialog.getByRole("button",{name:"Source graph",exact:true}).click();
+  await dialog.getByLabel("Select a concept").selectOption("worker");
+  await dialog.locator(".rdf-proof blockquote").getByText(passage.text,{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Open cited passage",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Cited concept passage",exact:true}).waitFor();
+  await dialog.getByText(passage.locator,{exact:true}).waitFor();
+  await dialog.locator("blockquote").getByText(passage.text,{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Back to graph",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Source ontology graph",exact:true}).waitFor();
+  assert.equal(await dialog.getByLabel("Select a concept").inputValue(),"worker");
+  await arrow.locator("text").click();
+  await dialog.getByRole("button",{name:"Open cited passage",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Cited relationship passage",exact:true}).waitFor();
+  await dialog.locator("blockquote").getByText(passage.text,{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Read in context",exact:true}).click();
+  await dialog.locator(".proof-context").first().waitFor();
+  await dialog.getByRole("button",{name:"Back to graph",exact:true}).click();
+  await dialog.getByRole("heading",{name:"uses",exact:true}).waitFor();
+  assert.equal(await canvas.locator(".rdf-node").count(),2);
+  assert.equal(await dialog.locator(".rdf-omitted li").count(),1);
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await app.getByRole("button",{name:/Topic ontology · Deployment vocabulary · r/}).click();
+  await dialog.getByRole("button",{name:"Open source ontology"}).click();
+  await dialog.getByRole("button",{name:"Relations (1)",exact:true}).click();
+  await dialog.getByLabel("Graph focus").selectOption("worker");
+  await dialog.locator(".ontology-branches").getByRole("button",{name:"Managed sandbox",exact:true}).click();
+  assert.equal(await dialog.getByLabel("Graph focus").inputValue(),"sandbox");
+  await dialog.locator(".ontology-edge").getByText("Cloud runner",{exact:true}).waitFor();
+  await dialog.getByText("Cited passage",{exact:true}).click();
+  await dialog.getByText(passage.text,{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Catalogued concepts"}).click();
+  await dialog.locator("section").filter({hasText:"Managed sandbox"})
+    .getByRole("button",{name:"Inspect pattern"}).click();
+  await dialog.locator(".feature-state").filter({hasText:"Unknown"}).waitFor();
+  await dialog.locator(".feature-state").filter({hasText:"Present"}).waitFor();
+  await dialog.getByRole("button",{name:"Inspect evidence (1)"}).click();
+  await dialog.getByText("Runner scope.",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Source alignments",exact:true}).click();
+  await dialog.getByText("Same definition and scope.",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Show term in source graph",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Source ontology graph",exact:true}).waitFor();
+  await dialog.getByRole("heading",{name:"Managed sandbox",exact:true}).waitFor();
+  assert.equal(await dialog.getByLabel("Select a concept").inputValue(),"sandbox");
+  await dialog.getByRole("button",{name:"Source observations",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Observations for Managed sandbox",exact:true}).waitFor();
+  await dialog.getByText("Runner scope.",{exact:true}).waitFor();
+  const topicDetails=dialog.locator("details.ontology-topic-details");
+  assert.equal(await topicDetails.isVisible(),true);
+  assert.equal(await topicDetails.getAttribute("open"),null);
+  await dialog.getByLabel("Product",{exact:true}).selectOption("beta");
+  await dialog.getByText("No recorded observation matches these filters.",{exact:true}).waitFor();
+  await dialog.getByLabel("Product",{exact:true}).selectOption("alpha");
+  await dialog.getByText("Runner scope.",{exact:true}).waitFor();
+  await dialog.getByLabel("Documented state",{exact:true}).selectOption("absent");
+  await dialog.getByText("No recorded observation matches these filters.",{exact:true}).waitFor();
+  await dialog.getByLabel("Documented state",{exact:true}).selectOption("present");
+  await dialog.getByText("Runner scope.",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Back to source graph",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Managed sandbox",exact:true}).waitFor();
+  assert.equal(await dialog.getByLabel("Select a concept").inputValue(),"sandbox");
+  await dialog.getByRole("button",{name:"Source observations",exact:true}).click();
+  await dialog.getByText("Runner scope.",{exact:true}).waitFor();
+  assert.equal(await dialog.getByLabel("Product",{exact:true}).inputValue(),"alpha");
+  assert.equal(await dialog.getByLabel("Documented state",{exact:true}).inputValue(),"present");
+  await dialog.getByRole("button",{name:"Back to source graph",exact:true}).click();
+  await dialog.getByLabel("Select a concept").selectOption("worker");
+  await dialog.getByRole("button",{name:"Source observations",exact:true}).click();
+  await dialog.getByText("No observation was recorded for this concept in this source.",{exact:true}).waitFor();
+  assert.equal(await dialog.getByLabel("Product",{exact:true}).inputValue(),"");
+  assert.equal(await dialog.getByLabel("Documented state",{exact:true}).inputValue(),"");
+  await dialog.getByRole("button",{name:"Back to source graph",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Cloud runner",exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Back to source alignments",exact:true}).click();
+  await dialog.getByText("Same definition and scope.",{exact:true}).waitFor();
+  await dialog.getByLabel("Alignment type").selectOption("broader");
+  await dialog.getByText("No records in this view.",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Subjects",exact:true}).click();
+  await dialog.locator(".ontology-row").filter({hasText:"ALPHA"}).getByRole("button",{name:"Compare subject"}).click();
+  await dialog.getByLabel("Evidence state").selectOption("present");
+  await dialog.getByRole("button",{name:"View subject evidence (1)"}).click();
+  await dialog.getByText("Runner scope.",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Catalogued relationships",exact:true}).click();
+  await dialog.getByRole("button",{name:"Supporting source edges (1)"}).click();
+  await dialog.getByText("Cited passage",{exact:true}).click();
+  await dialog.getByText(passage.text,{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Cloud runner guide"}).click();
+  await dialog.locator(".ontology-edge").getByText("Cloud runner",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Analyze topic in chat"}).click();
+  await page.waitForFunction(()=>window.requestedOntology?.includes("topic deployments in domain ontology-lab"));
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  holdGraph=true;
+  await app.getByRole("button",{name:"Ontology graph",exact:true}).click();
+  await graphStarted.promise;
+  const otherDomain = await client.callTool({name:"open_domain",arguments:{domain_id:support.domain.id}});
+  await page.evaluate(r=>window.deliverCatalogResult(r),otherDomain);
+  await dialog.waitFor({state:"hidden"});releaseGraph.resolve();
+  await app.getByRole("button",{name:"Ontology graph",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Catalog ontology classes",exact:true}).waitFor();
+  assert.equal(await canvas.locator("[data-concept=worker]").count(),0);
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  const glossaryDomain=await tool("open_domain",{domain_id:analysisOwner});
+  const glossaryScope={domain_id:analysisOwner,expected_revision:glossaryDomain.domain.revision};
+  const glossaryLabel="Cloud runner passage";
+  const proposal=await tool("preview_semantic_changes",{...glossaryScope,changes:[{kind:"glossary",id:"runner-proof",
+    title:glossaryLabel,description:"A documented runner.",source_id:source.source_id,locator:passage.locator,quote:passage.text}]});
+  await tool("apply_semantic_changes",{...glossaryScope,proposal_id:proposal.proposal_id});
+  const glossaryHome=await client.callTool({name:"open_domain",arguments:{domain_id:analysisOwner}});
+  await page.evaluate(r=>window.deliverCatalogResult(r),glossaryHome);
+  await app.locator("#tabs").getByRole("button",{name:"Glossary",exact:true}).click();
+  await app.getByRole("button",{name:"Look up term",exact:true}).click();
+  await dialog.getByRole("searchbox").fill(glossaryLabel);
+  await dialog.getByRole("button",{name:"Look up",exact:true}).click();
+  await dialog.getByRole("button",{name:"Open definition passage",exact:true}).click();
+  await dialog.getByRole("heading",{name:"Definition source · "+glossaryLabel,exact:true}).waitFor();
+  await dialog.locator("blockquote").getByText(passage.text,{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Read in context",exact:true}).click();
+  await dialog.getByText(passage.locator,{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Back to glossary",exact:true}).click();
+  await dialog.getByRole("heading",{name:glossaryLabel,exact:true}).waitFor();
+  assert.equal(await dialog.getByRole("searchbox").inputValue(),glossaryLabel);
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  await inspector.getByRole("button", {name:"Review content",exact:true}).click();
+  await dialog.getByLabel("Content", {exact:true}).selectOption("glossary");
+  await dialog.getByRole("button", {name:"Inspect " + glossaryLabel,exact:true}).click();
+  await dialog.getByRole("button", {name:/^Read source · /}).first().click();
+  await dialog.getByRole("button", {name:"Back to entry",exact:true}).click();
+  await dialog.getByLabel("Reviewer (optional)").fill("Editorial QA");
+  await dialog.getByRole("button", {name:"Preview approval",exact:true}).click();
+  await dialog.getByRole("heading", {name:"Approve content",exact:true}).waitFor();
+  const beforeApproval = await tool("review_domain_content", {domain_id:analysisOwner, status:"pending", kind:"glossary"});
+  assert.ok(beforeApproval.rows.some(row => row.label === glossaryLabel));
+  await dialog.getByRole("button", {name:"Approve item",exact:true}).click();
+  await dialog.getByRole("button", {name:"Inspect " + glossaryLabel,exact:true}).click();
+  await dialog.getByText(/Approved at revision .*Editorial QA/).waitFor();
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  assert.deepEqual(await inspector.getByLabel("PDF contents").locator("option").allTextContents(),["Approved only","Pending changes only"]);
+  for (const [approval, suffix] of [["approved", "-report.pdf"], ["pending_changes", "-report-pending-changes.pdf"]]) {
+    await inspector.getByLabel("PDF contents").selectOption(approval);
+    await inspector.getByRole("button", {name:"Export PDF report",exact:true}).click();
+    const save = dialog.getByRole("link", {name:new RegExp(suffix.replaceAll(".", "\\.") + "$")});
+    await save.waitFor();
+    assert.equal(preparedArchive.approval_filter, approval);
+    assert.ok(Buffer.from(preparedArchive.bytes, "base64").subarray(0,4).equals(Buffer.from("%PDF")));
+    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  }
+  await app.locator("#tabs").getByRole("button",{name:"Glossary",exact:true}).click();
+  await app.getByRole("button",{name:"Export full glossary evidence ZIP",exact:true}).click();
+  await dialog.getByRole("link",{name:/-glossary\.zip$/}).waitFor();
+  assert.equal(reportCalls.at(-1).approval_filter,undefined);
+  assert.equal(preparedArchive.approval_filtered,false);
+  assert.equal(preparedArchive.content_scope,"evidence_archive");
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  const delta = {domain_id:"change-lab"};
+  await tool("request_domain",{id:delta.domain_id,title:"Editorial changes"});
+  const context = {kind:"context", id:"venue", title:"Service venue", description:"Operates in a local terminal."};
+  await tool("domain_action",{...delta,expected_revision:1,action:"add",payload:context});
+  const baseline = await tool("preview_domain_approval",{...delta,expected_revision:2,baseline:true});
+  await tool("apply_domain_approval",{...delta,expected_revision:2,proposal_id:baseline.proposal_id});
+  await tool("domain_action",{...delta,expected_revision:3,action:"edit",payload:{...context,description:"Operates in a browser."}});
+  const deliverChanges = async () => {
+    const state = await client.callTool({name:"open_domain",arguments:delta});
+    await page.evaluate(result => window.deliverCatalogResult(result),state);
+  };
+  await deliverChanges();
+  await inspector.getByRole("button",{name:"Pending changes · 1 modified",exact:true}).click();
+  await dialog.getByRole("button",{name:"Inspect Service venue",exact:true}).click();
+  await dialog.locator("summary").filter({hasText:/^Description$/}).click();
+  await dialog.getByText("Operates in a local terminal.",{exact:true}).waitFor();
+  await dialog.getByText("Operates in a browser.",{exact:true}).last().waitFor();
+  await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
+  await tool("domain_action",{...delta,expected_revision:4,action:"remove",payload:{kind:context.kind,id:context.id}});
+  await deliverChanges();
+  await inspector.getByRole("button",{name:"Pending changes · 1 deleted",exact:true}).click();
+  await dialog.getByRole("button",{name:"Inspect Service venue",exact:true}).click();
+  await dialog.getByRole("button",{name:"Preview approval",exact:true}).click();
+  await dialog.getByText("Approve removal of this entry",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Approve item",exact:true}).click();
+  await dialog.getByText("No pending entries in this selection.",{exact:true}).waitFor();
+  const remaining = await tool("review_domain_content",{...delta,expected_revision:6,status:"pending"});
+  assert.deepEqual(remaining.change_counts,{added:0,modified:0,deleted:0});
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS — Domain navigation, Google bindings, Colorset 1, report editions, evidence archives, document discovery, RDF graphs, scoped chat, pinned evidence, delayed domain switches, reviewed alignments, subject evidence and editorial approval.",
+  );
+} finally {
+  await browser?.close();
+  await client.close();
+  assert.equal(dirname(home), scratchRoot);
+  await rm(home, { recursive: true, force: true });
+}

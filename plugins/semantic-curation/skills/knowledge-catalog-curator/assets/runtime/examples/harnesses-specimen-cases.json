@@ -1,0 +1,245 @@
+{
+  "domain_id": "harnesses",
+  "topic_id": "harness-architecture",
+  "specimen_cases": [
+    {
+      "concept_id": "cap-extensions",
+      "expected": "present",
+      "id": "codex-plugin-packages",
+      "rationale": "Does the product documentation describe reusable installable packages in Codex? The product-level statement establishes support on documented surfaces.",
+      "scope": {
+        "local_id": "term-cap-extensions",
+        "source_id": "web-798e7051861817421a88"
+      },
+      "subject_id": "codex"
+    },
+    {
+      "concept_id": "ide-plugins",
+      "expected": "absent",
+      "id": "codex-ide-plugin-exclusion",
+      "rationale": "Does the documented IDE extension support plugins? The same manual explicitly excludes that surface while separately describing plugin-enabled surfaces.",
+      "scope": {
+        "local_id": "term-ide-plugins",
+        "source_id": "web-798e7051861817421a88"
+      },
+      "subject_id": "codex"
+    },
+    {
+      "concept_id": "cap-local-execution",
+      "expected": "present",
+      "id": "codex-cli-tools",
+      "rationale": "Can the CLI run tools on the user's computer? The CLI walkthrough identifies the locally installed tools it runs.",
+      "scope": {
+        "local_id": "term-cap-local-execution",
+        "source_id": "web-f4af708c206a08cf46e0"
+      },
+      "subject_id": "codex"
+    },
+    {
+      "concept_id": "ide-plugins",
+      "expected": "unknown",
+      "id": "codex-ide-exclusion-scope",
+      "rationale": "Scope control: does the Codex IDE exclusion establish an observation about ChatGPT Desktop for that same IDE-specific concept? Only observations attributed to this specimen qualify.",
+      "scope": {
+        "local_id": "term-ide-plugins",
+        "source_id": "web-798e7051861817421a88"
+      },
+      "subject_id": "chatgpt-desktop"
+    },
+    {
+      "concept_id": "local-hook-in-cloud",
+      "expected": "absent",
+      "id": "chatgpt-work-local-command-hook",
+      "rationale": "Can a locally configured command hook run under Work cloud orchestration? The source explicitly excludes it and describes the separate administrator-defined MCP hook path.",
+      "scope": {
+        "local_id": "term-local-hook-in-cloud",
+        "source_id": "web-3d9c8f85945796db475b"
+      },
+      "subject_id": "chatgpt-desktop"
+    },
+    {
+      "concept_id": "cap-vendor-cloud-execution",
+      "expected": "conditional",
+      "id": "antigravity-remote-agents",
+      "rationale": "Can Remote Agents perform work in Google-managed compute? The deployment instructions for this service require a Google account on an eligible plan.",
+      "scope": {
+        "local_id": "term-cap-vendor-cloud-execution",
+        "source_id": "web-5e27243750426ee5d331"
+      },
+      "subject_id": "google-antigravity"
+    },
+    {
+      "concept_id": "cap-local-execution",
+      "expected": "conditional",
+      "id": "antigravity-local-sessions",
+      "rationale": "Which machine executes shell commands in Remote Control? It is the selected host. Local device execution requires selecting the user's workstation.",
+      "scope": {
+        "local_id": "term-cap-local-execution",
+        "source_id": "web-6285f53ecbba56b75bd2"
+      },
+      "subject_id": "google-antigravity"
+    },
+    {
+      "concept_id": "cap-self-hosted-runtime",
+      "expected": "conditional",
+      "id": "claude-code-customer-compute",
+      "rationale": "Can Claude Code sessions run on customer compute? The self-hosted environment requires administrator setup and eligible plans.",
+      "scope": {
+        "local_id": "term-cap-self-hosted-runtime",
+        "source_id": "web-a7438528f89773743548"
+      },
+      "subject_id": "claude-code"
+    },
+    {
+      "concept_id": "git-graphql",
+      "expected": "absent",
+      "id": "claude-code-proxy-graphql",
+      "rationale": "Does the documented cloud-session proxy forward GitHub GraphQL requests? The proxy description explicitly states that it rejects them.",
+      "scope": {
+        "local_id": "term-git-graphql",
+        "source_id": "web-353a08362b7a860ab361"
+      },
+      "subject_id": "claude-code"
+    },
+    {
+      "concept_id": "cap-mcp",
+      "expected": "present",
+      "id": "claude-desktop-mcp",
+      "rationale": "Can Claude Desktop integrate local MCP servers? The desktop documentation describes their installation and management.",
+      "scope": {
+        "local_id": "term-cap-mcp",
+        "source_id": "web-d2288e44edba6baadd55"
+      },
+      "subject_id": "claude-desktop"
+    },
+    {
+      "concept_id": "cap-vendor-cloud-execution",
+      "expected": "present",
+      "id": "copilot-github-compute",
+      "rationale": "Where can a task delegated from Copilot CLI execute? The documentation identifies a cloud agent running on GitHub's servers.",
+      "scope": {
+        "local_id": "term-cap-vendor-cloud-execution",
+        "source_id": "web-62f089f2f274f08f9c54"
+      },
+      "subject_id": "github-copilot"
+    },
+    {
+      "concept_id": "cap-self-hosted-runtime",
+      "expected": "conditional",
+      "id": "copilot-customer-runner",
+      "rationale": "Can a repository choose a customer-managed execution host? The cloud agent can use a configured self-hosted Actions runner.",
+      "scope": {
+        "local_id": "term-cap-self-hosted-runtime",
+        "source_id": "web-158ff058ade67f3d84ef"
+      },
+      "subject_id": "github-copilot"
+    },
+    {
+      "concept_id": "cap-self-hosted-runtime",
+      "expected": "present",
+      "id": "opencode-shared-host",
+      "rationale": "Does OpenCode document operator-hosted deployment? Its standalone web server can run on a shared, always-on or remote host.",
+      "scope": {
+        "local_id": "term-cap-self-hosted-runtime",
+        "source_id": "web-5c40fd305b6b19ccb3ef"
+      },
+      "subject_id": "opencode"
+    },
+    {
+      "concept_id": "cap-built-in-approvals",
+      "expected": "unknown",
+      "id": "pi-builtin-approvals",
+      "rationale": "Does the corpus determine the availability of built-in action approvals across Pi? Its base-process resource restriction, project configuration trust and extension tool gates address different questions.",
+      "subject_id": "pi"
+    },
+    {
+      "concept_id": "cap-extensions",
+      "expected": "present",
+      "id": "pi-extension-packages",
+      "rationale": "Can Pi be extended through published packages? The repository describes packaging extensions, skills, prompts and themes.",
+      "scope": {
+        "local_id": "term-cap-extensions",
+        "source_id": "web-c133b93b912dffd605a2"
+      },
+      "subject_id": "pi"
+    },
+    {
+      "concept_id": "cap-vendor-cloud-execution",
+      "expected": "unknown",
+      "id": "pi-vendor-managed-execution",
+      "rationale": "Does the reviewed corpus explicitly establish vendor-managed task execution for Pi? This tests the evidence gap across the complete topic. A new relevant source should trigger review of this expectation.",
+      "subject_id": "pi"
+    },
+    {
+      "concept_id": "cap-local-execution",
+      "expected": "conditional",
+      "id": "pi-local-tools-micro-vm",
+      "rationale": "The documented local micro-VM mode explicitly places tool execution on the user's device.",
+      "scope": {
+        "local_id": "term-cap-local-execution",
+        "source_id": "web-a270b96942acffec3c80"
+      },
+      "subject_id": "pi"
+    },
+    {
+      "concept_id": "cap-model-gateway",
+      "expected": "conditional",
+      "id": "claude-desktop-gateway-configuration",
+      "rationale": "The enterprise architecture lists a gateway as an optional endpoint; choosing a cloud provider alone does not establish gateway routing.",
+      "scope": {
+        "local_id": "term-cap-model-gateway",
+        "source_id": "web-845fbc6a12623d71b9a6"
+      },
+      "subject_id": "claude-desktop"
+    },
+    {
+      "concept_id": "cap-local-execution",
+      "expected": "unknown",
+      "id": "opencode-locality-unresolved",
+      "rationale": "Does any captured source establish that the commands execute on the requesting user's physical device? The host shell and remote-access documentation do not establish co-location.",
+      "subject_id": "opencode"
+    },
+    {
+      "concept_id": "cap-local-execution",
+      "expected": "unknown",
+      "id": "opencode-loopback-locality",
+      "rationale": "Can a loopback-bound listener be reached from a different machine through SSH? The networking guide explicitly describes that path.",
+      "scope": {
+        "source_id": "web-5c40fd305b6b19ccb3ef"
+      },
+      "subject_id": "opencode"
+    },
+    {
+      "concept_id": "cap-self-hosted-runtime",
+      "expected": "conditional",
+      "id": "pi-plain-docker-operator",
+      "rationale": "Who launches the Pi runtime in plain Docker? The operator builds the image whose entrypoint is Pi and starts the container.",
+      "scope": {
+        "local_id": "term-cap-self-hosted-runtime",
+        "source_id": "web-a270b96942acffec3c80"
+      },
+      "subject_id": "pi"
+    },
+    {
+      "concept_id": "cap-self-hosted-runtime",
+      "expected": "unknown",
+      "id": "pi-remote-tools-worker",
+      "rationale": "Does placing the tool environment on an SSH host establish deployment of the worker there? The P2 guide keeps the worker on the originating device.",
+      "scope": {
+        "source_id": "web-235129bd2fe53b9b57e3"
+      },
+      "subject_id": "pi"
+    },
+    {
+      "concept_id": "cap-local-execution",
+      "expected": "present",
+      "id": "copilot-cli-physical-device",
+      "rationale": "Where does the CLI execute commands and file operations? The guide explicitly identifies the user's device.",
+      "scope": {
+        "local_id": "term-cap-local-execution",
+        "source_id": "web-073ae72bc3bba9e0d50c"
+      },
+      "subject_id": "github-copilot"
+    }
+  ]
+}

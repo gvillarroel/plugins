@@ -1,0 +1,4 @@
+interface:
+  display_name: "Knowledge Catalog · Host UI selection"
+  short_description: "Compare native host surfaces for the catalog"
+  default_prompt: "Use $kc-desktop-plugin-ui to choose the native host surfaces for a domain interaction and identify the checks each host supports."

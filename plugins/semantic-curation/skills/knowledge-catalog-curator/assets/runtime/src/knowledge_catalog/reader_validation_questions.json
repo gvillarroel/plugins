@@ -1,0 +1,298 @@
+{
+  "harnesses": {
+    "harness-architecture": {
+      "scope_sha256": "bb9819ab877d64df58cb969bde8cde4f1730bf6ffe0892cccbd97e24f06c26be",
+      "answers": {
+        "Where do tools execute, who operates their compute, and which source documents that distinction?": {
+          "answer": "Claude Code can run tools on the developer’s computer or on a runner inside the organization’s network. Antigravity Remote Agents use Google-managed compute. In Pi’s SSH configuration the tools and workspace move to the remote host while the worker stays on the originating device.",
+          "witnesses": [
+            {
+              "source_id": "web-a7438528f89773743548",
+              "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+              "locator": "#page-title · 3",
+              "quote": "sessions in a terminal or IDE always run on the developer’s own machine"
+            },
+            {
+              "source_id": "web-a7438528f89773743548",
+              "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+              "locator": "#how-self-hosted-environments-work · 8",
+              "quote": "Runners execute the sessions"
+            },
+            {
+              "source_id": "web-5e27243750426ee5d331",
+              "sha256": "0d159ec792dffc9a2dd5576bb4b8f95d4448396121666f0ae231738be997565b",
+              "locator": "#remote-agents · 2",
+              "quote": "Antigravity Remote Agents run your agent sessions and tools in an isolated, Google-managed remote environment"
+            },
+            {
+              "source_id": "web-235129bd2fe53b9b57e3",
+              "sha256": "978e388a3089cdd9fe047ea40eadc1d43c205db8447a4953414aa468413e59ca",
+              "locator": "#sticky-file-name-id · 12",
+              "quote": "Tools and workspace files live on the remote host; the worker, Durable history, provider credentials and model calls stay on this device."
+            }
+          ]
+        },
+        "Which products run model inference on customer infrastructure, and which documents describe routing or credentials alone?": {
+          "answer": "Five documented configurations can connect to a model server the customer runs. Copilot CLI accepts a server on the user’s computer or network. The Antigravity SDK can use a local compatible endpoint. Codex CLI can target Ollama, OpenCode can target an Ollama server, and Pi can target compatible servers such as vLLM. These are configuration choices. The Codex gateway guide describes forwarding to a backend. Claude Code’s gateway guide describes custody of provider credentials. Those two guides alone do not identify the machine running inference.",
+          "witnesses": [
+            {
+              "source_id": "web-ba49990bea8e1deb8561",
+              "sha256": "1d5736ce56c409945950794fc4fc9a40cf912d4dc8885f7077e7a29f389cf588",
+              "locator": "#in-this-article · 8",
+              "quote": "a model server running on your computer or network"
+            },
+            {
+              "source_id": "web-3dd68d33142b4d5e1e5e",
+              "sha256": "d475db067ad00edb7ffe76b35885ef4634a641c60f32b6dedf57e16db8ffc918",
+              "locator": "#programmatic-authentication · 108",
+              "quote": "connect to a local OpenAI-compatible server"
+            },
+            {
+              "source_id": "web-215e6d2d4e299c69e045",
+              "sha256": "3d6bb9fcf4291df684775618097b9b8a7994d833dc9b7f4fcd0985422fc81a0b",
+              "locator": "#manual-setup · 11",
+              "quote": "codex --oss -m gpt-oss:120b"
+            },
+            {
+              "source_id": "web-13da216438ac07250280",
+              "sha256": "86d71afe9f1925463a1b74a287f023bf98e6a73fd6b2c9d710cfef0e9e4864d0",
+              "locator": "#ollama · 181",
+              "quote": "Point OpenCode at a remote or proxied Ollama server"
+            },
+            {
+              "source_id": "web-0fec6abd7dc1109ac71a",
+              "sha256": "9b34924bfeddbf46773a7f86665843ae62c2d1e4654823a17ab0c77227557db9",
+              "locator": "#sticky-file-name-id · 40",
+              "quote": "Ollama, LM Studio, vLLM, SGLang, and other compatible servers"
+            },
+            {
+              "source_id": "web-b3d3c1604ed0964b2d49",
+              "sha256": "e5d43557330655ecd70a703ac652df21ff91d1a07a79b1c9759c2049e999b609",
+              "locator": "#main · 3",
+              "quote": "The gateway routes model requests to your backend"
+            },
+            {
+              "source_id": "web-7a1628ac88ad23820c02",
+              "sha256": "426129ead3a9547e3a9469e3df94ba72b07ddfaa081be40d01f92e3a43d5fcdd",
+              "locator": "#what-a-gateway-provides · 7",
+              "quote": "the provider key stays server-side"
+            }
+          ]
+        },
+        "Which local package concepts share a role and where are a dependency, server, hook or skill separate entities?": {
+          "answer": "OpenAI and Antigravity both describe a plugin as an installable unit that packages reusable components. OpenAI distinguishes a skill from a declared MCP server dependency. Antigravity lists MCP servers and lifecycle hooks among the components a plugin can supply. A dependency declares what the package needs, a server supplies tools, a skill supplies instructions, and a hook responds to an event.",
+          "witnesses": [
+            {
+              "source_id": "web-1bebf0066552e11d6181",
+              "sha256": "3ec8318b0d05903e6b9b8494fda66deba0d1035c28d31f84c31e0abcdae158a4",
+              "locator": "#main · 2",
+              "quote": "Assemble skills and MCP server dependencies into a distributable plugin."
+            },
+            {
+              "source_id": "web-5066ef8d7c31c30f59d7",
+              "sha256": "af4332cb6dccbd7445f9f1c5db1bef514ca6116e7c2792fb04daacbdce68d557",
+              "locator": "#plugins · 2",
+              "quote": "custom agents and subagents, rules, and lifecycle hooks into a single versioned unit"
+            },
+            {
+              "source_id": "web-5066ef8d7c31c30f59d7",
+              "sha256": "af4332cb6dccbd7445f9f1c5db1bef514ca6116e7c2792fb04daacbdce68d557",
+              "locator": "#what-a-plugin-bundles · 24",
+              "quote": "inspect, block, or augment agent lifecycle events and tool calls"
+            }
+          ]
+        },
+        "Which mechanisms are unique to one source, and what narrower or distinct mappings prevent false equivalence?": {
+          "answer": "One source-specific example is the named self-hosted environment in the Claude Code administration guide. It groups runners and acts as a dispatch destination. A runner performs the work. The mapping keeps this named pool distinct from the execution environment. Another example is SSH in Antigravity. Connecting to a chosen host establishes the connection method and leaves host ownership open. These distinctions apply to this collection of sources.",
+          "witnesses": [
+            {
+              "source_id": "web-a7438528f89773743548",
+              "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+              "locator": "#how-self-hosted-environments-work · 7",
+              "quote": "each one groups a set of runners"
+            },
+            {
+              "source_id": "web-a7438528f89773743548",
+              "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+              "locator": "#how-self-hosted-environments-work · 8",
+              "quote": "Runners execute the sessions"
+            },
+            {
+              "source_id": "web-a88bd6e877424d6f9d1c",
+              "sha256": "6af4f459a39e1237f55128b073f3c6d19e4697b1b374792c26bdff1376dd73a2",
+              "locator": "#connect-over-ssh · 2",
+              "quote": "Connect the Antigravity App to a remote Linux machine over SSH"
+            }
+          ]
+        },
+        "Which restrictions apply only to a particular client or host, and what remains unknown for another harness?": {
+          "answer": "The documented Codex IDE extension excludes plugins. The ChatGPT Work cloud coordinator excludes locally configured command hooks and can run administrator-defined MCP hooks where enabled. Each restriction applies to its named surface. In Pi, the SSH guide places tools on the remote host and the worker on the originating device. It leaves vendor-managed execution unestablished.",
+          "witnesses": [
+            {
+              "source_id": "web-798e7051861817421a88",
+              "sha256": "9583e5457c86a77bea8c99a0dd5b76a8e0238a017b1a6bd4508bbaf57b20a5b3",
+              "locator": "#overview · 5",
+              "quote": "The IDE extension doesn’t support plugins."
+            },
+            {
+              "source_id": "web-3d9c8f85945796db475b",
+              "sha256": "27f250e22e48c94d5ac4c6f5e492158f8833c63da0954933bda0e3b78e81967b",
+              "locator": "#applying-these-examples-to-local-computer-access-with-work-cloud · 9",
+              "quote": "admin-defined MCP hooks that run on the cloud coordinator"
+            },
+            {
+              "source_id": "web-235129bd2fe53b9b57e3",
+              "sha256": "978e388a3089cdd9fe047ea40eadc1d43c205db8447a4953414aa468413e59ca",
+              "locator": "#sticky-file-name-id · 12",
+              "quote": "Tools and workspace files live on the remote host; the worker, Durable history, provider credentials and model calls stay on this device."
+            }
+          ]
+        },
+        "Which source version and passage justify each structural relation and product conclusion?": {
+          "answer": "Select an arrow for its directed assertion and paragraph reference. Select its numbered source for the document. For example, the package guide supports the relation between a plugin and a declared MCP server dependency. The plugin guide separately supports the Codex IDE restriction. The captured-document export records the full SHA-256 for each cited version.",
+          "witnesses": [
+            {
+              "source_id": "web-1bebf0066552e11d6181",
+              "sha256": "3ec8318b0d05903e6b9b8494fda66deba0d1035c28d31f84c31e0abcdae158a4",
+              "locator": "#main · 2",
+              "quote": "Assemble skills and MCP server dependencies into a distributable plugin."
+            },
+            {
+              "source_id": "web-798e7051861817421a88",
+              "sha256": "9583e5457c86a77bea8c99a0dd5b76a8e0238a017b1a6bd4508bbaf57b20a5b3",
+              "locator": "#overview · 5",
+              "quote": "The IDE extension doesn’t support plugins."
+            }
+          ]
+        }
+      },
+      "comparison": {
+        "heading": "Who operates the execution host?",
+        "cases": [
+          {
+            "id": "claude-code-customer-compute",
+            "subject_id": "claude-code",
+            "concept_id": "cap-self-hosted-runtime"
+          },
+          {
+            "id": "antigravity-remote-agents",
+            "subject_id": "google-antigravity",
+            "concept_id": "cap-vendor-cloud-execution"
+          }
+        ]
+      }
+    },
+    "glossary_claims": {
+      "agent-harness/model": {
+        "question": "Where does the harness sit relative to the model?",
+        "definition_sha256": "7d9010d7e1befd5b50f59acd5e8320084052bf60c849a8807fe6fe9ffdc0719d",
+        "answer": "The harness sits between an application and the model. It coordinates what the application sends and what happens after the model responds.",
+        "witnesses": [
+          {
+            "source_id": "web-adc2fb98c295eaf3fc52",
+            "sha256": "ea2bf228c6d4d3be8802eb8f99a77f7e162a85b5ff973972b1c322e70f1f04d1",
+            "locator": "#an-open-harness-developers-can-inspect-and-adapt · 14",
+            "quote": "the layer between your application and the model"
+          }
+        ]
+      },
+      "agent-harness/policy": {
+        "question": "Which configured policies can the Codex implementation enforce?",
+        "definition_sha256": "7d9010d7e1befd5b50f59acd5e8320084052bf60c849a8807fe6fe9ffdc0719d",
+        "answer": "The Codex harness enforces the sandbox and approval policies configured for the session.",
+        "witnesses": [
+          {
+            "source_id": "web-adc2fb98c295eaf3fc52",
+            "sha256": "ea2bf228c6d4d3be8802eb8f99a77f7e162a85b5ff973972b1c322e70f1f04d1",
+            "locator": "#the-reusable-part-is-the-agent-loop · 11",
+            "quote": "We built the Codex harness to manage conversation state, stream execution, use tools, enforce configured sandbox and approval policies, and carry work across turns."
+          }
+        ]
+      },
+      "agent-harness/state-tools": {
+        "question": "Which task state and actions can the harness manage?",
+        "definition_sha256": "7d9010d7e1befd5b50f59acd5e8320084052bf60c849a8807fe6fe9ffdc0719d",
+        "answer": "A harness can retain task context, inspect information, call tools, show progress, handle failures and ask a person for approval.",
+        "witnesses": [
+          {
+            "source_id": "web-adc2fb98c295eaf3fc52",
+            "sha256": "ea2bf228c6d4d3be8802eb8f99a77f7e162a85b5ff973972b1c322e70f1f04d1",
+            "locator": "#the-reusable-part-is-the-agent-loop · 8",
+            "quote": "maintain context over time, inspect relevant information, call tools, expose progress, handle failures, request human approval when necessary"
+          }
+        ]
+      },
+      "agent-harness/tool-policy": {
+        "question": "How can a harness configuration allow one tool and deny another?",
+        "definition_sha256": "7d9010d7e1befd5b50f59acd5e8320084052bf60c849a8807fe6fe9ffdc0719d",
+        "answer": "In the Antigravity example, the policy allows the file-view tool and denies the command-execution tool.",
+        "witnesses": [
+          {
+            "source_id": "web-5c0b4f616fbca6feafb4",
+            "sha256": "caefe44481749a91abe3fb3dc4724f64a5b147e6cfcb89a17f71e435801d8991",
+            "locator": "#choose-your-antigravity · 22",
+            "quote": "policies=[allow(\"view_file\"), deny(\"run_command\")]"
+          }
+        ]
+      },
+      "headless-run/ci-caller": {
+        "question": "Can a CI job start a non-interactive invocation?",
+        "definition_sha256": "6301123950668f1740e265127fe7c9bded790d8bc09bb946efc68e6e1cf2ce9a",
+        "answer": "Yes. A CI script can start Codex without its interactive interface. A GitHub Actions job can also install Copilot CLI, authenticate it, invoke it programmatically and process the result.",
+        "witnesses": [
+          {
+            "source_id": "web-ef5ba26f3f873ef4e959",
+            "sha256": "3cd680ff5bafc4de83fefdb4619fdbdb233e1bc9a1ad38c898b7e79b2f972a49",
+            "locator": "#main · 3",
+            "quote": "Non-interactive mode lets you run Codex from scripts (for example, continuous integration (CI) jobs) without opening the interactive TUI."
+          },
+          {
+            "source_id": "web-cb453ef289b42bcb3e3f",
+            "sha256": "167ea3358e114560a4db8ec10dd65d6bc17b49bc324a27f0e5a9a1d9381f422b",
+            "locator": "#using-copilot-cli-in-an-actions-workflow · 11",
+            "quote": "You can define a job in a GitHub Actions workflow that: installs Copilot CLI on the runner, authenticates it, runs it in programmatic mode, and then handles the results."
+          }
+        ]
+      },
+      "remote-control/devices": {
+        "question": "How does a client control a session on a different machine?",
+        "definition_sha256": "0866e6f50ae8706efebdf7deebece429762bcbb611d114bb9de2d521a1fac1bd",
+        "answer": "In Antigravity Remote Control a web browser steers a desktop or CLI session running on the connected machine.",
+        "witnesses": [
+          {
+            "source_id": "web-6285f53ecbba56b75bd2",
+            "sha256": "16f01e6b2e18e1a6019d41a6fd5b3c89818cf34ba012ec10249c2dd969ad838f",
+            "locator": "#remote-control · 2",
+            "quote": "drive your Antigravity desktop sessions and CLI instances running across your machines from any web browser"
+          }
+        ]
+      },
+      "self-hosted-runner/assignment": {
+        "question": "How does the runner receive a job?",
+        "definition_sha256": "0b33702dc4165fe4095c39c57b6981c7990fe21fe3bb84fca30ef24ba26650a7",
+        "answer": "In the Claude Code example, the runner polls the Anthropic service for work.",
+        "witnesses": [
+          {
+            "source_id": "web-a7438528f89773743548",
+            "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+            "locator": "#network-paths · 50",
+            "quote": "the runner polls api.anthropic.com for work"
+          }
+        ]
+      },
+      "self-hosted-runner/control": {
+        "question": "Who controls the infrastructure in this example?",
+        "definition_sha256": "0b33702dc4165fe4095c39c57b6981c7990fe21fe3bb84fca30ef24ba26650a7",
+        "answer": "The organization supplies the compute, deploys runners there and routes sessions to its self-hosted environment.",
+        "witnesses": [
+          {
+            "source_id": "web-a7438528f89773743548",
+            "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+            "locator": "#page-title · 2",
+            "quote": "infrastructure you control: set up a self-hosted environment, deploy runners, and route sessions to your own compute"
+          }
+        ]
+      }
+    }
+  }
+}

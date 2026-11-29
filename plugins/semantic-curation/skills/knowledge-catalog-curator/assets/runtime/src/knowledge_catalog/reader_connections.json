@@ -1,0 +1,616 @@
+[
+  {
+    "domain_id": "harnesses",
+    "topic_id": "harness-architecture",
+    "readings": {
+      "agent connects-to mcp-server": {
+        "sentence": "The {subject} can connect to an {object} to reach the tools that server provides.",
+        "source_id": "web-6f5980ecad01a1cebb05",
+        "locator": "#understand-what-a-plugin-is · 14",
+        "signature": "5c343b73b220746e8114068abf51f98453909de46ebf4b608480a900bc6215cb"
+      },
+      "agent edits codebase": {
+        "sentence": "The {subject} changes files in the {object} while carrying out coding work.",
+        "source_id": "web-c23f3e7cbb0eb40f23d1",
+        "locator": "#page-title · 2",
+        "signature": "2e9f644646dfac2181cc53de41010e6982a78c62315774d687364a9b007f42dd"
+      },
+      "agent invokes tool": {
+        "sentence": "The {subject} invokes an {object} to take an action and inspect its result before choosing the next step.",
+        "source_id": "web-406c87238a4f87023848",
+        "locator": "#what-is-an-agent · 5",
+        "signature": "ade66b9eb0c08044c15f6b81164e360874f43a2d0be75b06faa5e1ba65c37948"
+      },
+      "byok enables-selection-of model": {
+        "sentence": "A {subject} lets the caller choose a compatible {object} for the connection.",
+        "source_id": "web-ba49990bea8e1deb8561",
+        "locator": "#in-this-article · 4",
+        "signature": "75c6d9fa405d1d0def6d187e2d39f38408357939e4c389471b5e9a0055d2d54c"
+      },
+      "byok uses provider-key": {
+        "sentence": "A {subject} uses a {object} supplied by the caller to authorize access.",
+        "source_id": "web-62f089f2f274f08f9c54",
+        "locator": "#about-authentication · 7",
+        "signature": "a34cf53e1939a010551a792985b8198734e39c94755aa7e56a7bec0ab80199c3"
+      },
+      "cap-built-in-approvals can-gate operation": {
+        "sentence": "When {subject} apply, a {object} may have to wait for the user's permission.",
+        "source_id": "web-0d3920dd387184bebca5",
+        "locator": "#sr-tab-3 · 20",
+        "signature": "0393d7c5ef98a27290f22aa84ca09767ef6c849a4708812c03f689075765dbff"
+      },
+      "cap-extensions can-be-implemented-by plugin": {
+        "sentence": "An {object} can provide {subject} by distributing reusable capabilities together.",
+        "source_id": "web-5066ef8d7c31c30f59d7",
+        "locator": "#plugins · 2",
+        "signature": "7995978ddfb8029b82c5a9022837680ce5951a2dd0a2a2c0d1b672adc5f17885"
+      },
+      "cap-lifecycle-hooks can-be-implemented-with shell": {
+        "sentence": "A {object} can implement {subject} by running at a configured point during execution.",
+        "source_id": "web-073ae72bc3bba9e0d50c",
+        "locator": "#customizing-github-copilot-cli · 102",
+        "signature": "77288119f77109a7a882e8df3bc9a0f1fa4d7dfabf44dffe9f363cc2bede2244"
+      },
+      "cap-local-execution can-use local-tools": {
+        "sentence": "With {subject}, the harness can call the {object} already available on the machine.",
+        "source_id": "web-f4af708c206a08cf46e0",
+        "locator": "#cli-surface-title · 8",
+        "signature": "f030e560aeea5244f3c2ce727ea1725ee0bbce300538bd681e9f51f4e5dbeaa9"
+      },
+      "cap-self-hosted-runtime can-use customer-worker": {
+        "sentence": "A {subject} can assign work to a {object} running on customer infrastructure.",
+        "source_id": "web-158ff058ade67f3d84ef",
+        "locator": "#using-self-hosted-github-actions-runners · 66",
+        "signature": "c565f490c777b859160e3eff701526a228043489e5ee27a404b1fccd6bb52039"
+      },
+      "cap-vendor-cloud-execution runs-in vendor-environment": {
+        "sentence": "During {subject}, tasks and tools run inside a {object}.",
+        "source_id": "web-5e27243750426ee5d331",
+        "locator": "#remote-agents · 2",
+        "signature": "08ab8d817941a1ed8d4a1e59ccd16cdaad3fa2f5bd5e23c9e6d6c7f45e5ace5f"
+      },
+      "ci-job can-start exec": {
+        "sentence": "A {subject} can start a {object} so an automated job can pass a prompt and handle the result.",
+        "source_id": "web-cb453ef289b42bcb3e3f",
+        "locator": "#using-copilot-cli-in-an-actions-workflow · 11",
+        "signature": "06ea170b7e66f20e199a70cd7a4601024787e86a9b3813cf9cd9870649d3a309"
+      },
+      "ci-workflow can-contain ci-job": {
+        "sentence": "A {subject} can contain a {object} that defines a portion of the automated work.",
+        "source_id": "web-cb453ef289b42bcb3e3f",
+        "locator": "#using-copilot-cli-in-an-actions-workflow · 11",
+        "signature": "1a0d8f9191dfdb1ffdadd656ce3872f135c71d6f2d196eb22aa235e27be5984c"
+      },
+      "ci-workflow can-invoke action": {
+        "sentence": "A {subject} can call a reusable {object} from its repository configuration.",
+        "source_id": "web-0d633fbd8ab519c44179",
+        "locator": "#set-up-for-an-organization · 34",
+        "signature": "f0e7a712797a05991a08b482ba1d8eb4c77c6267dce329544fe62efcb8e3f205"
+      },
+      "ci-workflow can-invoke cli": {
+        "sentence": "A {subject} can call a {object} as one of its automated steps.",
+        "source_id": "web-cb453ef289b42bcb3e3f",
+        "locator": "#in-this-article · 6",
+        "signature": "2240f8417ff4c55abd40ea1d725fd14a23e0c7b233657959b971bcf5622aed87"
+      },
+      "ci-workflow can-start exec": {
+        "sentence": "A {subject} can start a {object} to run agent work without anyone operating a terminal.",
+        "source_id": "web-cb453ef289b42bcb3e3f",
+        "locator": "#using-copilot-cli-in-an-actions-workflow · 11",
+        "signature": "7d7dc0f5511635441b1e6d861a801d8158be7f079f99678c0c3a06870c90335e"
+      },
+      "cli invokes local-tools": {
+        "sentence": "The {subject} invokes the {object} available on the machine where it is running.",
+        "source_id": "web-f4af708c206a08cf46e0",
+        "locator": "#cli-surface-title · 8",
+        "signature": "99328606c227a074c51bc3f61649a550914b22241813904a8d74b5ad71b4319e"
+      },
+      "cli offers print-mode": {
+        "sentence": "The {subject} offers a {object} that returns output without opening the interactive terminal interface.",
+        "source_id": "web-601473ebb22d8c6e7c75",
+        "locator": "#sticky-file-name-id · 16",
+        "signature": "91dc8113eb9196c380ed6e20656f9c031890266c6ad16625f51cc5d678ddfc63"
+      },
+      "cli runs agent": {
+        "sentence": "The {subject} can run a {object} from the terminal.",
+        "source_id": "web-0d3920dd387184bebca5",
+        "locator": "#antigravity-features · 2",
+        "signature": "484a0990fee435ddcb6d06dc33bdaef5618541042ba99d354b6323a6ffb4981d"
+      },
+      "connected-host provides local-tools": {
+        "sentence": "A {subject} supplies the {object} available to a remote session.",
+        "source_id": "web-d3fdc383ee88189a1af1",
+        "locator": "#main · 4",
+        "signature": "fff37803902df9981f778bde1210a6c60bdc0d00c1e9743fcc9515a34e8727b1"
+      },
+      "custom-env uses customer-host": {
+        "sentence": "A {subject} uses a {object} as the actual machine on which work runs.",
+        "source_id": "web-158ff058ade67f3d84ef",
+        "locator": "#about-customizing-copilot-cloud-agents-development-environment · 6",
+        "signature": "17ba83f6107646110cca35cd24bbe16d016f6b6b75bc4734451b8ee4b16c87be"
+      },
+      "customer-worker is-a runner": {
+        "sentence": "A {subject} is a type of {object}. It accepts assigned sessions on infrastructure that the customer operates.",
+        "source_id": "web-a7438528f89773743548",
+        "locator": "#how-self-hosted-environments-work · 8",
+        "signature": "5a962b0a04ab7887f49d2f921dad2da32e5b3e3f8c94c915bae248bdccbb4031"
+      },
+      "desktop can-be-installed-on os": {
+        "sentence": "A {subject} can be installed on a supported {object}. The available systems depend on the application.",
+        "source_id": "web-b4e9c3e38a6037dae3df",
+        "locator": "#h_e8c60bd66e · 4",
+        "signature": "d7cf08aa2732984a1a9a5a12ba91f0314a4c7976e760286f9ef9bfd5791c2502"
+      },
+      "desktop can-launch cloud-session": {
+        "sentence": "A {subject} can launch a {object} while the session itself runs remotely.",
+        "source_id": "web-62a093f00266a4f0c10f",
+        "locator": "#page-title · 2",
+        "signature": "251746f5e11855efdcf673733088799f3f9862e48cd0a5e25d4a624d6d8bfd76"
+      },
+      "desktop can-receive app-context": {
+        "sentence": "A {subject} can receive {object}, such as the contents of a screen, as input to a task.",
+        "source_id": "web-3aaf57e847fd7327cf4a",
+        "locator": "#main · 2",
+        "signature": "ca620378647517dee806eee59fb3f8922f68e87b94f02607518ff7c14b7e67a9"
+      },
+      "desktop can-start session": {
+        "sentence": "A {subject} can start an {object} for a person to steer.",
+        "source_id": "web-6f08f544b48b0ce463c2",
+        "locator": "#main · 2",
+        "signature": "302560ada148c6715e2ceebb0c2aac5af4cea84ba6592488ca9ee71a953e0311"
+      },
+      "desktop can-use inference-provider": {
+        "sentence": "A {subject} can submit inference requests to a configured {object}.",
+        "source_id": "web-845fbc6a12623d71b9a6",
+        "locator": "#security-posture · 27",
+        "signature": "e4e79feac979c4a4fe5b6b240d15b7a4b2e67614f1e1169d41795aa219fa13f6"
+      },
+      "desktop offers agent": {
+        "sentence": "A {subject} can make a {object} available to the person using the application.",
+        "source_id": "web-0cfdd4c3ce0047cab5e2",
+        "locator": "#main · 5",
+        "signature": "378cc46ea05388fd2977805a74da84e0f0e489666c61b8a68dcf82ad84b96ea3"
+      },
+      "desktop orchestrates agent": {
+        "sentence": "A {subject} can orchestrate a {object}, giving the user a place to launch and inspect the work.",
+        "source_id": "web-5c0b4f616fbca6feafb4",
+        "locator": "#choose-your-antigravity · 7",
+        "signature": "cfbec3ce5bfdfc8f224e8c5e415fcc6a5d80a213c9ecab4985f17a2604d3d450"
+      },
+      "desktop runs agent": {
+        "sentence": "A {subject} can run a {object} through an installed application.",
+        "source_id": "web-0d3920dd387184bebca5",
+        "locator": "#antigravity-features · 2",
+        "signature": "fbe21c1efc2d006729e5779c163c4e05293e5b7730ae7d8205bb193f7b0d6a3a"
+      },
+      "desktop-plugin can-package local-mcp": {
+        "sentence": "A {subject} can package a {object} together with its dependencies.",
+        "source_id": "web-6dff5758311c5391dd69",
+        "locator": "#configure-a-local-mcp-server · 10",
+        "signature": "4907071386528cce01a6086da369db0e46b211c72f6e3f88f81836fe4283d29f"
+      },
+      "desktop-plugin is-a plugin": {
+        "sentence": "A {subject} is a type of {object} whose execution depends on an installed local application.",
+        "source_id": "web-6dff5758311c5391dd69",
+        "locator": "#main · 3",
+        "signature": "a7ae1f3c5467e0954da13a6006f946dff038791a70cf8752701756d60ea34a93"
+      },
+      "desktop-plugin requires local-environment": {
+        "sentence": "A {subject} requires a {object} when it calls programs or starts a server on the user's computer.",
+        "source_id": "web-6dff5758311c5391dd69",
+        "locator": "#main · 3",
+        "signature": "9ccd7a72114aeb810915277d39a1e68971fb1a26c05ae7d86e9d403e2c3ae5e3"
+      },
+      "environment is-governed-by network-policy": {
+        "sentence": "The {object} governs which network destinations tools in the {subject} can reach.",
+        "source_id": "web-353a08362b7a860ab361",
+        "locator": "#page-title · 2",
+        "signature": "2933667d134dba33063730b4389adab47b37709daed0cd0234d16de459725689"
+      },
+      "exec can-enable cap-headless-ci": {
+        "sentence": "A {subject} can enable {object} by letting a script invoke the agent without an interactive interface.",
+        "source_id": "web-ef5ba26f3f873ef4e959",
+        "locator": "#main · 3",
+        "signature": "c9398258a858f84f9cc0d1abd030183a70e5afbe77606c1fa6e905a1af63e58a"
+      },
+      "gateway can-implement cap-model-gateway": {
+        "sentence": "A {subject} can implement {object} by forwarding traffic to a configured model backend.",
+        "source_id": "web-b3d3c1604ed0964b2d49",
+        "locator": "#main · 3",
+        "signature": "e94440447f8abaf4096abf90d5e021a8b89dddf670c8341efefb433bfc60cc27"
+      },
+      "gateway routes model-call": {
+        "sentence": "The {subject} forwards a {object} from the harness toward its configured backend.",
+        "source_id": "web-b3d3c1604ed0964b2d49",
+        "locator": "#main · 3",
+        "signature": "7f69d9071126d53f581db7e31e24fbff45a55a856bb6315e46fbc52034d527d8"
+      },
+      "gateway routes-to inference-provider": {
+        "sentence": "The {subject} routes requests to the {object} that serves the model.",
+        "source_id": "web-b3d3c1604ed0964b2d49",
+        "locator": "#main · 3",
+        "signature": "5a6b958e958e4e59981e76c9ee84bf103e49b74991c61c03c5b563180e93dbb7"
+      },
+      "harness invokes tool": {
+        "sentence": "The {subject} invokes an {object} when a task needs an action or a change in its environment.",
+        "source_id": "web-adc2fb98c295eaf3fc52",
+        "locator": "#main · 5",
+        "signature": "20fc35e44db3ddb9aae181bd5e4968d3250523b4fb81d056b9e6f70b4f3c2b0f"
+      },
+      "harness reads repo-file": {
+        "sentence": "The {subject} reads a {object} to bring persistent guidance into the task.",
+        "source_id": "web-f1c064262dc87f8c9dd7",
+        "locator": "#page-title · 3",
+        "signature": "cc7973042681fe6cc68eccf033024c242ed8138049e7e6b2df02b5e840299adb"
+      },
+      "hosted-worker is-a runner": {
+        "sentence": "A {subject} is a type of {object} whose task compute is supplied by the vendor.",
+        "source_id": "web-158ff058ade67f3d84ef",
+        "locator": "#about-customizing-copilot-cloud-agents-development-environment · 9",
+        "signature": "3c3aaf81051c8a585168864af009657d95bed01cb2a8fd41389b83c9dca2e2bb"
+      },
+      "ide can-present agent": {
+        "sentence": "An {subject} can present a {object} inside the editor where the user is working.",
+        "source_id": "web-5c0b4f616fbca6feafb4",
+        "locator": "#choose-your-antigravity · 21",
+        "signature": "99a0c7359a73efa546fa3b6570d47e9101f051baae61c7168d8b0bc896b62251"
+      },
+      "identity can-use credentials": {
+        "sentence": "The {subject} can use a {object} to verify the identity of a caller.",
+        "source_id": "web-3dd68d33142b4d5e1e5e",
+        "locator": "#remote-ssh-oauth-flow · 33",
+        "signature": "4cc619974e5b7dccf40b2da4ed0fac4790cefbe94419d4a961ecac8ae0dea820"
+      },
+      "inference-provider can-deliver cap-custom-model-endpoint": {
+        "sentence": "An {subject} can provide {object} when its model server runs on customer-controlled compute.",
+        "source_id": "web-3dd68d33142b4d5e1e5e",
+        "locator": "#programmatic-authentication · 108",
+        "signature": "cee634ddbd32f1444a3fe98c75fc653f3f94aa1d8232b3abf88ce4b8004b27dc"
+      },
+      "issue can-originate task": {
+        "sentence": "An {subject} can originate an {object} when the work item is handed to an agent.",
+        "source_id": "web-4e5ac8fe51c9cf56be6f",
+        "locator": "#in-this-article · 9",
+        "signature": "0cfabf3f151ea7ef29ae220e90c6806dc504d0797de207bb9a5ea57109e60dad"
+      },
+      "local-mcp is-a mcp-server": {
+        "sentence": "A {subject} is a type of {object} that runs on the user's machine.",
+        "source_id": "web-d2288e44edba6baadd55",
+        "locator": "#h_e00afa3b57 · 4",
+        "signature": "5dd9ab6a1f6a75ac833e89f3aa9b8e9ddd46ef106efb0de8b5428b1bf0e679af"
+      },
+      "local-task runs-in local-environment": {
+        "sentence": "An {subject} runs in the {object}, with access to files and tools on that machine.",
+        "source_id": "web-fda20a50de9ee158e253",
+        "locator": "#page-title · 3",
+        "signature": "17bff42af79a49596f4d4d30df9cfb08c9956c5a66078ce72b1b51fb2af40885"
+      },
+      "mcp-server exposes resource": {
+        "sentence": "An {subject} exposes an {object} so a client can obtain contextual information through the protocol.",
+        "source_id": "web-fe2fa65b11b1f317fd7c",
+        "locator": "#sticky-file-name-id · 12",
+        "signature": "f072a8368dec71b8efae5023ec7c7172ff569bcde42307356fa4ec0a7c528db4"
+      },
+      "mcp-server exposes tool": {
+        "sentence": "An {subject} exposes an {object} that a connected client can invoke.",
+        "source_id": "web-976ad2a254a71e51373e",
+        "locator": "#title-h1 · 2",
+        "signature": "e669df97c39e124e3d73bae3f2ecb780eb8fbb1f37d74281084a585186a4ea85"
+      },
+      "mcp-server is-endpoint-for cap-mcp": {
+        "sentence": "The {subject} is the endpoint a client contacts to make {object}.",
+        "source_id": "web-fe2fa65b11b1f317fd7c",
+        "locator": "#sticky-file-name-id · 12",
+        "signature": "ef4ee26e8cb01abd3969f6ef5c1e8302ca6c6917c2ef55166ff11873729fbf79"
+      },
+      "mcp-server-config can-select protocol": {
+        "sentence": "The {subject} can select the {object} used to reach the server, such as standard input/output or HTTP.",
+        "source_id": "web-fe2fa65b11b1f317fd7c",
+        "locator": "#sticky-file-name-id · 37",
+        "signature": "1055b56294489d193fc1f4d440bfcaae10c78691d052817af99ecde7cebaacad"
+      },
+      "model-config can-specify-endpoint-for inference-provider": {
+        "sentence": "The {subject} can specify the endpoint used to contact an {object}.",
+        "source_id": "web-0fec6abd7dc1109ac71a",
+        "locator": "#sticky-file-name-id · 40",
+        "signature": "9f45e936402088a27d3589167cc4c8c6381d610223d41433e107998649204a3b"
+      },
+      "permission-system mediates operation": {
+        "sentence": "The {subject} mediates the {object} by checking whether the agent may act on a resource.",
+        "source_id": "web-334c7e40b64e1aa14b34",
+        "locator": "#main · 2",
+        "signature": "49157e9e89d93cab6181e12b852fcb83c2aefb40496124b6404057338ac8d585"
+      },
+      "plugin can-contain mcp-server-config": {
+        "sentence": "An {subject} can include an {object} describing how to reach or start a server.",
+        "source_id": "web-5066ef8d7c31c30f59d7",
+        "locator": "#build-and-publish-your-own-plugin · 60",
+        "signature": "1fa1fa7ca97212dbc74f3f1f8cbb1b0af68a9828450c2d0014aab71c6788435a"
+      },
+      "plugin can-package event-hook": {
+        "sentence": "An {subject} can distribute a {object} alongside other reusable components.",
+        "source_id": "web-5066ef8d7c31c30f59d7",
+        "locator": "#plugins · 2",
+        "signature": "15daf59486e3bb558b08d7362f9da7c4994be3dc30b9362dbb3c8fdbe792d56c"
+      },
+      "plugin can-package skill": {
+        "sentence": "An {subject} can distribute an {object} that the assistant can invoke.",
+        "source_id": "web-5066ef8d7c31c30f59d7",
+        "locator": "#plugins · 2",
+        "signature": "7ba082b4d004fa08faecbc3471c29c8b2b82240bf9a6ee19290305394156eea1"
+      },
+      "plugin declares server-dependency": {
+        "sentence": "An {subject} declares an {object} to name a server the package needs.",
+        "source_id": "web-1bebf0066552e11d6181",
+        "locator": "#main · 2",
+        "signature": "9ddb7861bd4526087fbe61ba5ca79be7ff46877a9317b6ec07870fb8b433c3aa"
+      },
+      "plugin provides-installation-for local-mcp": {
+        "sentence": "An {subject} can provide the installer for a {object} and its dependencies.",
+        "source_id": "web-d2288e44edba6baadd55",
+        "locator": "#h_e00afa3b57 · 4",
+        "signature": "ebb0965bcfaebef5a990680ccc5f2f1fac9e78d460998574ff777ba142e5ae4e"
+      },
+      "process-isolation can-enclose process": {
+        "sentence": "A {subject} boundary can enclose the entire {object} when the harness runs inside a container.",
+        "source_id": "web-a270b96942acffec3c80",
+        "locator": "#sticky-file-name-id · 50",
+        "signature": "4aca8a0a10a9dc37dbceb839804c9d714114241229782c0ed7cf270d39b94d17"
+      },
+      "project groups files": {
+        "sentence": "A {subject} groups related {object} to make them available within the same working context.",
+        "source_id": "web-f226ea75c60aed8611ca",
+        "locator": "#main · 4",
+        "signature": "2b10d597a518a6a4d6729b319040439fc59fbb174961edb06e941d1d45dca15e"
+      },
+      "project groups rule": {
+        "sentence": "A {subject} groups a {object} with the work to which that guidance applies.",
+        "source_id": "web-f226ea75c60aed8611ca",
+        "locator": "#main · 4",
+        "signature": "06405c1dacb8cb4a08960fe53f28e8cd9a5789786022123d8fec8df3189cc0de"
+      },
+      "project-config can-be-gated-by trust": {
+        "sentence": "A {object} decision can gate the loading of the {subject}.",
+        "source_id": "web-6a4456fdf740e040c32c",
+        "locator": "#sticky-file-name-id · 12",
+        "signature": "1ec3a370b868db87054fd28d7b9ad22bf8e9d00b14ff66ebb1c6ea42985725a9"
+      },
+      "project-config can-contain mcp-server-config": {
+        "sentence": "The {subject} can contain an {object} scoped to that project.",
+        "source_id": "web-0e4d3557a17213be4de3",
+        "locator": "#setup · 6",
+        "signature": "60f5b98d34bf04dce1daad2ce47dde871e8def3e002f018025a2066912cfb7d9"
+      },
+      "project-directory can-contain project-config": {
+        "sentence": "The {subject} can contain a {object} that supplies settings for that repository.",
+        "source_id": "web-3d9c8f85945796db475b",
+        "locator": "#project-config-files-codexconfigtoml · 43",
+        "signature": "9620151964ff5242c91539868be61c5bd16540021898016c106681c9e27fa128"
+      },
+      "repo-file can-enable cap-project-instructions": {
+        "sentence": "A {subject} can implement {object} by preserving guidance alongside the repository.",
+        "source_id": "web-311670a48c09f7ccccdc",
+        "locator": "#main · 2",
+        "signature": "98972526d1498800e42fa76a661d5637f87d3a212c6639582bb4c77bf106b92a"
+      },
+      "repo-file supplies rule": {
+        "sentence": "A {subject} supplies a {object} that the harness can read.",
+        "source_id": "web-f1c064262dc87f8c9dd7",
+        "locator": "#page-title · 3",
+        "signature": "572834119b5d0353fcbd964cee41bdf29412e7f13d08f7ecce9bfa74c44f5704"
+      },
+      "rule applies-in project": {
+        "sentence": "A {subject} applies within its {object}, which determines where that guidance is used.",
+        "source_id": "web-bf79a70870b19851c2e9",
+        "locator": "#h_8678318f05 · 16",
+        "signature": "551ffc2480a757506c1f5f16f64042d6bcd531aa52725b78a1fd4c9d640cdc6a"
+      },
+      "rule can-be-loaded-into context": {
+        "sentence": "A {subject} can be loaded into the {object} when the task requires its instructions.",
+        "source_id": "web-69b40e3ba6d4527036fe",
+        "locator": "#activation-modes · 40",
+        "signature": "30bc584048f00da52f4321ac52b33ddab1e61be2972200aafcf4b455da7e91c5"
+      },
+      "rule-policy governs operation": {
+        "sentence": "The {subject} governs whether a {object} may proceed.",
+        "source_id": "web-334c7e40b64e1aa14b34",
+        "locator": "#main · 2",
+        "signature": "8bf66871becd1d92eafffbb35fb58a0a9ce72fd51747ef5ea72b7a19cc3a7b0e"
+      },
+      "runner can-use working-directory": {
+        "sentence": "An {subject} can use its {object} to check out the repository and start the task.",
+        "source_id": "web-a7438528f89773743548",
+        "locator": "#session-lifecycle · 39",
+        "signature": "724e0809ffbe90b8a472f9436495d3182c5bcf8a5b3f3c6d682bec7043c77207"
+      },
+      "sdk provides-programmatic-access-to agent": {
+        "sentence": "An {subject} gives application code a programmatic interface to a {object}.",
+        "source_id": "web-5c0b4f616fbca6feafb4",
+        "locator": "#choose-your-antigravity · 23",
+        "signature": "e9eaad10d82ad72cdbea850c3617d26cc00c52273fb938636490ba6743246feb"
+      },
+      "server can-run-on customer-host": {
+        "sentence": "An {subject} can run on a {object} while clients connect to the service from elsewhere.",
+        "source_id": "web-5c40fd305b6b19ccb3ef",
+        "locator": "#standalone · 34",
+        "signature": "c0f576efce39be0731a6e4aba039db72cc38163a9c7e50a4552ac5870d6b92b7"
+      },
+      "server serves web-ui": {
+        "sentence": "An {subject} serves the {object} through which a browser user interacts with it.",
+        "source_id": "web-5c40fd305b6b19ccb3ef",
+        "locator": "#main · 2",
+        "signature": "706e08f0cc3750b83a55affcf9af9b41b7fccf526ccbfcc8b0c06de5761b06ed"
+      },
+      "shell-sandbox can-enforce cap-approvals-sandbox": {
+        "sentence": "A {subject} can enforce {object} by restricting file or network access.",
+        "source_id": "web-5f97cd27c4809dad0bb0",
+        "locator": "#page-title · 2",
+        "signature": "a571d8fd6b38c7f17a7f950b36f21747c88758acda0d7ebf7adabb37cdabfb40"
+      },
+      "shell-sandbox constrains shell": {
+        "sentence": "The {subject} constrains which files and network hosts a {object} can reach.",
+        "source_id": "web-5f97cd27c4809dad0bb0",
+        "locator": "#page-title · 2",
+        "signature": "fc34368d4cb10bd03ac44c4534633c0bc8b78e66d2bd678027b3a7cad478d75f"
+      },
+      "ssh-server runs-on ssh-host": {
+        "sentence": "The {subject} runs on the {object} reached from the user's client.",
+        "source_id": "web-d3fdc383ee88189a1af1",
+        "locator": "#connect-to-an-ssh-host · 69",
+        "signature": "ed4751676148e635481a3f280c9af189c3c1c641b5820403b537e86cc3e15d2b"
+      },
+      "subagent can-execute-part-of task": {
+        "sentence": "A {subject} can carry out part of an {object}, such as a delegated build or test run.",
+        "source_id": "web-0d3920dd387184bebca5",
+        "locator": "#subagents · 27",
+        "signature": "d322f01c54284e4b52c59920054a93415f8a2f17c66f17ae560633fb96d1c781"
+      },
+      "subagent can-receive-work-through cap-subagents": {
+        "sentence": "Through {object}, a {subject} can receive a bounded assignment from a parent agent.",
+        "source_id": "web-5c0b4f616fbca6feafb4",
+        "locator": "#core-agent-capabilities · 27",
+        "signature": "cb961f438525b8cf6d0c37f819312be4a163c74629cc5765d6a83ccf6b4702ea"
+      },
+      "task can-result-in pull-request": {
+        "sentence": "An {subject} can produce a {object} so the proposed changes can be reviewed.",
+        "source_id": "web-406c87238a4f87023848",
+        "locator": "#github · 37",
+        "signature": "09341316eb56905116238eb83a2d53502e7b030614ba8e9ca8af9e765cfecb23"
+      },
+      "task can-run-as cap-background-tasks": {
+        "sentence": "An {subject} can run as {object} and continue while the calling client is inactive.",
+        "source_id": "web-00dca5fb43d19b95c5ea",
+        "locator": "#cloud-surface-title · 8",
+        "signature": "b80e1ebf1bd2674a167ea1ce20099df31c5de7dab7522a537cbdf1ab5bafb646"
+      },
+      "tool-boundary can-host-selected tool": {
+        "sentence": "An {subject} can host selected instances of the {object} while the rest of the harness runs elsewhere.",
+        "source_id": "web-a270b96942acffec3c80",
+        "locator": "#sticky-file-name-id · 13",
+        "signature": "84450f961454223abce02db29b87cb63b60183f2984853f4ec035323fef692bc"
+      },
+      "upstream-key is-a credentials": {
+        "sentence": "An {subject} is a type of {object} used to authorize requests to the upstream model service.",
+        "source_id": "web-7a1628ac88ad23820c02",
+        "locator": "#what-a-gateway-provides · 7",
+        "signature": "23a692fb380c2efe78ba9ae34de469f8ff2c24ba0e3545fc909f85bf3a9d8ff0"
+      },
+      "vendor-environment is-a environment": {
+        "sentence": "A {subject} is a type of {object} whose compute the harness provider operates.",
+        "source_id": "web-5e27243750426ee5d331",
+        "locator": "#remote-agents · 2",
+        "signature": "610d3eec8148a914382c22e71d4810c3ea5cf972198186ed240409289c6042b6"
+      }
+    },
+    "categories": {
+      "execution": [
+        "customer-worker is-a runner",
+        "runner can-use working-directory"
+      ],
+      "models": [
+        "gateway routes model-call",
+        "gateway routes-to inference-provider"
+      ],
+      "interfaces": [
+        "desktop can-launch cloud-session",
+        "server serves web-ui"
+      ],
+      "extensions": [
+        "desktop-plugin can-package local-mcp",
+        "mcp-server exposes tool"
+      ],
+      "permissions": [
+        "rule-policy governs operation",
+        "shell-sandbox constrains shell"
+      ],
+      "projects": [
+        "repo-file supplies rule",
+        "rule applies-in project"
+      ],
+      "work": [
+        "subagent can-execute-part-of task",
+        "task can-result-in pull-request"
+      ]
+    },
+    "editorial": {
+      "glossary/execution-environment": {
+        "canonical_id": "environment",
+        "signature": "f0c117df73c13a713a55528f1fbba8f93de7f0a24671cbe5a9997e5fceee2336",
+        "source_id": "web-d3fdc383ee88189a1af1",
+        "locator": "#a-remote-development-environment · 45"
+      },
+      "ontology/execution-environment": {
+        "canonical_id": "environment",
+        "signature": "e20214ae2430e42153c75b5ef114ab58104e34bd539fe48dfa9b77ceebf42e7d",
+        "source_id": "web-a7438528f89773743548",
+        "locator": "#page-title · 3"
+      },
+      "glossary/agent-harness": {
+        "canonical_id": "harness",
+        "signature": "314a56e9609189d9480b2b1939be296833ebda272a22246ceae9f6c3675598f4",
+        "source_id": "web-adc2fb98c295eaf3fc52",
+        "locator": "#the-reusable-part-is-the-agent-loop · 9"
+      },
+      "glossary/background-task": {
+        "canonical_id": "cap-background-tasks",
+        "signature": "2181fb9fa77d2ff56a3e7073ea2d8d0a344da0c858eff8216a78daf013e0e684",
+        "source_id": "web-fee7059631b5d12f184d",
+        "locator": "#subagent · 67"
+      },
+      "glossary/byok": {
+        "canonical_id": "byok",
+        "signature": "78d62a35921abb6a17e69ef57c376641c6d1d2f323cdfa061b1c5d38acbcfc3e",
+        "source_id": "web-ba49990bea8e1deb8561",
+        "locator": "#byok-configured-by-users · 12"
+      },
+      "glossary/headless-run": {
+        "canonical_id": "exec",
+        "signature": "bb850b2eb83ba78b7e7ea6b276e4e7a410c637faea2a96a5ab531bbbc2a7b1a6",
+        "source_id": "web-0d3920dd387184bebca5",
+        "locator": "#headless-mode · 177"
+      },
+      "ontology/host-extension": {
+        "canonical_id": "plugin",
+        "signature": "419b1dc4186c6678aeeffcf4d197604f7469732dd2ca97a6d5ee4462fc4ec035",
+        "source_id": "web-a7cc9b53e12081e39f33",
+        "locator": "#main · 2"
+      },
+      "glossary/inference-provider": {
+        "canonical_id": "inference-provider",
+        "signature": "0f9b9271287dd486e4963475a81dc7dc8a40b7bec0d71bb1db76c6545ab087bd",
+        "source_id": "web-845fbc6a12623d71b9a6",
+        "locator": "#data-handling-by-provider · 32"
+      },
+      "ontology/local-environment": {
+        "canonical_id": "local-environment",
+        "signature": "b8dcf04c310ede5a1fb3a1b2ce0e2b360d4bfc4dedd907a54b916e48a3a2112a",
+        "source_id": "web-62a093f00266a4f0c10f",
+        "locator": "#page-title · 10"
+      },
+      "glossary/model-gateway": {
+        "canonical_id": "gateway",
+        "signature": "cc3f2a267efe17158260aad1a8df3c1c8c92e6fe418f98413dbc287595da214b",
+        "source_id": "web-b3d3c1604ed0964b2d49",
+        "locator": "#main · 3"
+      },
+      "glossary/self-hosted-runner": {
+        "canonical_id": "customer-worker",
+        "signature": "3ef16c2fe653cdd570f4351e4e7944b24bbf55d799a9d8807cb48253677272b9",
+        "source_id": "web-a7438528f89773743548",
+        "locator": "#how-self-hosted-environments-work · 8"
+      },
+      "glossary/sdk": {
+        "canonical_id": "sdk",
+        "signature": "43f817d36a905bbdd36bce9d13f38cfbe8f3948dec66154cc0f03f58796126f5",
+        "source_id": "web-adc2fb98c295eaf3fc52",
+        "locator": "#choose-the-right-integration-layer · 24"
+      },
+      "glossary/managed-environment": {
+        "canonical_id": "vendor-environment",
+        "signature": "133d02583b282bdc392c023d2598ffd660f3b851305b2db0f3cfd31817e05516",
+        "source_id": "web-5e27243750426ee5d331",
+        "locator": "#remote-agents · 2"
+      }
+    }
+  }
+]

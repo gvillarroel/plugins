@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import domain_cli
 from .workflow import Workflow
 
 
@@ -18,8 +19,9 @@ def main():
     parser = argparse.ArgumentParser(
         prog="kc", description="Knowledge Catalog: explore → analyze → review → publish"
     )
-    parser.add_argument("--home", default=os.environ.get("KC_HOME", str(Path.cwd() / ".kc")))
+    parser.add_argument("--home", default=os.environ.get("KC_HOME"))
     commands = parser.add_subparsers(dest="command", required=True)
+    domain_cli.arguments(commands)
     commands.add_parser("status")
     configure = commands.add_parser("configure")
     configure.add_argument("--project")
@@ -104,8 +106,13 @@ def main():
             command.add_argument("--project", default="")
             command.add_argument("--output", required=True)
     args = parser.parse_args()
-    flow = Workflow(args.home)
+    if not args.home:
+        args.home = str(Path.home() / ".knowledge-catalog-curator" if args.command == "domains" else Path.cwd() / ".kc")
     try:
+        if args.command == "domains":
+            print(json.dumps(domain_cli.run(args), indent=2, ensure_ascii=False))
+            return
+        flow = Workflow(args.home)
         if args.command.startswith("lineage-"):
             from .lineage_interface import export_record, render_lineage, store
 

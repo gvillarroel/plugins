@@ -1,0 +1,4 @@
+interface:
+  display_name: "Knowledge Catalog · Claude Desktop Chat UI"
+  short_description: "Build the catalog view in Claude Desktop Chat"
+  default_prompt: "Use $kc-desktop-chat-plugin-ui to build or check a domain interaction in Claude Desktop Chat through its MCP App."

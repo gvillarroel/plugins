@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 lock = json.loads((ROOT / "web/package-lock.json").read_text(encoding="utf-8"))
 parts = [
-    "Third-party notices for the locally bundled MCP Apps bridge.\n"
+    "Third-party notices for the locally bundled MCP Apps bridge and ontology graph layout.\n"
     "Rebuild: cd web; npm ci; npm run build; then python scripts/build_web_notices.py.\n"
 ]
 for relative, package in sorted(lock["packages"].items()):

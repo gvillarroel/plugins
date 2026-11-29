@@ -1,0 +1,4 @@
+interface:
+  display_name: "Knowledge Catalog · Windows host checks"
+  short_description: "Inspect the catalog in a Windows desktop host"
+  default_prompt: "Use $kc-computer-use to verify a Knowledge Catalog interaction in its native Windows host and capture the requested state."

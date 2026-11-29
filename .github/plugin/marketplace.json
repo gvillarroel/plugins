@@ -136,8 +136,8 @@
     {
       "name": "semantic-curation",
       "source": "./plugins/semantic-curation",
-      "description": "Curate semantic models, extract ontologies and map evidence to knowledge catalogs, book analysis and question indexes.",
-      "version": "1.0.0"
+      "description": "Manage distinct Knowledge Catalog domains, curate ontologies and sources, and build and query Semantic OKF snapshots and entity graphs.",
+      "version": "1.35.0"
     },
     {
       "name": "semantic-graphs",

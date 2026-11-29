@@ -6,17 +6,22 @@
 """Deterministic installer and registration regressions; no external mutations."""
 
 import importlib.util
+import json
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("curator", Path(__file__).with_name("curator.py"))
 curator = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(curator)
+copier_spec = importlib.util.spec_from_file_location("bundle_skill_copies", Path(__file__).with_name("bundle_skill_copies.py"))
+copier = importlib.util.module_from_spec(copier_spec)
+copier_spec.loader.exec_module(copier)
 
 
 class InstallerTests(unittest.TestCase):
@@ -24,6 +29,79 @@ class InstallerTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="kc-installer-test-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
+
+    def test_domain_chat_preserves_existing_connectors(self):
+        config = self.root / "claude_desktop_config.json"
+        state = self.root / "domain-state"
+        existing = {"command": "untouched", "args": ["existing"]}
+        curator.write_json(
+            config, {"mcpServers": {"other": existing}, "preference": "keep"}
+        )
+        with patch.object(curator.shutil, "which", return_value=str(self.root / "uv")):
+            self.assertTrue(curator.register_domain_chat(config, state)["changed"])
+            self.assertFalse(curator.register_domain_chat(config, state)["changed"])
+            with self.assertRaisesRegex(ValueError, "different catalog-domains"):
+                curator.register_domain_chat(config, self.root / "alternate")
+        result = curator.read_json(config)
+        self.assertEqual(result["mcpServers"]["other"], existing)
+        self.assertEqual(result["preference"], "keep")
+        self.assertEqual(
+            result["mcpServers"]["catalog-domains"]["env"]["KC_HOME"], str(state)
+        )
+
+    def test_edit_skill_rebuild_read_and_preserve_other_inventory_entries(self):
+        root = self.root
+        source = root / "skills/kc-example"
+        source.mkdir(parents=True)
+        guide = source / "SKILL.md"
+        guide.write_text("First instructions", encoding="utf-8")
+        (root / "skill-copies.json").write_text(json.dumps({"schema_version": 1, "skills": [{"name": "kc-example"}]}))
+        runtime = root / copier.RUNTIME
+        asset = runtime / copier.MEMBER
+        asset.parent.mkdir(parents=True)
+        other = runtime / "README.md"
+        other.write_text("Independent document", encoding="utf-8")
+        initial = curator.inventory(runtime)
+        curator.write_json(runtime / "bundle.json", {"schema_version": 1, "files": initial,
+                           "sha256": copier._inventory_hash(initial)})
+        copier.synchronize(root, write=True)
+        self.assertEqual(curator.verified_bundle(runtime)["files"]["README.md"], initial["README.md"])
+        guide.write_text("Modified instructions", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "outdated"):
+            copier.synchronize(root)
+        copier.synchronize(root, write=True)
+        copier.synchronize(root)
+        curator.verified_bundle(runtime)
+        with ZipFile(asset) as bundle:
+            self.assertEqual(bundle.read("skills/kc-example/SKILL.md"), b"Modified instructions")
+        other.write_text("Unrelated modification", encoding="utf-8")
+        guide.write_text("Next iteration", encoding="utf-8")
+        copier.synchronize(root, write=True)
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            curator.verified_bundle(runtime)
+
+    def test_desktop_extension_contains_only_bundled_runtime_sources(self):
+        path = self.root / "catalog.mcpb"
+        digest = curator.package_domain_chat(path)["sha256"]
+        self.assertEqual(digest, curator.package_domain_chat(path)["sha256"])
+        with ZipFile(path) as archive:
+            config = json.loads(archive.read("manifest.json"))["server"]
+            self.assertEqual(config["type"], "uv")
+            self.assertIn(config["entry_point"], archive.namelist())
+            self.assertIn("src/knowledge_catalog/domains.html", archive.namelist())
+            for asset in ("reader_connections.json", "reader_definitions.json", "reader_vocabulary.json", "reader_validation_questions.json",
+                          "data_agent_kit.zip", "skill_copies.zip", "fonts/open-sans-latin-wght-normal.woff2",
+                          "fonts/OFL.txt", "fonts/space-grotesk-arrows.ttf", "fonts/space-grotesk-OFL.txt"):
+                self.assertIn("src/knowledge_catalog/" + asset, archive.namelist())
+            self.assertEqual(
+                archive.read("uv.lock"), (curator.SOURCE / "uv.lock").read_bytes()
+            )
+            self.assertFalse(
+                any(
+                    ".sqlite" in name or "__pycache__" in name
+                    for name in archive.namelist()
+                )
+            )
 
     def fake_installation(self):
         root = self.root / "installed"

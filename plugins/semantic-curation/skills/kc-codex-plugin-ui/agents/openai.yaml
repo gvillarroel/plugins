@@ -1,0 +1,4 @@
+interface:
+  display_name: "Knowledge Catalog · Codex UI"
+  short_description: "Verify catalog interactions in Codex"
+  default_prompt: "Use $kc-codex-plugin-ui to check the catalog plugin on the selected Codex surface and verify its domain-scoped results."

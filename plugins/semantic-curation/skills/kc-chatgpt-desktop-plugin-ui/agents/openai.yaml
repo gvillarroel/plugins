@@ -1,0 +1,4 @@
+interface:
+  display_name: "Knowledge Catalog · ChatGPT Desktop UI"
+  short_description: "Build the catalog view in ChatGPT Desktop"
+  default_prompt: "Use $kc-chatgpt-desktop-plugin-ui to build or check a domain interaction in ChatGPT Desktop, including host-scoped tools and the rendered result."

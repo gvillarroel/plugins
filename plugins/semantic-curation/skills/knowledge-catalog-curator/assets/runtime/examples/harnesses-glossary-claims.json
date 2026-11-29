@@ -1,0 +1,519 @@
+{
+  "domain_id": "harnesses",
+  "domain_revision": 62,
+  "terms": [
+    {
+      "term_id": "agent-harness",
+      "definition": "The execution system around a model that coordinates an agent’s work across steps. It can maintain task state, invoke tools and apply configured policies, including approval requirements.",
+      "claims": [
+        {
+          "id": "identity",
+          "question": "What does the guide call the surrounding execution system?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-adc2fb98c295eaf3fc52",
+              "sha256": "ea2bf228c6d4d3be8802eb8f99a77f7e162a85b5ff973972b1c322e70f1f04d1",
+              "locator": "#the-reusable-part-is-the-agent-loop · 9",
+              "quote": "That surrounding execution system is the harness."
+            }
+          ]
+        },
+        {
+          "id": "model",
+          "question": "Where does the harness sit relative to the model?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-adc2fb98c295eaf3fc52",
+              "sha256": "ea2bf228c6d4d3be8802eb8f99a77f7e162a85b5ff973972b1c322e70f1f04d1",
+              "locator": "#an-open-harness-developers-can-inspect-and-adapt · 14",
+              "quote": "the layer between your application and the model"
+            }
+          ]
+        },
+        {
+          "id": "state-tools",
+          "question": "Which task state and actions can the harness manage?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-adc2fb98c295eaf3fc52",
+              "sha256": "ea2bf228c6d4d3be8802eb8f99a77f7e162a85b5ff973972b1c322e70f1f04d1",
+              "locator": "#the-reusable-part-is-the-agent-loop · 8",
+              "quote": "maintain context over time, inspect relevant information, call tools, expose progress, handle failures, request human approval when necessary"
+            }
+          ]
+        },
+        {
+          "id": "policy",
+          "question": "Which configured policies can the Codex implementation enforce?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-adc2fb98c295eaf3fc52",
+              "sha256": "ea2bf228c6d4d3be8802eb8f99a77f7e162a85b5ff973972b1c322e70f1f04d1",
+              "locator": "#the-reusable-part-is-the-agent-loop · 11",
+              "quote": "We built the Codex harness to manage conversation state, stream execution, use tools, enforce configured sandbox and approval policies, and carry work across turns."
+            }
+          ]
+        },
+        {
+          "id": "tool-policy",
+          "question": "How can a harness configuration allow one tool and deny another?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-5c0b4f616fbca6feafb4",
+              "sha256": "caefe44481749a91abe3fb3dc4724f64a5b147e6cfcb89a17f71e435801d8991",
+              "locator": "#choose-your-antigravity · 22",
+              "quote": "policies=[allow(\"view_file\"), deny(\"run_command\")]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "agent-runtime",
+      "definition": "The software that carries out an agent session on an execution host. A worker can launch a separate runtime process for each session.",
+      "claims": [
+        {
+          "id": "process",
+          "question": "How can a runner execute an individual agent session?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-a7438528f89773743548",
+              "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+              "locator": "#key-concepts · 34",
+              "quote": "Each session runs as a child Claude Code process the runner spawns."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "background-task",
+      "definition": "Work that runs asynchronously relative to its caller. A parent agent can continue other work before the child task finishes.",
+      "claims": [
+        {
+          "id": "returns",
+          "question": "When does the caller regain control?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-fee7059631b5d12f184d",
+              "sha256": "71b54d9bc333db4697aef12146f7e9fa352ed0c7114fa687a20de74fe0e18ee3",
+              "locator": "#subagent · 67",
+              "quote": "The call returns immediately with a sessionID"
+            }
+          ]
+        },
+        {
+          "id": "concurrency",
+          "question": "Can the caller continue before the child is finished?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-fee7059631b5d12f184d",
+              "sha256": "71b54d9bc333db4697aef12146f7e9fa352ed0c7114fa687a20de74fe0e18ee3",
+              "locator": "#subagent · 67",
+              "quote": "keep working or end its turn without waiting"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "byok",
+      "definition": "A way to access a model provider using credentials supplied for that connection.",
+      "claims": [
+        {
+          "id": "access",
+          "question": "How does the client gain access to the model provider?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-ba49990bea8e1deb8561",
+              "sha256": "1d5736ce56c409945950794fc4fc9a40cf912d4dc8885f7077e7a29f389cf588",
+              "locator": "#byok-configured-by-users · 12",
+              "quote": "uses the credentials you supply to send model requests directly to that provider"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "control-plane",
+      "definition": "The service through which an execution worker obtains work and reports its status, such as setup progress or failure.",
+      "claims": [
+        {
+          "id": "work",
+          "question": "How does a worker obtain assigned work?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-a7438528f89773743548",
+              "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+              "locator": "#network-paths · 50",
+              "quote": "the runner polls api.anthropic.com for work"
+            }
+          ]
+        },
+        {
+          "id": "status",
+          "question": "What status can the worker return?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-a7438528f89773743548",
+              "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+              "locator": "#network-paths · 50",
+              "quote": "posts setup-progress and failure events"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "execution-environment",
+      "definition": "The compute, dependencies and security settings available to a running agent on its execution host.",
+      "claims": [
+        {
+          "id": "resources",
+          "question": "What does an execution environment provide to the agent?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-d3fdc383ee88189a1af1",
+              "sha256": "ef118a519b164a0be142fa488e41a6ba1f4a4014acdcc6f25ceae37730bc6c60",
+              "locator": "#a-remote-development-environment · 45",
+              "quote": "dependencies, security policies, and compute resources"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "headless-run",
+      "definition": "An agent invocation that runs without an interactive client interface. A script or CI job can start it.",
+      "claims": [
+        {
+          "id": "interaction",
+          "question": "Does the invocation open the interactive client interface?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-0d3920dd387184bebca5",
+              "sha256": "f7522838319dff75298a671860f60ce2fbb11d6b62bf671cdbdff14b963ead88",
+              "locator": "#headless-mode · 177",
+              "quote": "Run the CLI non-interactively"
+            },
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-ef5ba26f3f873ef4e959",
+              "sha256": "3cd680ff5bafc4de83fefdb4619fdbdb233e1bc9a1ad38c898b7e79b2f972a49",
+              "locator": "#main · 3",
+              "quote": "without opening the interactive TUI"
+            }
+          ]
+        },
+        {
+          "id": "caller",
+          "question": "Can a script start a non-interactive invocation?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-0d3920dd387184bebca5",
+              "sha256": "f7522838319dff75298a671860f60ce2fbb11d6b62bf671cdbdff14b963ead88",
+              "locator": "#headless-mode · 177",
+              "quote": "script agent tasks",
+              "modality": "possible"
+            },
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-ef5ba26f3f873ef4e959",
+              "sha256": "3cd680ff5bafc4de83fefdb4619fdbdb233e1bc9a1ad38c898b7e79b2f972a49",
+              "locator": "#main · 3",
+              "quote": "run Codex from scripts",
+              "modality": "possible"
+            }
+          ],
+          "modality": "possible"
+        },
+        {
+          "id": "ci-caller",
+          "question": "Can a CI job start a non-interactive invocation?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-ef5ba26f3f873ef4e959",
+              "sha256": "3cd680ff5bafc4de83fefdb4619fdbdb233e1bc9a1ad38c898b7e79b2f972a49",
+              "locator": "#main · 3",
+              "quote": "Non-interactive mode lets you run Codex from scripts (for example, continuous integration (CI) jobs) without opening the interactive TUI.",
+              "modality": "possible"
+            },
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-cb453ef289b42bcb3e3f",
+              "sha256": "167ea3358e114560a4db8ec10dd65d6bc17b49bc324a27f0e5a9a1d9381f422b",
+              "locator": "#using-copilot-cli-in-an-actions-workflow · 11",
+              "quote": "You can define a job in a GitHub Actions workflow that: installs Copilot CLI on the runner, authenticates it, runs it in programmatic mode, and then handles the results.",
+              "modality": "possible"
+            }
+          ],
+          "modality": "possible"
+        }
+      ]
+    },
+    {
+      "term_id": "inference-provider",
+      "definition": "A service that performs model inference on submitted prompts.",
+      "claims": [
+        {
+          "id": "operator",
+          "question": "What service performs inference?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-845fbc6a12623d71b9a6",
+              "sha256": "a7f9dacb2b4f4d3bcc0ce8b760558211a899bd3650b8a4cd2e7b8991088115b5",
+              "locator": "#data-handling-by-provider · 32",
+              "quote": "run inference in an Anthropic-operated service"
+            }
+          ]
+        },
+        {
+          "id": "input",
+          "question": "What does the service process?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-845fbc6a12623d71b9a6",
+              "sha256": "a7f9dacb2b4f4d3bcc0ce8b760558211a899bd3650b8a4cd2e7b8991088115b5",
+              "locator": "#data-handling-by-provider · 32",
+              "quote": "Anthropic processes prompts and completions"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "inference-server",
+      "definition": "Software running a model behind an endpoint that an agent client can contact. The server can run on the user's computer or elsewhere on the network.",
+      "claims": [
+        {
+          "id": "connection",
+          "question": "What can a client connect to when using a model server?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-ba49990bea8e1deb8561",
+              "sha256": "1d5736ce56c409945950794fc4fc9a40cf912d4dc8885f7077e7a29f389cf588",
+              "locator": "#in-this-article · 8",
+              "quote": "connect to a compatible cloud-hosted service or a model server running on your computer or network"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "managed-environment",
+      "definition": "An environment the harness vendor manages for running agent sessions and tools.",
+      "claims": [
+        {
+          "id": "management",
+          "question": "Who manages the environment used by the agent?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-5e27243750426ee5d331",
+              "sha256": "0d159ec792dffc9a2dd5576bb4b8f95d4448396121666f0ae231738be997565b",
+              "locator": "#remote-agents · 2",
+              "quote": "Google-managed remote environment"
+            }
+          ]
+        },
+        {
+          "id": "execution",
+          "question": "What work does the documented vendor-managed environment host?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-5e27243750426ee5d331",
+              "sha256": "0d159ec792dffc9a2dd5576bb4b8f95d4448396121666f0ae231738be997565b",
+              "locator": "#remote-agents · 2",
+              "quote": "run your agent sessions and tools in an isolated, Google-managed remote environment"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "mcp",
+      "definition": "An open protocol through which language-model applications can use external data sources and tools.",
+      "claims": [
+        {
+          "id": "integration",
+          "question": "What integrations does this open protocol enable?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-d2288e44edba6baadd55",
+              "sha256": "602e5c470a77624e89b96357d6f8656d35035b025f4e02b5acacc4c16d9941b9",
+              "locator": "#main · 2",
+              "quote": "an open protocol that enables seamless integration between LLM applications and external data sources and tools"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "model-gateway",
+      "definition": "An intermediary that routes model requests to a configured upstream backend.",
+      "claims": [
+        {
+          "id": "routing",
+          "question": "Where does a model gateway route model requests?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-b3d3c1604ed0964b2d49",
+              "sha256": "e5d43557330655ecd70a703ac652df21ff91d1a07a79b1c9759c2049e999b609",
+              "locator": "#main · 3",
+              "quote": "The gateway routes model requests to your backend"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "remote-control",
+      "definition": "An access mode in which a client on one device controls an agent session on another. Running tasks and commands can continue after the client disconnects while the execution host stays online.",
+      "claims": [
+        {
+          "id": "devices",
+          "question": "How does a client control a session on a different machine?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-6285f53ecbba56b75bd2",
+              "sha256": "16f01e6b2e18e1a6019d41a6fd5b3c89818cf34ba012ec10249c2dd969ad838f",
+              "locator": "#remote-control · 2",
+              "quote": "drive your Antigravity desktop sessions and CLI instances running across your machines from any web browser"
+            }
+          ]
+        },
+        {
+          "id": "continuity",
+          "question": "Under what condition can work continue after the client disconnects?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-6285f53ecbba56b75bd2",
+              "sha256": "16f01e6b2e18e1a6019d41a6fd5b3c89818cf34ba012ec10249c2dd969ad838f",
+              "locator": "#antigravity-app-desktop · 25",
+              "quote": "background agent tasks and shell commands continue executing on your host machine uninterrupted as long as the host maintains an internet connection"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "sandbox",
+      "definition": "An execution boundary that limits what a command can access, such as filesystem paths or network hosts.",
+      "claims": [
+        {
+          "id": "bounds",
+          "question": "Which resources can the shell execution boundary restrict?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-5f97cd27c4809dad0bb0",
+              "sha256": "6d32322a34957891033c128afa67496ed99b5510cd0c222222b8074a40adb6bc",
+              "locator": "#page-title · 2",
+              "quote": "Restrict the files and network hosts"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "sdk",
+      "definition": "A programmatic interface for integrating agent tasks into application code. The documented SDK lets the application start, resume or stream a task.",
+      "claims": [
+        {
+          "id": "interface",
+          "question": "How does application code access the agent SDK?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-adc2fb98c295eaf3fc52",
+              "sha256": "ea2bf228c6d4d3be8802eb8f99a77f7e162a85b5ff973972b1c322e70f1f04d1",
+              "locator": "#choose-the-right-integration-layer · 24",
+              "quote": "the official Codex SDK provides a direct programmatic interface"
+            }
+          ]
+        },
+        {
+          "id": "operations",
+          "question": "Which task operations does the cited SDK expose?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-adc2fb98c295eaf3fc52",
+              "sha256": "ea2bf228c6d4d3be8802eb8f99a77f7e162a85b5ff973972b1c322e70f1f04d1",
+              "locator": "#choose-the-right-integration-layer · 24",
+              "quote": "For application code that needs to start, resume, or stream Codex tasks"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "term_id": "self-hosted-runner",
+      "definition": "A program operated on the customer's infrastructure that accepts and executes assigned sessions or jobs.",
+      "claims": [
+        {
+          "id": "process",
+          "question": "What runs the session?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-a7438528f89773743548",
+              "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+              "locator": "#how-self-hosted-environments-work · 8",
+              "quote": "Runner: a program running on hosts inside your network. Runners execute the sessions"
+            }
+          ]
+        },
+        {
+          "id": "control",
+          "question": "Who controls the infrastructure in this example?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-a7438528f89773743548",
+              "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+              "locator": "#page-title · 2",
+              "quote": "infrastructure you control: set up a self-hosted environment, deploy runners, and route sessions to your own compute"
+            }
+          ]
+        },
+        {
+          "id": "assignment",
+          "question": "How does the runner receive a job?",
+          "accepted_witnesses": [
+            {
+              "domain_id": "harnesses",
+              "source_id": "web-a7438528f89773743548",
+              "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+              "locator": "#network-paths · 50",
+              "quote": "the runner polls api.anthropic.com for work"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

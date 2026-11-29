@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "catalog-domains": {
+      "type": "stdio",
+      "command": "uv",
+      "cwd": "./",
+      "args": [
+        "run", "--locked", "--isolated", "--python", "3.12", "--no-dev",
+        "--project", "${PLUGIN_ROOT}/skills/knowledge-catalog-curator/assets/runtime",
+        "python", "-I", "-m", "knowledge_catalog.domain_server", "stdio"
+      ]
+    }
+  }
+}

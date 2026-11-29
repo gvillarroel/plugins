@@ -65,22 +65,28 @@ class Workflow:
         return sqlite3.connect(self.db, timeout=30)
 
     def config(self) -> dict:
+        return self.read_config(self.home)
+
+    @classmethod
+    def read_config(cls, home: Path) -> dict:
+        """Read the configuration without opening a proposal store."""
+        config_path = home / "config.json"
         defaults = {
             "project": "",
             "location": "us-central1",
             "writes_enabled": False,
             "allowed_projects": [],
-            "allowed_roots": [str(self.home.parent)],
+            "allowed_roots": [str(home.parent)],
             "approval_ttl_seconds": 86400,
         }
-        if self.config_path.exists():
-            if self.config_path.stat().st_size > 65536:
+        if config_path.exists():
+            if config_path.stat().st_size > 65536:
                 raise ValueError("Configuration exceeds 64 KiB")
-            stored = json.loads(self.config_path.read_text(encoding="utf-8"))
+            stored = json.loads(config_path.read_text(encoding="utf-8"))
             if not isinstance(stored, dict) or set(stored) - set(defaults):
                 raise ValueError("Configuration must be an object with supported settings")
             defaults.update(stored)
-        self._validate_config(defaults)
+        cls._validate_config(defaults)
         return defaults
 
     @staticmethod

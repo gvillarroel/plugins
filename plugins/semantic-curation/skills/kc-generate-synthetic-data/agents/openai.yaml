@@ -1,0 +1,4 @@
+interface:
+  display_name: "Knowledge Catalog · Sample data"
+  short_description: "Create synthetic catalog fixtures for tests"
+  default_prompt: "Use $kc-generate-synthetic-data to generate synthetic fixtures for the specified catalog domain and verify their schema and scope."

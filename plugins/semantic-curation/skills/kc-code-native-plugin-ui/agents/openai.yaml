@@ -1,0 +1,4 @@
+interface:
+  display_name: "Knowledge Catalog · Claude Code UI"
+  short_description: "Check the catalog inside Claude Code"
+  default_prompt: "Use $kc-code-native-plugin-ui to check how a native Claude Code interaction selects and operates on the requested catalog domain."

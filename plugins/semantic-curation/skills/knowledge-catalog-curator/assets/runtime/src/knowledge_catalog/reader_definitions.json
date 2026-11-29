@@ -1,0 +1,201 @@
+[
+  {
+    "domain_id": "harnesses",
+    "topic_id": "harness-architecture",
+    "taxonomy_views": {
+      "topic_title": "Agent harness architecture and operating models",
+      "types": {
+        "label": "Architecture",
+        "question": "What kinds of components make up a harness?",
+        "roots": ["environment", "credentials", "runner", "plugin", "mcp-server"]
+      },
+      "classifications": {
+        "label": "Operating models",
+        "question": "How can a deployment be configured?",
+        "roots": ["agent-tool-host-placement", "execution-host-operator", "execution-location", "inference-host-operator", "mcp-declaration-project-scope", "model-request-path"]
+      }
+    },
+    "categories": {
+      "execution": {
+        "label": "Execution",
+        "expected_definition": "The process, environment or worker in which an agent runs commands, and the infrastructure that operates it.",
+        "question": "Where do project commands run, and who operates the machine that runs them?",
+        "example": {
+          "canonical_id": "environment",
+          "text": "Antigravity Remote Agents run the session and its tools on Google-managed remote compute. The person starting the session can be using a local machine.",
+          "witness": {
+            "source_id": "web-5e27243750426ee5d331",
+            "local_id": "term-environment",
+            "sha256": "0d159ec792dffc9a2dd5576bb4b8f95d4448396121666f0ae231738be997565b",
+            "locator": "#remote-agents · 2",
+            "quote": "Antigravity Remote Agents run your agent sessions and tools in an isolated, Google-managed remote environment rather than on your local machine."
+          }
+        }
+      },
+      "models": {
+        "label": "Models",
+        "expected_definition": "Model serving and inference routing, including providers, credentials, gateways and requests.",
+        "question": "When the harness asks a model for a response, who routes the request and who runs the model?",
+        "example": {
+          "canonical_id": "gateway",
+          "text": "Codex can send a model request to an organization’s gateway. The gateway forwards it to the configured backend, such as Amazon Bedrock.",
+          "witness": {
+            "source_id": "web-b3d3c1604ed0964b2d49",
+            "local_id": "term-gateway",
+            "sha256": "e5d43557330655ecd70a703ac652df21ff91d1a07a79b1c9759c2049e999b609",
+            "locator": "#main · 3",
+            "quote": "Connect Codex to your organization’s model gateway using the provider settings and authentication method your gateway team supplies. The gateway routes model requests to your backend, such as Amazon Bedrock."
+          }
+        }
+      },
+      "interfaces": {
+        "label": "Interfaces",
+        "expected_definition": "The clients, user surfaces and access channels through which people start or control agent work.",
+        "question": "Where does a person start, observe or steer a session?",
+        "example": {
+          "canonical_id": "desktop",
+          "text": "A person can start a Claude Code cloud session from a browser, phone, desktop app or terminal. Here the interface is the place the person starts the work, and the session runs in the cloud.",
+          "witness": {
+            "source_id": "web-62a093f00266a4f0c10f",
+            "local_id": "term-desktop",
+            "sha256": "6a2c4ffcbf92ff0231779aef83ed8f4fa18fbf0646f39a0f683d7d17390de103",
+            "locator": "#page-title · 2",
+            "quote": "Run Claude Code sessions in the cloud from your browser, phone, Desktop app, or terminal, move them with --cloud and --teleport, and auto-fix pull requests."
+          }
+        }
+      },
+      "extensions": {
+        "label": "Extensions",
+        "expected_definition": "Tools, integration protocols and packages that extend or invoke the harness.",
+        "question": "How does a harness discover and invoke a tool supplied by another component?",
+        "example": {
+          "canonical_id": "plugin",
+          "text": "A Claude Desktop extension packages a local MCP server for one-click installation. The package is what the user installs, and the server supplies the integration.",
+          "witness": {
+            "source_id": "web-d2288e44edba6baadd55",
+            "local_id": "term-plugin",
+            "sha256": "602e5c470a77624e89b96357d6f8656d35035b025f4e02b5acacc4c16d9941b9",
+            "locator": "#h_e00afa3b57 · 4",
+            "quote": "Desktop extensions provide a streamlined way to install and manage local MCP servers through single-click installable packages. Instead of manually configuring JSON files and managing dependencies, you can now install local MCP servers on your computer as easily as browser extensions."
+          }
+        }
+      },
+      "permissions": {
+        "label": "Permissions",
+        "expected_definition": "Identity, access rules and isolation boundaries that govern agent actions and resources.",
+        "question": "Which identity, rule or boundary determines whether an action may proceed?",
+        "example": {
+          "canonical_id": "permission-system",
+          "text": "Pi inherits the permissions of the user and process that launched it. When that identity can read a file, Pi has the same access by default.",
+          "witness": {
+            "source_id": "web-c133b93b912dffd605a2",
+            "local_id": "term-permission-system",
+            "sha256": "cf6e3d8adc3ef7f41967bfa83f714ec693d9602759c25fa7c4ca1fc1d3805f30",
+            "locator": "#folders-and-files · 120",
+            "quote": "Pi does not include a built-in permission system for restricting filesystem, process, network, or credential access. By default, it runs with the permissions of the user and process that launched it."
+          }
+        }
+      },
+      "projects": {
+        "label": "Projects",
+        "expected_definition": "The files, directories, rules and context that bind an agent to a particular project.",
+        "question": "Which files, instructions and working directory belong to this task?",
+        "example": {
+          "canonical_id": "project",
+          "text": "In Claude, instructions attached to a project apply to chats within that project. Moving the same task to a different project changes which instructions apply.",
+          "witness": {
+            "source_id": "web-bf79a70870b19851c2e9",
+            "local_id": "term-project",
+            "sha256": "864474bb8a0169ee177cac97288c7b2e38ee83833e8ac41b1e592beb0f0bf87f",
+            "locator": "#h_8678318f05 · 16",
+            "quote": "Project instructions help Claude understand the specific context and requirements for a particular project. These instructions only apply to chats within that project."
+          }
+        }
+      },
+      "work": {
+        "label": "Work",
+        "expected_definition": "How sessions, tasks and child agents are started, scheduled or delegated and how their results are used.",
+        "question": "Who assigns a task, who carries it out and where do its results return?",
+        "example": {
+          "canonical_id": "subagent",
+          "text": "In Antigravity, the main agent can assign a build or a test run to a subagent. The main agent delegates, and the subagent carries out the assigned task.",
+          "witness": {
+            "source_id": "web-0d3920dd387184bebca5",
+            "local_id": "term-subagent",
+            "sha256": "f7522838319dff75298a671860f60ce2fbb11d6b62bf671cdbdff14b963ead88",
+            "locator": "#subagents · 27",
+            "quote": "The main agent can delegate work, such as research, builds, or test runs, to subagents."
+          }
+        }
+      }
+    },
+    "concepts": {
+      "environment": {
+        "expected_definition": "An environment in which an agent runs project tools or commands.",
+        "text": "The computing resources and settings available to the agent when it runs project commands. Those settings can control how a session starts and which network destinations its tools can reach.",
+        "witness": {
+          "source_id": "web-353a08362b7a860ab361",
+          "local_id": "term-environment",
+          "sha256": "a3f6a4e4dd609d257cbf815a2dde8b2150142b864ec27c46fbebe0b9fcd3f481",
+          "locator": "#page-title · 2",
+          "quote": "Configure cloud environments for Claude Code cloud sessions: network access levels, environment variables, setup scripts, and environment caching."
+        }
+      },
+      "runner": {
+        "expected_definition": "A process or machine that executes an assigned agent session or job.",
+        "text": "The process or machine that takes an assigned session or job and executes it. Several runners can belong to the same named destination, so selecting the destination and performing the work are distinct steps.",
+        "witness": {
+          "source_id": "web-a7438528f89773743548",
+          "local_id": "term-runner",
+          "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+          "locator": "#how-self-hosted-environments-work · 7",
+          "quote": "Environment: a named destination that cloud sessions can be sent to. Your organization creates environments in claude.ai admin settings, and each one groups a set of runners."
+        }
+      },
+      "ssh-host": {
+        "expected_definition": "A computer running project work or tools reached over an SSH connection.",
+        "text": "The computer a client reaches over Secure Shell (SSH) to perform project work. Commands and tools run on that host even when the person directing them uses an app on a different machine.",
+        "witness": {
+          "source_id": "web-a88bd6e877424d6f9d1c",
+          "local_id": "term-ssh-host",
+          "sha256": "6af4f459a39e1237f55128b073f3c6d19e4697b1b374792c26bdff1376dd73a2",
+          "locator": "#connect-over-ssh · 2",
+          "quote": "Connect the Antigravity App to a remote Linux machine over SSH in its own window. Antigravity sets up its remote server automatically over OpenSSH so your projects, agents, Git worktrees, terminals, and customizations run directly on the host, and running agents keep working even if you close the window or put your laptop to sleep."
+        }
+      },
+      "gateway": {
+        "expected_definition": "An intermediary that receives and routes model requests to an upstream provider.",
+        "text": "An intermediary that accepts a model request from the harness and routes it to a backend. The gateway selects or reaches the destination. The inference provider runs the model that supplies the response.",
+        "witness": {
+          "source_id": "web-b3d3c1604ed0964b2d49",
+          "local_id": "term-gateway",
+          "sha256": "e5d43557330655ecd70a703ac652df21ff91d1a07a79b1c9759c2049e999b609",
+          "locator": "#main · 3",
+          "quote": "Connect Codex to your organization’s model gateway using the provider settings and authentication method your gateway team supplies. The gateway routes model requests to your backend, such as Amazon Bedrock."
+        }
+      },
+      "inference-provider": {
+        "expected_definition": "A service or operator that runs a model and supplies inference outputs.",
+        "text": "The operator or service that runs a model to produce a response to a request. The service can run on the user’s machine or network, or on infrastructure operated by a cloud provider.",
+        "witness": {
+          "source_id": "web-ba49990bea8e1deb8561",
+          "local_id": "term-inference-provider",
+          "sha256": "1d5736ce56c409945950794fc4fc9a40cf912d4dc8885f7077e7a29f389cf588",
+          "locator": "#in-this-article · 8",
+          "quote": "user-configured BYOK in Copilot CLI can connect to a compatible cloud-hosted service or a model server running on your computer or network."
+        }
+      },
+      "model-call": {
+        "expected_definition": "A request from the client or harness to an inference endpoint.",
+        "text": "One request from a harness to a model-serving endpoint. When a gateway sits between them, it forwards the request to the chosen backend. The call is the interaction. The gateway and provider are participants.",
+        "witness": {
+          "source_id": "web-b3d3c1604ed0964b2d49",
+          "local_id": "term-model-call",
+          "sha256": "e5d43557330655ecd70a703ac652df21ff91d1a07a79b1c9759c2049e999b609",
+          "locator": "#main · 3",
+          "quote": "Connect Codex to your organization’s model gateway using the provider settings and authentication method your gateway team supplies. The gateway routes model requests to your backend, such as Amazon Bedrock."
+        }
+      }
+    }
+  }
+]

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Knowledge Catalog · Browser verification"
+  short_description: "Verify catalog widget interactions in a browser"
+  icon_small: "./assets/playwright-small.svg"
+  icon_large: "./assets/playwright.png"
+  default_prompt: "Use $kc-playwright to exercise the requested catalog view in a browser harness and verify the visible result."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Knowledge Catalog · Workspace CLI"
+  short_description: "Deliver catalog artifacts through the Workspace CLI"
+  default_prompt: "Use $kc-gws-shared to use the available Google Workspace CLI to deliver an authorized catalog artifact and verify the destination."

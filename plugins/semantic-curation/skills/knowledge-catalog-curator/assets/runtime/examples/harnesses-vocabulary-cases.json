@@ -1,0 +1,923 @@
+{
+  "domain_id": "harnesses",
+  "axis_subtype": "Classification axis",
+  "value_subtype": "Classification value",
+  "cases": [
+    {
+      "id": "vendor-worker",
+      "question": "Which party runs the tools for the remote-agent surface?",
+      "subject_id": "google-antigravity",
+      "surface": "remote-agents",
+      "source_id": "web-5e27243750426ee5d331",
+      "sha256": "0d159ec792dffc9a2dd5576bb4b8f95d4448396121666f0ae231738be997565b",
+      "locator": "#remote-agents · 2",
+      "axes": {
+        "execution-host-operator": [
+          "vendor-operated-execution"
+        ],
+        "execution-location": [
+          "other-host-execution"
+        ],
+        "inference-host-operator": []
+      },
+      "glossary": {
+        "Vendor-managed environment": "managed-environment"
+      },
+      "operation_id": "remote-agent-tool-run"
+    },
+    {
+      "id": "browser-control",
+      "question": "Where do commands continue once the browser disconnects?",
+      "subject_id": "google-antigravity",
+      "surface": "browser-remote-control",
+      "source_id": "web-6285f53ecbba56b75bd2",
+      "sha256": "16f01e6b2e18e1a6019d41a6fd5b3c89818cf34ba012ec10249c2dd969ad838f",
+      "locator": "#antigravity-app-desktop · 25",
+      "axes": {
+        "execution-host-operator": [
+          "customer-operated-execution"
+        ],
+        "execution-location": [
+          "other-host-execution"
+        ],
+        "inference-host-operator": []
+      },
+      "glossary": {
+        "Remote control": "remote-control"
+      }
+    },
+    {
+      "id": "cloud-control",
+      "question": "Does dispatch through a cloud service establish that the service runs the tools?",
+      "subject_id": "claude-code",
+      "surface": "self-hosted-cloud-session",
+      "source_id": "web-a7438528f89773743548",
+      "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+      "locator": "#page-title · 2",
+      "axes": {
+        "execution-host-operator": [
+          "customer-operated-execution"
+        ],
+        "inference-host-operator": []
+      },
+      "glossary": {
+        "Self-hosted runner": "self-hosted-runner",
+        "Control plane": "control-plane"
+      },
+      "operation_id": "self-hosted-runner-session"
+    },
+    {
+      "id": "self-hosted-inference",
+      "question": "Who serves the default inference requests from the self-hosted runner?",
+      "subject_id": "claude-code",
+      "surface": "self-hosted-runner-default",
+      "source_id": "web-a7438528f89773743548",
+      "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+      "locator": "#availability-and-limitations · 13",
+      "axes": {
+        "inference-host-operator": [
+          "provider-operated-inference"
+        ],
+        "model-request-path": []
+      },
+      "glossary": {
+        "Inference provider": "inference-provider"
+      },
+      "operation_id": "default-runner-model-request"
+    },
+    {
+      "id": "local-model",
+      "question": "Does the fact that a model server is reachable on the customer's network identify its operator?",
+      "subject_id": "github-copilot",
+      "surface": "cli-customer-model-server",
+      "source_id": "web-ba49990bea8e1deb8561",
+      "sha256": "1d5736ce56c409945950794fc4fc9a40cf912d4dc8885f7077e7a29f389cf588",
+      "locator": "#in-this-article · 8",
+      "axes": {
+        "inference-host-operator": [],
+        "execution-host-operator": [],
+        "model-request-path": []
+      },
+      "glossary": {
+        "Bring your own key (BYOK)": "byok",
+        "Inference server": "inference-server"
+      }
+    },
+    {
+      "id": "direct-route",
+      "question": "Which model request path does the guide offer a local Codex client that selects direct Amazon Bedrock access?",
+      "subject_id": "codex",
+      "surface": "local-codex-client-bedrock",
+      "source_id": "web-b3d3c1604ed0964b2d49",
+      "sha256": "e5d43557330655ecd70a703ac652df21ff91d1a07a79b1c9759c2049e999b609",
+      "locator": "#main · 4",
+      "axes": {
+        "model-request-path": [
+          "direct-provider-path"
+        ],
+        "execution-location": []
+      },
+      "glossary": {
+        "Model gateway": "model-gateway"
+      },
+      "basis": "documented_option",
+      "operation_id": "direct-bedrock-request"
+    },
+    {
+      "id": "active-bedrock-route",
+      "question": "Does this configuration guide establish that a particular Codex installation currently sends requests directly to Bedrock?",
+      "subject_id": "codex",
+      "surface": "local-codex-client-bedrock",
+      "source_id": "web-b3d3c1604ed0964b2d49",
+      "sha256": "e5d43557330655ecd70a703ac652df21ff91d1a07a79b1c9759c2049e999b609",
+      "locator": "#main · 4",
+      "axes": {
+        "model-request-path": []
+      },
+      "basis": "observed_configuration"
+    },
+    {
+      "id": "routed-request",
+      "question": "Does routing through an organization's gateway identify the operator of the model host?",
+      "subject_id": "claude-code",
+      "surface": "organization-gateway",
+      "source_id": "web-7a1628ac88ad23820c02",
+      "sha256": "426129ead3a9547e3a9469e3df94ba72b07ddfaa081be40d01f92e3a43d5fcdd",
+      "locator": "#page-title · 2",
+      "axes": {
+        "model-request-path": [
+          "gateway-provider-path"
+        ],
+        "inference-host-operator": [],
+        "execution-host-operator": []
+      },
+      "glossary": {
+        "Model gateway": "model-gateway"
+      },
+      "operation_id": "gateway-model-request"
+    },
+    {
+      "id": "local-tools",
+      "question": "Does running tools locally establish where the model runs?",
+      "subject_id": "codex",
+      "surface": "local-cli",
+      "source_id": "web-f4af708c206a08cf46e0",
+      "sha256": "bf43a804081166429cb93ddbc7a86ed745e2e95ad4ff622abc88add10bc58bde",
+      "locator": "#cli-surface-title · 8",
+      "axes": {
+        "execution-location": [
+          "same-device-execution"
+        ],
+        "inference-host-operator": []
+      },
+      "glossary": {
+        "Agent runtime": "agent-runtime",
+        "Agent execution environment": "execution-environment"
+      },
+      "operation_id": "cli-tool-invocation"
+    },
+    {
+      "id": "unknown-other-surface",
+      "question": "Does a statement made about one client transfer automatically to a different client?",
+      "subject_id": "github-copilot",
+      "surface": "ide-extension",
+      "source_id": "web-ba49990bea8e1deb8561",
+      "sha256": "1d5736ce56c409945950794fc4fc9a40cf912d4dc8885f7077e7a29f389cf588",
+      "locator": "#in-this-article · 8",
+      "axes": {
+        "inference-host-operator": [],
+        "model-request-path": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "claude-desktop",
+      "surface": "desktop-connected-to-ssh-task",
+      "source_id": "web-9959b44e947f9b7de5cd",
+      "sha256": "cbf25e97b9c938e8f052b4fab33393e3aaf3033b16a145cd717a9792d23739d8",
+      "locator": "#start-your-first-session · 19",
+      "id": "desktop-connected-to-ssh-task",
+      "question": "Where can the running SSH task continue when Desktop disconnects, and who operates that host?",
+      "axes": {
+        "execution-location": [
+          "other-host-execution"
+        ],
+        "execution-host-operator": [],
+        "inference-host-operator": []
+      }
+    },
+    {
+      "subject_id": "chatgpt-desktop",
+      "surface": "work-local-chat",
+      "source_id": "web-0cfdd4c3ce0047cab5e2",
+      "sha256": "83f97c8025e584f87bd97798faf13d47a1ce620fd8b3286c22167635724b9a1b",
+      "locator": "#main · 42",
+      "id": "work-local-chat",
+      "question": "Where does the documented local Work session run, and does cloud message storage identify its inference operator?",
+      "axes": {
+        "execution-location": [
+          "same-device-execution"
+        ],
+        "inference-host-operator": [],
+        "model-request-path": []
+      }
+    },
+    {
+      "subject_id": "pi",
+      "surface": "local-gondolin-tool-execution",
+      "source_id": "web-a270b96942acffec3c80",
+      "sha256": "49c36c5ecee6c9316a385fb9f121c45db39f9dac4379d21a89b07918b56b277d",
+      "locator": "#sticky-file-name-id · 39",
+      "id": "local-gondolin-tool-execution",
+      "question": "Where do the tools execute in the local micro-VM mode, and can the inference route be inferred?",
+      "axes": {
+        "execution-location": [
+          "same-device-execution"
+        ],
+        "model-request-path": [],
+        "inference-host-operator": []
+      }
+    },
+    {
+      "subject_id": "opencode",
+      "surface": "openrouter-compatible-gateway-route",
+      "source_id": "web-13da216438ac07250280",
+      "sha256": "86d71afe9f1925463a1b74a287f023bf98e6a73fd6b2c9d710cfef0e9e4864d0",
+      "locator": "#gateways · 191",
+      "id": "openrouter-compatible-gateway-route",
+      "question": "How is the request routed when the compatible gateway option is selected, and who serves the model?",
+      "axes": {
+        "model-request-path": [
+          "gateway-provider-path"
+        ],
+        "inference-host-operator": [],
+        "execution-location": []
+      }
+    },
+    {
+      "subject_id": "opencode",
+      "surface": "standalone-process-host",
+      "source_id": "web-5c40fd305b6b19ccb3ef",
+      "sha256": "8afbf30c3361af3f819b70801004b27a16a008a3e63f781a82e4cdd84aac540d",
+      "locator": "#standalone · 34",
+      "id": "standalone-process-host",
+      "question": "Does the standalone server's location alone establish where the individual tool runs or who serves inference?",
+      "axes": {
+        "execution-location": [],
+        "inference-host-operator": []
+      }
+    },
+    {
+      "id": "server-shell-with-unlocated-client",
+      "question": "Does the host user's shell identify the machine relative to the controlling client or the infrastructure operator?",
+      "axes": {
+        "execution-location": [],
+        "execution-host-operator": [],
+        "inference-host-operator": []
+      },
+      "subject_id": "opencode",
+      "surface": "server-shell-with-unlocated-client",
+      "source_id": "web-fee7059631b5d12f184d",
+      "sha256": "71b54d9bc333db4697aef12146f7e9fa352ed0c7114fa687a20de74fe0e18ee3",
+      "locator": "#shell · 35",
+      "basis": "documented_option",
+      "operation_id": "host-shell-invocation"
+    },
+    {
+      "id": "user-started-model-service",
+      "question": "Who runs the example model server when the user starts Ollama and pulls a model? Does that locate agent tool execution?",
+      "axes": {
+        "inference-host-operator": [
+          "customer-operated-inference"
+        ],
+        "execution-location": [],
+        "execution-host-operator": []
+      },
+      "subject_id": "opencode",
+      "surface": "user-started-model-service",
+      "source_id": "web-13da216438ac07250280",
+      "sha256": "86d71afe9f1925463a1b74a287f023bf98e6a73fd6b2c9d710cfef0e9e4864d0",
+      "locator": "#ollama · 179",
+      "basis": "documented_option",
+      "operation_id": "ollama-model-request"
+    },
+    {
+      "id": "cloud-managed-task-compute",
+      "question": "Which machine and operator run the coding task accessible from mobile, and who runs its model?",
+      "axes": {
+        "execution-host-operator": [
+          "vendor-operated-execution"
+        ],
+        "execution-location": [
+          "other-host-execution"
+        ],
+        "inference-host-operator": []
+      },
+      "subject_id": "codex",
+      "surface": "cloud-managed-task-compute",
+      "source_id": "web-5ab46e99c05728c06a41",
+      "sha256": "12b0de14e88b8b5bafac065615e1e08f7486e9e737d94671293b7faad1b61837",
+      "locator": "#main · 5",
+      "basis": "documented_option",
+      "operation_id": "cloud-coding-task"
+    },
+    {
+      "id": "remote-own-machine",
+      "question": "Who operates the always-on machine the user runs Claude Code on and controls from another device?",
+      "axes": {
+        "execution-host-operator": [
+          "customer-operated-execution"
+        ],
+        "execution-location": [
+          "other-host-execution"
+        ],
+        "inference-host-operator": []
+      },
+      "subject_id": "claude-code",
+      "surface": "remote-own-machine",
+      "source_id": "web-a7438528f89773743548",
+      "sha256": "d0e8ce4ff7319455a63dff643bb139cb90e6715847fc87d5591c1ae8bc2cc42e",
+      "locator": "#page-title · 4",
+      "basis": "documented_option",
+      "operation_id": "remote-control-session"
+    },
+    {
+      "id": "bring-provider-cloud",
+      "question": "Does choosing your own cloud inference provider identify the model-server or tool-host operator for an active installation?",
+      "axes": {
+        "inference-host-operator": [],
+        "execution-host-operator": [],
+        "execution-location": []
+      },
+      "subject_id": "claude-desktop",
+      "surface": "bring-provider-cloud",
+      "source_id": "web-845fbc6a12623d71b9a6",
+      "sha256": "a7f9dacb2b4f4d3bcc0ce8b760558211a899bd3650b8a4cd2e7b8991088115b5",
+      "locator": "#page-title · 2",
+      "basis": "documented_option"
+    },
+    {
+      "id": "copilot-direct-provider-choice",
+      "question": "When the client connects using the supplied credentials, what route is known before a particular provider is selected?",
+      "axes": {
+        "model-request-path": [
+          "direct-provider-path"
+        ],
+        "inference-host-operator": [],
+        "execution-location": []
+      },
+      "subject_id": "github-copilot",
+      "surface": "copilot-direct-provider-choice",
+      "source_id": "web-ba49990bea8e1deb8561",
+      "sha256": "1d5736ce56c409945950794fc4fc9a40cf912d4dc8885f7077e7a29f389cf588",
+      "locator": "#byok-configured-by-users · 12",
+      "basis": "documented_option",
+      "operation_id": "byok-provider-request"
+    },
+    {
+      "id": "github-hosted-default-option",
+      "question": "When the documented GitHub-hosted option is selected, who hosts the model? Does that establish the location of agent tools?",
+      "axes": {
+        "inference-host-operator": [
+          "provider-operated-inference"
+        ],
+        "execution-location": [],
+        "execution-host-operator": []
+      },
+      "subject_id": "github-copilot",
+      "surface": "github-hosted-default-option",
+      "source_id": "web-073ae72bc3bba9e0d50c",
+      "sha256": "50f406921c634542211eb6fc176ff31d2311ff280ebde529bf50b97af9c6c71f",
+      "locator": "#using-your-own-model-provider · 174",
+      "basis": "documented_option",
+      "operation_id": "github-hosted-model-request"
+    },
+    {
+      "id": "workflow-cli-example",
+      "question": "Does the programmatic job example identify the model request path, and what glossary term describes its interaction mode?",
+      "subject_id": "github-copilot",
+      "surface": "workflow-cli-example",
+      "source_id": "web-cb453ef289b42bcb3e3f",
+      "sha256": "167ea3358e114560a4db8ec10dd65d6bc17b49bc324a27f0e5a9a1d9381f422b",
+      "locator": "#using-copilot-cli-in-an-actions-workflow · 11",
+      "axes": {
+        "model-request-path": []
+      },
+      "glossary": {
+        "Headless run": "headless-run"
+      },
+      "basis": "documented_option",
+      "operation_id": "workflow-cli-invocation"
+    },
+    {
+      "id": "illustrative-command-trace",
+      "question": "Does the sample command-start event identify the model-request path for that command?",
+      "subject_id": "codex",
+      "surface": "illustrative-command-trace",
+      "source_id": "web-ef5ba26f3f873ef4e959",
+      "sha256": "3cd680ff5bafc4de83fefdb4619fdbdb233e1bc9a1ad38c898b7e79b2f972a49",
+      "locator": "#make-output-machine-readable · 39",
+      "axes": {
+        "model-request-path": []
+      },
+      "glossary": {},
+      "basis": "documented_behavior",
+      "operation_id": "sample-command-start"
+    },
+    {
+      "id": "pi-p2-ssh-worker-and-tool",
+      "subject_id": "pi",
+      "surface": "p2-ssh-environment",
+      "source_id": "web-235129bd2fe53b9b57e3",
+      "sha256": "978e388a3089cdd9fe047ea40eadc1d43c205db8447a4953414aa468413e59ca",
+      "locator": "#sticky-file-name-id · 12",
+      "operation_id": "p2-ssh-tool-operation",
+      "basis": "documented_behavior",
+      "question": "In a p2 SSH environment, do the worker and tool share a host? Does the origin of model calls identify the request route or inference operator?",
+      "axes": {
+        "agent-tool-host-placement": [
+          "separate-agent-tool-host"
+        ],
+        "inference-host-operator": [],
+        "model-request-path": []
+      },
+      "glossary": {}
+    },
+    {
+      "id": "antigravity-ssh-agent-and-terminal",
+      "subject_id": "google-antigravity",
+      "surface": "app-ssh-linux-window",
+      "source_id": "web-a88bd6e877424d6f9d1c",
+      "sha256": "6af4f459a39e1237f55128b073f3c6d19e4697b1b374792c26bdff1376dd73a2",
+      "locator": "#connect-over-ssh · 2",
+      "operation_id": "ssh-terminal-command",
+      "basis": "documented_behavior",
+      "question": "In an Antigravity SSH window, where does the terminal run relative to the laptop and to the agent? Does the guide identify the execution or inference operator?",
+      "axes": {
+        "agent-tool-host-placement": [
+          "shared-agent-tool-host"
+        ],
+        "execution-location": [
+          "other-host-execution"
+        ],
+        "inference-host-operator": [],
+        "execution-host-operator": []
+      },
+      "glossary": {}
+    },
+    {
+      "id": "codex-loopback-endpoint-insufficient-for-worker-tool-placement",
+      "subject_id": "codex",
+      "surface": "ollama-profile-example",
+      "source_id": "web-215e6d2d4e299c69e045",
+      "sha256": "3d6bb9fcf4291df684775618097b9b8a7994d833dc9b7f4fcd0985422fc81a0b",
+      "locator": "#profile-based-setup · 14",
+      "operation_id": "profile-endpoint-configuration",
+      "basis": "documented_option",
+      "question": "Does an example loopback model endpoint establish where an agent worker runs relative to a tool or who operates inference?",
+      "axes": {
+        "agent-tool-host-placement": [],
+        "inference-host-operator": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "opencode",
+      "surface": "opencode-cli",
+      "source_id": "web-0e4d3557a17213be4de3",
+      "sha256": "908df3c624ab312aa6e1998461de71cdd1b1fc4d917bf83db561c82a3c189de5",
+      "locator": "#setup · 6",
+      "basis": "documented_behavior",
+      "operation_id": "default-add",
+      "id": "opencode-default",
+      "question": "Where is the newly added server declared when the default add command is used? Does registering this URL establish the host, tool placement, inference operator, or model request path?",
+      "axes": {
+        "mcp-declaration-project-scope": [
+          "project-specific-mcp-declaration"
+        ],
+        "agent-tool-host-placement": [],
+        "execution-host-operator": [],
+        "execution-location": [],
+        "inference-host-operator": [],
+        "model-request-path": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "opencode",
+      "surface": "opencode-cli",
+      "source_id": "web-0e4d3557a17213be4de3",
+      "sha256": "908df3c624ab312aa6e1998461de71cdd1b1fc4d917bf83db561c82a3c189de5",
+      "locator": "#setup · 6",
+      "basis": "documented_option",
+      "operation_id": "global-add",
+      "id": "opencode-global",
+      "question": "Can the same declaration made with --global be used across projects? Does registering this URL establish the host, tool placement, inference operator, or model request path?",
+      "axes": {
+        "mcp-declaration-project-scope": [
+          "cross-project-mcp-declaration"
+        ],
+        "agent-tool-host-placement": [],
+        "execution-host-operator": [],
+        "execution-location": [],
+        "inference-host-operator": [],
+        "model-request-path": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "github-copilot",
+      "surface": "copilot-cli",
+      "source_id": "web-976ad2a254a71e51373e",
+      "sha256": "ead890aeb1ca1f10264a4b6c74a6a061983c29cb351cbf3cf1f844c53c96f918",
+      "locator": "#adding-per-repository-mcp-servers · 83",
+      "basis": "documented_behavior",
+      "operation_id": "trusted-repository-entry",
+      "id": "copilot-project-trust",
+      "question": "Which project scope has the entry whose loading depends on Copilot folder trust?",
+      "axes": {
+        "mcp-declaration-project-scope": [
+          "project-specific-mcp-declaration"
+        ]
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "github-copilot",
+      "surface": "copilot-cli",
+      "source_id": "web-976ad2a254a71e51373e",
+      "sha256": "ead890aeb1ca1f10264a4b6c74a6a061983c29cb351cbf3cf1f844c53c96f918",
+      "locator": "#using-the-copilot-mcp-add-subcommand · 41",
+      "basis": "documented_behavior",
+      "operation_id": "user-file-portability",
+      "id": "copilot-global-without-proof",
+      "question": "Does writing a user configuration file alone prove that this specific entry is available in every project?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "github-copilot",
+      "surface": "copilot-cli",
+      "source_id": "web-976ad2a254a71e51373e",
+      "sha256": "ead890aeb1ca1f10264a4b6c74a6a061983c29cb351cbf3cf1f844c53c96f918",
+      "locator": "#adding-an-mcp-server · 17",
+      "basis": "documented_behavior",
+      "operation_id": "registry-policy",
+      "id": "copilot-registry-policy",
+      "question": "Does a registry allowlist determine in which projects an individual server has been declared?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "github-copilot",
+      "surface": "copilot-cli",
+      "source_id": "web-976ad2a254a71e51373e",
+      "sha256": "ead890aeb1ca1f10264a4b6c74a6a061983c29cb351cbf3cf1f844c53c96f918",
+      "locator": "#adding-per-repository-mcp-servers · 77",
+      "basis": "documented_behavior",
+      "operation_id": "repository-name-conflict",
+      "id": "copilot-repository-precedence",
+      "question": "Which configuration scope supplies the project-level declaration that wins a repeated name in this example?",
+      "axes": {
+        "mcp-declaration-project-scope": [
+          "project-specific-mcp-declaration"
+        ]
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "pi",
+      "surface": "pi-cli",
+      "source_id": "web-fe2fa65b11b1f317fd7c",
+      "sha256": "2816c5c7342d89081c4103af40b5dc1a575dd9d03263da62ba332864b5006afa",
+      "locator": "#sticky-file-name-id · 23",
+      "basis": "documented_behavior",
+      "operation_id": "one-project-override",
+      "id": "pi-project-overrides-field",
+      "question": "What is the scope of the declaration that turns off the user-level server in one project?",
+      "axes": {
+        "mcp-declaration-project-scope": [
+          "project-specific-mcp-declaration"
+        ]
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "pi",
+      "surface": "pi-cli",
+      "source_id": "web-601473ebb22d8c6e7c75",
+      "sha256": "45fbcc21c09404d7de2ab65d99cd8befa0eeae92947344421a5096c4047e5c48",
+      "locator": "#sticky-file-name-id · 239",
+      "basis": "documented_option",
+      "operation_id": "local-add",
+      "id": "pi-local-add",
+      "question": "Which declaration is changed when --local is supplied in the current project?",
+      "axes": {
+        "mcp-declaration-project-scope": [
+          "project-specific-mcp-declaration"
+        ]
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "pi",
+      "surface": "pi-cli",
+      "source_id": "web-fe2fa65b11b1f317fd7c",
+      "sha256": "2816c5c7342d89081c4103af40b5dc1a575dd9d03263da62ba332864b5006afa",
+      "locator": "#sticky-file-name-id · 69",
+      "basis": "documented_behavior",
+      "operation_id": "oauth-credential-reuse",
+      "id": "pi-shared-sign-in",
+      "question": "Does sharing one sign-in between named entries prove that either declaration spans projects?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "pi",
+      "surface": "pi-cli",
+      "source_id": "web-fe2fa65b11b1f317fd7c",
+      "sha256": "2816c5c7342d89081c4103af40b5dc1a575dd9d03263da62ba332864b5006afa",
+      "locator": "#sticky-file-name-id · 128",
+      "basis": "documented_behavior",
+      "operation_id": "extension-owns-client",
+      "id": "pi-replacement-extension",
+      "question": "What scope does the replacement extension use for its own server definitions?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "claude-code",
+      "surface": "claude-code-cloud",
+      "source_id": "web-353a08362b7a860ab361",
+      "sha256": "a3f6a4e4dd609d257cbf815a2dde8b2150142b864ec27c46fbebe0b9fcd3f481",
+      "locator": "#what-carries-over-from-your-setup · 126",
+      "basis": "documented_option",
+      "operation_id": "checked-in-mcp-entry",
+      "id": "claude-cloud-repository",
+      "question": "Where does the checked-in declaration loaded in a one-repository Claude Code cloud session belong?",
+      "axes": {
+        "mcp-declaration-project-scope": [
+          "project-specific-mcp-declaration"
+        ]
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "claude-code",
+      "surface": "claude-code-cloud",
+      "source_id": "web-353a08362b7a860ab361",
+      "sha256": "a3f6a4e4dd609d257cbf815a2dde8b2150142b864ec27c46fbebe0b9fcd3f481",
+      "locator": "#what-carries-over-from-your-setup · 126",
+      "basis": "documented_behavior",
+      "operation_id": "local-file-only",
+      "id": "claude-local-file-ambiguous",
+      "question": "Does the shared ~/.claude.json path establish cross-project reach for every local declaration?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "opencode",
+      "surface": "opencode-cli",
+      "source_id": "web-0e4d3557a17213be4de3",
+      "sha256": "908df3c624ab312aa6e1998461de71cdd1b1fc4d917bf83db561c82a3c189de5",
+      "locator": "#shared-connections · 176",
+      "basis": "documented_behavior",
+      "operation_id": "fixed-cwd",
+      "id": "opencode-process-pool",
+      "question": "Can a fixed working directory for sharing a live server establish how its entry was declared?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "opencode",
+      "surface": "opencode-cli",
+      "source_id": "web-0e4d3557a17213be4de3",
+      "sha256": "908df3c624ab312aa6e1998461de71cdd1b1fc4d917bf83db561c82a3c189de5",
+      "locator": "#oauth · 96",
+      "basis": "documented_behavior",
+      "operation_id": "stored-token",
+      "id": "opencode-authorization",
+      "question": "Do credentials kept outside project configuration make the server declaration cross-project?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "chatgpt-desktop",
+      "surface": "chatgpt-plugin-authoring",
+      "source_id": "web-1bebf0066552e11d6181",
+      "sha256": "3ec8318b0d05903e6b9b8494fda66deba0d1035c28d31f84c31e0abcdae158a4",
+      "locator": "#plugin-structure · 123",
+      "basis": "documented_behavior",
+      "operation_id": "bundled-dependency",
+      "id": "chatgpt-plugin-manifest",
+      "question": "Does bundling an MCP server in a plugin manifest establish its host's project scope?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "chatgpt-desktop",
+      "surface": "chatgpt-desktop-plugins",
+      "source_id": "web-6dff5758311c5391dd69",
+      "sha256": "d41e49e561cd172578c5cda610add374455b36ebf2b2e322974b5485023420a1",
+      "locator": "#configure-a-local-mcp-server · 7",
+      "basis": "documented_behavior",
+      "operation_id": "stdio-launch",
+      "id": "chatgpt-stdio-transport",
+      "question": "Does a local stdio launch in a desktop plugin identify the project scope of its declaration?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "claude-code",
+      "surface": "claude-code-sandbox",
+      "source_id": "web-5f97cd27c4809dad0bb0",
+      "sha256": "6d32322a34957891033c128afa67496ed99b5510cd0c222222b8074a40adb6bc",
+      "locator": "#protected-paths · 147",
+      "basis": "documented_behavior",
+      "operation_id": "protected-settings",
+      "id": "claude-sandbox-file",
+      "question": "Does a sandbox rule protecting a file establish in which projects an MCP declaration is read?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "codex",
+      "surface": "codex-local-exec",
+      "source_id": "web-ef5ba26f3f873ef4e959",
+      "sha256": "3cd680ff5bafc4de83fefdb4619fdbdb233e1bc9a1ad38c898b7e79b2f972a49",
+      "locator": "#permissions-and-safety · 29",
+      "basis": "documented_behavior",
+      "operation_id": "codex-trusted-project-declaration",
+      "id": "codex-trusted-project-declaration",
+      "question": "Which declaration is named in the trusted-project requirement for this local exec operation?",
+      "axes": {
+        "mcp-declaration-project-scope": [
+          "project-specific-mcp-declaration"
+        ]
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "google-antigravity",
+      "surface": "antigravity-overview",
+      "source_id": "web-5c0b4f616fbca6feafb4",
+      "sha256": "caefe44481749a91abe3fb3dc4724f64a5b147e6cfcb89a17f71e435801d8991",
+      "locator": "#user-and-enterprise-tiers · 67",
+      "basis": "documented_behavior",
+      "operation_id": "antigravity-skill-modifier",
+      "id": "antigravity-skill-modifier",
+      "question": "Does the project-level qualifier for a custom skill establish that the MCP server declaration has the same scope?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "google-antigravity",
+      "surface": "antigravity-ssh",
+      "source_id": "web-a88bd6e877424d6f9d1c",
+      "sha256": "6af4f459a39e1237f55128b073f3c6d19e4697b1b374792c26bdff1376dd73a2",
+      "locator": "#work-in-an-ssh-window · 41",
+      "basis": "documented_behavior",
+      "operation_id": "antigravity-ssh-folders",
+      "id": "antigravity-ssh-folders",
+      "question": "Can the itemized SSH customization paths determine the scope of a particular named MCP server entry?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "claude-desktop",
+      "surface": "claude-desktop-extensions",
+      "source_id": "web-d2288e44edba6baadd55",
+      "sha256": "602e5c470a77624e89b96357d6f8656d35035b025f4e02b5acacc4c16d9941b9",
+      "locator": "#h_e00afa3b57 · 4",
+      "basis": "documented_behavior",
+      "operation_id": "claude-desktop-package",
+      "id": "claude-desktop-package",
+      "question": "Does installing a local server package on one computer establish that its declaration spans every project?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "opencode",
+      "surface": "opencode-instructions",
+      "source_id": "web-311670a48c09f7ccccdc",
+      "sha256": "246a21b37b148389bc5bb0c191b13b680c93ffce4197a0166bb9db72a6460000",
+      "locator": "#ordering · 22",
+      "basis": "documented_behavior",
+      "operation_id": "opencode-global-project-instructions",
+      "id": "opencode-global-project-instructions",
+      "question": "Does the instruction precedence list identify the project scope of the MCP declaration that supplied guidance?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "pi",
+      "surface": "pi-extension",
+      "source_id": "web-fe2fa65b11b1f317fd7c",
+      "sha256": "2816c5c7342d89081c4103af40b5dc1a575dd9d03263da62ba332864b5006afa",
+      "locator": "#sticky-file-name-id · 125",
+      "basis": "documented_behavior",
+      "operation_id": "pi-session-registration",
+      "id": "pi-session-registration",
+      "question": "Which persisted declaration scope is established by registering this name for the current session?",
+      "axes": {
+        "mcp-declaration-project-scope": {
+          "disposition": "outside_axis"
+        }
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "pi",
+      "surface": "pi-interactive",
+      "source_id": "web-fe2fa65b11b1f317fd7c",
+      "sha256": "2816c5c7342d89081c4103af40b5dc1a575dd9d03263da62ba332864b5006afa",
+      "locator": "#sticky-file-name-id · 126",
+      "basis": "documented_behavior",
+      "operation_id": "pi-configured-competitor",
+      "id": "pi-configured-competitor",
+      "question": "Can the projects that read the winning file-configured entry be determined from its precedence over an extension registration?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "pi",
+      "surface": "pi-interactive",
+      "source_id": "web-fe2fa65b11b1f317fd7c",
+      "sha256": "2816c5c7342d89081c4103af40b5dc1a575dd9d03263da62ba332864b5006afa",
+      "locator": "#sticky-file-name-id · 45",
+      "basis": "documented_behavior",
+      "operation_id": "pi-disabled-project-override",
+      "id": "pi-disabled-project-override",
+      "question": "Which scope belongs to the override written by Disable in this project for a user-level server?",
+      "axes": {
+        "mcp-declaration-project-scope": [
+          "project-specific-mcp-declaration"
+        ]
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "github-copilot",
+      "surface": "copilot-cli",
+      "source_id": "web-976ad2a254a71e51373e",
+      "sha256": "ead890aeb1ca1f10264a4b6c74a6a061983c29cb351cbf3cf1f844c53c96f918",
+      "locator": "#adding-per-repository-mcp-servers · 67",
+      "basis": "documented_behavior",
+      "operation_id": "copilot-collaborators",
+      "id": "copilot-collaborators",
+      "question": "Which scope belongs to the single committed repository configuration shared among collaborators?",
+      "axes": {
+        "mcp-declaration-project-scope": [
+          "project-specific-mcp-declaration"
+        ]
+      },
+      "glossary": {}
+    },
+    {
+      "subject_id": "pi",
+      "surface": "pi-interactive",
+      "source_id": "web-fe2fa65b11b1f317fd7c",
+      "sha256": "2816c5c7342d89081c4103af40b5dc1a575dd9d03263da62ba332864b5006afa",
+      "locator": "#sticky-file-name-id · 45",
+      "basis": "documented_behavior",
+      "operation_id": "pi-server-listed-disabled",
+      "id": "pi-server-listed-disabled",
+      "question": "Can the project scope of a listed server be deduced solely from the fact that it remains listed when disabled?",
+      "axes": {
+        "mcp-declaration-project-scope": []
+      },
+      "glossary": {}
+    }
+  ],
+  "topic_id": "harness-architecture"
+}

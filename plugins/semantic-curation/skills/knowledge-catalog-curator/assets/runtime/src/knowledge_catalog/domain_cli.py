@@ -1,0 +1,331 @@
+"""Domain workspace commands, including a separate synthetic catalog for visual exploration."""
+
+import base64
+import json
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from .domains import DomainStore, _log, domain_path
+
+
+def arguments(commands):
+    domains = commands.add_parser(
+        "domains", help="Explore a catalog workspace with explicit domain ownership"
+    )
+    actions = domains.add_subparsers(dest="domain_command", required=True)
+    actions.add_parser("list", help="List registered domains")
+    actions.add_parser("demo", help="Populate an empty workspace with two synthetic domains")
+    actions.add_parser("linked-demo", help="Add the linked Customers and After-sales service sample domains")
+    show = actions.add_parser("show")
+    show.add_argument("domain_id")
+    allow = actions.add_parser("allow-web-prefix", help="Allow documentation paths for this domain's crawler")
+    allow.add_argument("domain_id")
+    allow.add_argument("prefix", nargs="+", help="Approved public HTTPS document collection")
+    discover = actions.add_parser("discover", help="Search permitted documentation for topic evidence")
+    discover.add_argument("domain_id")
+    discover.add_argument("--seed", action="append", required=True, help="Starting URL (repeatable)")
+    discover.add_argument("--topic", action="append", required=True, help="Term or phrase (repeatable)")
+    discover.add_argument("--max-pages", type=int, default=24)
+    discover.add_argument("--max-depth", type=int, default=2)
+    discover.add_argument("--max-results", type=int, default=10)
+    discover.add_argument("--expected-revision", type=int)
+    discover.add_argument("--save", action="store_true", help="Save the ranked matches in this domain")
+    ontology = actions.add_parser("ontology", help="Read a scoped topic's coverage, source graphs and reviewed alignments")
+    ontology.add_argument("domain_id")
+    ontology.add_argument("topic_id")
+    ontology.add_argument("--view", default="summary",
+                          choices=("manifest", "summary", "sources", "source", "staged_source", "patterns",
+                                   "pattern", "relations", "relation_evidence", "subjects", "subject", "changes", "alignment_part",
+                                   "graph", "catalogued_graph", "connectivity", "schema_validation", "specimen_validation"))
+    for field in ("source-id", "concept-id", "subject-id", "from-id", "predicate", "to-id", "part", "part-id", "proposal-id",
+                  "state", "category", "match"):
+        ontology.add_argument("--" + field)
+    ontology.add_argument("--local-id", help="Source-local concept ID for an applied source observations page")
+    ontology.add_argument("--revision", type=int, help="Revision of the applied topic analysis")
+    ontology.add_argument("--source-order", choices=("inventory", "lowest_citation_share"),
+                          help="Order all measurable sources by cited share before paging the sources view")
+    ontology.add_argument("--offset", type=int, default=0)
+    ontology.add_argument("--limit", type=int, default=20)
+    ontology_export = actions.add_parser("ontology-export", help="Export a topic's source graphs and canonical ontology as a ZIP")
+    ontology_export.add_argument("domain_id")
+    ontology_export.add_argument("topic_id")
+    ontology_export.add_argument("--expected-revision", type=int, required=True)
+    ontology_export.add_argument("--include-documents", action="store_true",
+                                 help="Include the complete captured text of the source versions used by this topic")
+    ontology_export.add_argument("--output", type=Path, required=True)
+    report = actions.add_parser("report", help="Export the selected domain's PDF report or offline glossary")
+    report.add_argument("domain_id")
+    report.add_argument("--output", type=Path, required=True, help="New report file")
+    report.add_argument("--format", choices=("pdf", "pdf_with_specimens", "glossary_zip"), default="pdf")
+    report.add_argument("--approval-filter", choices=("approved", "pending_changes", "all"),
+                        help="PDF content: approved (default) or pending_changes for additions, edits and removals. "
+                             "The older all selector also exports pending changes only.")
+    report.add_argument("--expected-revision", type=int, help="Export only if the domain is at this revision")
+    export = actions.add_parser(
+        "export-google", help="Prepare an offline BigQuery and Knowledge Catalog import ZIP for one revision"
+    )
+    export.add_argument("domain_id")
+    export.add_argument("--project", required=True)
+    export.add_argument("--location", required=True)
+    export.add_argument("--google-domain-id", help="Proposed remote DataDomain ID for an editorial domain")
+    export.add_argument("--owner-name", help="Actual owner contact name, for a proposed new DataDomain")
+    export.add_argument("--output", type=Path, required=True, help="New ZIP file")
+    export.add_argument("--include-published-projection",action="store_true",
+                        help="Include the typed BigQuery table of reviewed ontology classes, relations and omissions")
+    apply = actions.add_parser(
+        "import-google", help="Preview or apply an exact domain revision in Google Cloud"
+    )
+    apply.add_argument("domain_id")
+    apply.add_argument("--project", required=True)
+    apply.add_argument("--location", required=True)
+    apply.add_argument("--google-domain-id")
+    apply.add_argument("--include-published-projection",action="store_true",help="Include the published ontology table in the confirmed import")
+    apply.add_argument("--owner-name")
+    apply.add_argument("--confirm", help="Exact SHA-256 of the reviewed plan; omission previews offline")
+    restore = actions.add_parser(
+        "restore-google", help="Recover a published domain into a fresh local workspace"
+    )
+    restore.add_argument("--receipt", type=Path, required=True, help="JSON receipt returned by import-google")
+    projection = actions.add_parser("read-google-projection",help="Read one verified Google snapshot's published ontology")
+    projection.add_argument("domain_id")
+    projection.add_argument("--expected-revision",type=int,required=True)
+    projection.add_argument("--receipt",type=Path,required=True)
+    projection.add_argument("--layer",choices=("topics","classes","relations","omissions","graph"),default="topics")
+    projection.add_argument("--topic-id")
+    projection.add_argument("--topic-revision",type=int)
+    projection.add_argument("--predicate")
+    projection.add_argument("--offset",type=int,default=0)
+    projection.add_argument("--limit",type=int,default=20)
+    build = actions.add_parser("build", help="Export a published domain as a portable read-only plugin")
+    build.add_argument("domain_id")
+    build.add_argument("--output", type=Path, required=True)
+    skills = actions.add_parser("skills", help="Prepare the scoped catalog skill editions for one domain")
+    skills.add_argument("domain_id")
+    skills.add_argument("--output", type=Path, required=True)
+    skills.add_argument("--host", choices=("codex", "claude", "both"), default="both")
+    skills.add_argument("--expected-revision", type=int)
+    call = actions.add_parser("call", help="Run a workspace tool using a JSON argument object")
+    call.add_argument("name")
+    call.add_argument("--json", type=Path, help="UTF-8 file with tool arguments")
+
+
+def run(args):
+    workspace = DomainStore(domain_path(args.home))
+    if args.domain_command == "list":
+        return workspace.list_domains()
+    if args.domain_command == "show":
+        return workspace.open_domain(args.domain_id)
+    if args.domain_command == "allow-web-prefix":
+        return workspace.semantic.allow_web_prefixes(args.domain_id, args.prefix)
+    if args.domain_command == "discover":
+        rev = args.expected_revision
+        if rev is None:
+            rev = workspace.open_domain(args.domain_id)["domain"]["revision"]
+        return workspace.semantic.discover_domain_documents(
+            args.domain_id, rev, args.seed, args.topic, args.max_pages, args.max_depth, args.max_results, args.save
+        )
+    if args.domain_command == "ontology":
+        from .domain_server import domain_tools
+
+        api = domain_tools(workspace)
+        common = dict(domain_id=args.domain_id, topic_id=args.topic_id, offset=args.offset, limit=args.limit)
+        if args.view == "manifest":
+            if args.source_order:
+                raise ValueError("Choose a source order only for the sources view.")
+            return api["ontology_source_manifest"](**common, part=args.part or "sources")
+        filters = {k: getattr(args, k) for k in
+                   ("view", "source_id", "concept_id", "local_id", "subject_id", "from_id", "predicate", "to_id", "part",
+                    "part_id", "proposal_id", "revision", "state", "category", "match", "source_order")}
+        return api["read_domain_ontology"](**common, **filters)
+    if args.domain_command in {"report", "ontology-export"}:
+        if args.domain_command == "report":
+            from .domain_report import export_report
+
+            data, metadata = export_report(workspace, args.domain_id, args.expected_revision,
+                                           format=args.format, approval_filter=args.approval_filter)
+        else:
+            from .domain_ontology_bundle import export_ontology_bundle
+
+            data, metadata = export_ontology_bundle(workspace, args.domain_id, args.topic_id,
+                                                   args.expected_revision, args.include_documents)
+        output = args.output.expanduser().absolute()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=output.parent, prefix=".kc-report-", delete_on_close=False) as staged:
+            staged.write(data)
+            staged.close()
+            os.link(staged.name, output)
+        return {
+            "file": str(output),
+            "domain_id": args.domain_id,
+            **metadata,
+            "size_bytes": len(data),
+        }
+    if args.domain_command == "restore-google":
+        from .domain_google_restore import restore_google
+
+        return restore_google(workspace, json.loads(args.receipt.read_text(encoding="utf-8-sig")))
+    if args.domain_command == "read-google-projection":
+        from .domain_google_projection import read_google_projection
+
+        return read_google_projection(workspace,args.domain_id,args.expected_revision,
+            json.loads(args.receipt.read_text(encoding="utf-8-sig")),layer=args.layer,topic_id=args.topic_id,
+            topic_revision=args.topic_revision,predicate=args.predicate,offset=args.offset,limit=args.limit)
+    if args.domain_command == "import-google":
+        from .domain_google_import import import_google
+
+        return import_google(
+            workspace,
+            args.domain_id,
+            args.project,
+            args.location,
+            google_domain_id=args.google_domain_id,
+            owner_name=args.owner_name,
+            confirmation=args.confirm,
+            include_published_projection=args.include_published_projection,
+        )
+    if args.domain_command == "export-google":
+        from .domain_google_export import export_google
+
+        return export_google(
+            workspace,
+            args.domain_id,
+            args.project,
+            args.location,
+            args.output,
+            google_domain_id=args.google_domain_id,
+            owner_name=args.owner_name,
+            include_published_projection=args.include_published_projection,
+        )
+    if args.domain_command == "demo":
+        return example_workspace(workspace)
+    if args.domain_command == "linked-demo":
+        from .domain_samples import linked_workspace
+
+        return linked_workspace(workspace)
+    if args.domain_command == "skills":
+        from .domain_skills import materialize
+
+        return materialize(workspace.open_domain(args.domain_id), args.output, args.host, expected_revision=args.expected_revision)
+    if args.domain_command == "build":
+        package = workspace.build_domain_plugin(args.domain_id)
+        with args.output.open("xb") as output:
+            output.write(base64.b64decode(package["content_base64"]))
+        return {
+            "file": str(args.output.resolve()),
+            "domain_id": args.domain_id,
+            "revision": package["revision"],
+        }
+    payload = json.loads(args.json.read_text(encoding="utf-8-sig")) if args.json else {}
+    from .domain_server import domain_tools
+
+    api = domain_tools(workspace)
+    if args.name not in api or not isinstance(payload, dict):
+        raise ValueError("Unknown operation or arguments.")
+    return api[args.name](**payload)
+
+
+def example_workspace(workspace):
+    examples = {
+        "ventas": (
+            "Sales",
+            "Orders, billing and sales terminology.",
+            [
+                (
+                    "operator",
+                    "mesa",
+                    "Sales data desk",
+                    "ServiceNow",
+                    "Handles read access requests from the sales team.",
+                ),
+                ("source", "clientes", "Customers", "BigQuery", "Customer accounts with invoiced orders."),
+                (
+                    "source",
+                    "guia",
+                    "Sales handbook",
+                    "Google Docs",
+                    "Guidance for interpreting invoices.",
+                ),
+                (
+                    "taxonomy",
+                    "canales",
+                    "Sales channels",
+                    "SKOS",
+                    "Direct sales, distributors and e-commerce.",
+                ),
+                (
+                    "glossary",
+                    "cliente",
+                    "Active customer",
+                    "Term",
+                    "An account with at least one invoiced order.",
+                ),
+                ("ontology", "pedido", "Order and account", "RDF", "An order is billed to an account."),
+                (
+                    "context",
+                    "ingresos",
+                    "Net revenue",
+                    "Rule",
+                    "Deduct returns from the invoiced amount.",
+                ),
+                (
+                    "evaluation",
+                    "cierre",
+                    "Monthly close",
+                    "Control",
+                    "Reconcile revenue with the accounting close.",
+                ),
+            ],
+        ),
+        "soporte": (
+            "Support",
+            "Support cases, procedures and response times.",
+            [
+                (
+                    "operator",
+                    "mesa",
+                    "Support desk",
+                    "Jira",
+                    "Handles access requests for the support project.",
+                ),
+                (
+                    "operator",
+                    "automatizacion",
+                    "Support workflows",
+                    "GitHub Workflows",
+                    "Maintains workflows that check support cases.",
+                ),
+                (
+                    "source",
+                    "clientes",
+                    "Customers",
+                    "File",
+                    "Contacts who opened support cases.",
+                ),
+                ("source", "procedimiento", "On-call guide", "Skill", "Steps for handling a support case."),
+                ("glossary", "cliente", "Active customer", "Term", "A contact with an open support case."),
+                (
+                    "context",
+                    "horario",
+                    "Support hours",
+                    "Rule",
+                    "Measure response time in business hours.",
+                ),
+            ],
+        ),
+    }
+    with workspace._transaction(write=True) as conn:
+        if conn.execute("SELECT 1 FROM domains LIMIT 1").fetchone():
+            raise ValueError("Choose an empty workspace with --home to generate the demo.")
+        for domain_id, (title, description, records) in examples.items():
+            conn.execute("INSERT INTO domains VALUES (?,?,?,'',1,'draft',1)", (domain_id, title, description))
+            for kind, item_id, item_title, subtype, details in records:
+                fields = dict(kind=kind, id=item_id, title=item_title, subtype=subtype, description=details)
+                if kind == "source":
+                    fields.update(
+                        access=f"Request access from the {title} operator and describe the intended use.",
+                        operator_id="mesa",
+                    )
+                workspace._save_item(conn, domain_id, fields)
+            _log(conn, domain_id, 1, "demo", "Sample data.")
+    return workspace.list_domains()

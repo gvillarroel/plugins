@@ -1,0 +1,6 @@
+interface:
+  display_name: "Knowledge Catalog · OpenAI documentation"
+  short_description: "Research OpenAI host behavior for the catalog"
+  icon_small: "./assets/openai-small.svg"
+  icon_large: "./assets/openai.png"
+  default_prompt: "Use $kc-openai-docs to check current OpenAI documentation for the host behavior relevant to this catalog integration."

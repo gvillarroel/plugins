@@ -1,0 +1,1497 @@
+{
+  "domain_id": "harnesses",
+  "topic_id": "harness-architecture",
+  "analysis_revision": 55,
+  "source_archive_sha256": "c438782069a72c18c66a75f06c059f538a908fe95ebaa199670942c4e2e2d3a9",
+  "schema_review": {
+    "aliases": [
+      "Antigravity",
+      "Anthropic",
+      "ChatGPT",
+      "Claude",
+      "Codex",
+      "Copilot",
+      "GitHub",
+      "Google",
+      "Lama",
+      "Llama",
+      "Ollama",
+      "OpenAI",
+      "OpenCode",
+      "Pi",
+      "Ultra",
+      "p2"
+    ],
+    "concepts": [
+      {
+        "id": "action",
+        "reason": "Defines a reusable CI invocation unit independently of its hosting platform.",
+        "role": "schema"
+      },
+      {
+        "id": "actions-runner",
+        "reason": "Identifies a worker provisioned specifically for GitHub Actions agent jobs.",
+        "role": "specimen"
+      },
+      {
+        "id": "agent",
+        "reason": "A task-seeking software agent can be identified by its behavior across implementations.",
+        "role": "schema"
+      },
+      {
+        "id": "antigravity-ssh",
+        "reason": "Names the remote workspace configured by the Antigravity App.",
+        "role": "specimen"
+      },
+      {
+        "id": "api-proxy",
+        "reason": "Session network mediation is an architectural role, independent of the endpoints a product allows.",
+        "role": "schema"
+      },
+      {
+        "id": "app-context",
+        "reason": "Describes a kind of input from the display or an application.",
+        "role": "schema"
+      },
+      {
+        "id": "byok",
+        "reason": "Classifies customer-supplied inference credentials independently of vendor and key format.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-approvals-sandbox",
+        "reason": "A reusable comparison dimension for controls over access and execution.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-background-tasks",
+        "reason": "Asynchronous work can be evaluated for any harness with respect to its calling interaction.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-built-in-approvals",
+        "reason": "Describes harness-provided action authorization as a capability with observable scope.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-custom-model-endpoint",
+        "reason": "Classifies inference deployment by the operator of its compute.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-extensions",
+        "reason": "Defines an extension capability that can be assessed independently for each surface.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-headless-ci",
+        "reason": "Classifies automation by whether invocation needs interactive input.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-lifecycle-hooks",
+        "reason": "Classifies the ability to run custom logic at a defined event.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-local-execution",
+        "reason": "Defines tool or task locality independently of model inference location.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-mcp",
+        "reason": "A connection capability defined by an interoperable protocol.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-model-gateway",
+        "reason": "Classifies routing through an intermediary independently of its implementation.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-project-instructions",
+        "reason": "Classifies persistent instructions by their project scope.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-self-hosted-runtime",
+        "reason": "Describes customer control of the execution worker independently of the control plane.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-subagents",
+        "reason": "Describes bounded delegation from one agent to another.",
+        "role": "schema"
+      },
+      {
+        "id": "cap-vendor-cloud-execution",
+        "reason": "Defines a hosting arrangement by the operator of task compute.",
+        "role": "schema"
+      },
+      {
+        "id": "chatgpt-auth",
+        "reason": "Names an account sign-in mechanism offered by a particular service.",
+        "role": "specimen"
+      },
+      {
+        "id": "ci-workflow",
+        "reason": "The workflow defines the automation and can organize separate jobs.",
+        "role": "schema"
+      },
+      {
+        "id": "claude-env-group",
+        "reason": "The named Anthropic dispatch destination has specific enrollment and dispatch behavior.",
+        "role": "specimen"
+      },
+      {
+        "id": "claude-proxy",
+        "reason": "The proxy identified by these sources belongs to the hosted Claude Code service.",
+        "role": "specimen"
+      },
+      {
+        "id": "claude-runner",
+        "reason": "Identifies a product-specific worker program installed in customer environments.",
+        "role": "specimen"
+      },
+      {
+        "id": "cli",
+        "reason": "Defines a terminal-facing kind of client by its mode of interaction.",
+        "role": "schema"
+      },
+      {
+        "id": "cli-agent",
+        "reason": "Despite its broad identifier, the source describes the particular unextended Pi distribution.",
+        "role": "specimen"
+      },
+      {
+        "id": "cloud-session",
+        "reason": "Describes the execution location of a session.",
+        "role": "schema"
+      },
+      {
+        "id": "code-tab",
+        "reason": "The apparently generic label identifies a specific tab of the Claude Desktop application.",
+        "role": "specimen"
+      },
+      {
+        "id": "codebase",
+        "reason": "Denotes the set of source files of a software project.",
+        "role": "schema"
+      },
+      {
+        "id": "codex-cloud-session",
+        "reason": "Identifies the hosted Codex project session provided by OpenAI. Cloud session is the reusable term.",
+        "role": "specimen"
+      },
+      {
+        "id": "codex-ide",
+        "reason": "Identifies the concrete Codex integration. IDE extension is the corresponding reusable type.",
+        "role": "specimen"
+      },
+      {
+        "id": "connected-host",
+        "reason": "Describes the host role in a remote-client connection.",
+        "role": "schema"
+      },
+      {
+        "id": "context",
+        "reason": "Defines information supplied during an agent interaction.",
+        "role": "schema"
+      },
+      {
+        "id": "coordinator",
+        "reason": "Defines the orchestration role in a cloud-managed work session.",
+        "role": "schema"
+      },
+      {
+        "id": "credentials",
+        "reason": "Authentication material is defined by function independently of the issuer.",
+        "role": "schema"
+      },
+      {
+        "id": "custom-env",
+        "reason": "Describes an execution target selected or supplied by its operator.",
+        "role": "schema"
+      },
+      {
+        "id": "customer-host",
+        "reason": "Classifies the host by who operates its infrastructure.",
+        "role": "schema"
+      },
+      {
+        "id": "customer-worker",
+        "reason": "Classifies a worker by the party that operates its task compute.",
+        "role": "schema"
+      },
+      {
+        "id": "desktop",
+        "reason": "Classifies a client by its installation and desktop interaction surface.",
+        "role": "schema"
+      },
+      {
+        "id": "desktop-plugin",
+        "reason": "Defined by a dependency on a local desktop execution environment rather than a marketplace or badge.",
+        "role": "schema"
+      },
+      {
+        "id": "environment",
+        "reason": "The environment in which an agent executes commands or tools is a cross-product role.",
+        "role": "schema"
+      },
+      {
+        "id": "event-hook",
+        "reason": "A callable integration is defined by its lifecycle trigger.",
+        "role": "schema"
+      },
+      {
+        "id": "exec",
+        "reason": "Describes non-interactive invocation without naming a command or executable.",
+        "role": "schema"
+      },
+      {
+        "id": "files",
+        "reason": "Classifies files by their availability to the current workload.",
+        "role": "schema"
+      },
+      {
+        "id": "gateway",
+        "reason": "Describes the role of an intermediary between a caller and an inference provider.",
+        "role": "schema"
+      },
+      {
+        "id": "git-graphql",
+        "reason": "The modeled property is access to a particular GitHub endpoint through a particular hosted proxy.",
+        "role": "observation"
+      },
+      {
+        "id": "google-managed-sandbox",
+        "reason": "Names the execution environment operated by Google for Antigravity Remote Agents.",
+        "role": "specimen"
+      },
+      {
+        "id": "harness",
+        "reason": "The integrating layer for models, context and tools is the subject of the domain.",
+        "role": "schema"
+      },
+      {
+        "id": "hosted-worker",
+        "reason": "Classifies a task worker by operator, independently of a vendor's service name.",
+        "role": "schema"
+      },
+      {
+        "id": "ide",
+        "reason": "An IDE extension is an integration surface defined by its host environment.",
+        "role": "schema"
+      },
+      {
+        "id": "ide-plugins",
+        "reason": "This feature is defined for the Codex IDE extension specifically; the checked absence belongs to that surface.",
+        "role": "observation"
+      },
+      {
+        "id": "identity",
+        "reason": "Defines the role of caller authentication without assuming a sign-in provider.",
+        "role": "schema"
+      },
+      {
+        "id": "inference-provider",
+        "reason": "Defines the serving role for model outputs independently of deployment and vendor.",
+        "role": "schema"
+      },
+      {
+        "id": "integrated-child",
+        "reason": "Captures availability of native delegation in the default Pi distribution, a product-scoped test.",
+        "role": "observation"
+      },
+      {
+        "id": "issue",
+        "reason": "A repository work item is reusable across project tracking systems.",
+        "role": "schema"
+      },
+      {
+        "id": "local-environment",
+        "reason": "Classifies the execution environment by its locality to the user.",
+        "role": "schema"
+      },
+      {
+        "id": "local-hook-in-cloud",
+        "reason": "Records one cloud coordinator's treatment of local hooks in a particular Work configuration.",
+        "role": "observation"
+      },
+      {
+        "id": "local-mcp",
+        "reason": "Classifies an MCP server by where its process runs.",
+        "role": "schema"
+      },
+      {
+        "id": "local-task",
+        "reason": "A scheduled job defined by device locality and its prerequisites.",
+        "role": "schema"
+      },
+      {
+        "id": "local-tools",
+        "reason": "Classifies tools by where they are installed and available.",
+        "role": "schema"
+      },
+      {
+        "id": "managed-vm",
+        "reason": "Refers to the virtual machine operated specifically for a hosted Anthropic session.",
+        "role": "specimen"
+      },
+      {
+        "id": "mcp-server",
+        "reason": "An interoperable protocol role shared by independent implementations.",
+        "role": "schema"
+      },
+      {
+        "id": "model",
+        "reason": "Defines the inference model used by a harness.",
+        "role": "schema"
+      },
+      {
+        "id": "model-call",
+        "reason": "Describes a request to an inference endpoint.",
+        "role": "schema"
+      },
+      {
+        "id": "model-config",
+        "reason": "Settings for selecting models or endpoints are independent of individual provider profiles.",
+        "role": "schema"
+      },
+      {
+        "id": "model-subscription",
+        "reason": "The evidence identifies the OpenCode Go subscription rather than a general billing relationship.",
+        "role": "specimen"
+      },
+      {
+        "id": "network-policy",
+        "reason": "A network reachability rule set is a reusable kind of policy.",
+        "role": "schema"
+      },
+      {
+        "id": "ollama",
+        "reason": "Ollama identifies a specific serving implementation; Inference provider is the reusable serving role.",
+        "role": "specimen"
+      },
+      {
+        "id": "ollama-profile",
+        "reason": "Names one documented integration configuration linking Codex CLI to an Ollama endpoint.",
+        "role": "specimen"
+      },
+      {
+        "id": "operation",
+        "reason": "Describes an action proposed on a resource.",
+        "role": "schema"
+      },
+      {
+        "id": "os",
+        "reason": "Operating system is a reusable execution-platform category.",
+        "role": "schema"
+      },
+      {
+        "id": "p2-env",
+        "reason": "Names Pi p2's documented environment and its particular division of remote and local work.",
+        "role": "specimen"
+      },
+      {
+        "id": "permission-system",
+        "reason": "Defines a built-in facility for mediating actions.",
+        "role": "schema"
+      },
+      {
+        "id": "plugin",
+        "reason": "Defines an installable extension unit independently of its publisher or host.",
+        "role": "schema"
+      },
+      {
+        "id": "print-mode",
+        "reason": "A terminal output mode for non-interactive consumption can be described without a named command.",
+        "role": "schema"
+      },
+      {
+        "id": "process",
+        "reason": "An operating-system process can host a harness independently of implementation.",
+        "role": "schema"
+      },
+      {
+        "id": "process-isolation",
+        "reason": "Restriction of process execution by an isolation boundary is a reusable mechanism.",
+        "role": "schema"
+      },
+      {
+        "id": "project",
+        "reason": "A named or directory-scoped context used to organize work.",
+        "role": "schema"
+      },
+      {
+        "id": "project-config",
+        "reason": "Settings classified by project scope independently of the trust policy used.",
+        "role": "schema"
+      },
+      {
+        "id": "project-directory",
+        "reason": "The location of project files is a general filesystem concept.",
+        "role": "schema"
+      },
+      {
+        "id": "protocol",
+        "reason": "A transport role defined by an interoperable protocol independently of client brand.",
+        "role": "schema"
+      },
+      {
+        "id": "provider-key",
+        "reason": "Identifies a credential by its use with a model provider.",
+        "role": "schema"
+      },
+      {
+        "id": "published-env",
+        "reason": "Identifies the saved environment lifecycle of Codex cloud tasks.",
+        "role": "specimen"
+      },
+      {
+        "id": "pull-request",
+        "reason": "Defines a reviewable repository change proposal.",
+        "role": "schema"
+      },
+      {
+        "id": "remote-agents",
+        "reason": "Names the Google execution service for remotely delegated sessions and tools.",
+        "role": "specimen"
+      },
+      {
+        "id": "remote-control",
+        "reason": "Names the Antigravity browser control surface for existing sessions.",
+        "role": "specimen"
+      },
+      {
+        "id": "repo-file",
+        "reason": "A file supplying repository instructions is defined by purpose, not a particular filename.",
+        "role": "schema"
+      },
+      {
+        "id": "resource",
+        "reason": "An interoperable protocol entity for exposing contextual resources.",
+        "role": "schema"
+      },
+      {
+        "id": "rule",
+        "reason": "Instructions defined by their persistence and project scope.",
+        "role": "schema"
+      },
+      {
+        "id": "rule-policy",
+        "reason": "Authorization policy is defined by how it treats a requested operation.",
+        "role": "schema"
+      },
+      {
+        "id": "runner",
+        "reason": "Defines the worker role that executes assigned jobs.",
+        "role": "schema"
+      },
+      {
+        "id": "sdk",
+        "reason": "A development kit is a reusable integration interface.",
+        "role": "schema"
+      },
+      {
+        "id": "server",
+        "reason": "Defines the service endpoint presenting agent sessions to clients.",
+        "role": "schema"
+      },
+      {
+        "id": "server-dependency",
+        "reason": "Describes the declaration of an MCP server required by a package.",
+        "role": "schema"
+      },
+      {
+        "id": "server-part",
+        "reason": "The source defines the server part in the particular OpenCode plugin package format.",
+        "role": "specimen"
+      },
+      {
+        "id": "session",
+        "reason": "Defines a run or interaction carrying state over time.",
+        "role": "schema"
+      },
+      {
+        "id": "shell",
+        "reason": "A command interpreted by a shell is independent of the harness that submits it.",
+        "role": "schema"
+      },
+      {
+        "id": "shell-sandbox",
+        "reason": "Defines an isolation boundary for shell operations.",
+        "role": "schema"
+      },
+      {
+        "id": "skill",
+        "reason": "A reusable package of instructions or procedures for an assistant.",
+        "role": "schema"
+      },
+      {
+        "id": "ssh-host",
+        "reason": "A host classified by the connection protocol used to reach it.",
+        "role": "schema"
+      },
+      {
+        "id": "ssh-server",
+        "reason": "The remote service endpoint an agent client connects to.",
+        "role": "schema"
+      },
+      {
+        "id": "subagent",
+        "reason": "Defines a delegated agent by its relationship to a coordinator.",
+        "role": "schema"
+      },
+      {
+        "id": "task",
+        "reason": "A unit of delegated work independent of scheduler or executor.",
+        "role": "schema"
+      },
+      {
+        "id": "tool",
+        "reason": "Identifies callable actions or interfaces by their role in the harness.",
+        "role": "schema"
+      },
+      {
+        "id": "tool-boundary",
+        "reason": "Defines an environment for isolating tool execution independently of the parent process.",
+        "role": "schema"
+      },
+      {
+        "id": "trust",
+        "reason": "A project authorization decision independently of any particular default trust policy.",
+        "role": "schema"
+      },
+      {
+        "id": "ultra",
+        "reason": "Ultra names a particular product mode that implements subagent orchestration.",
+        "role": "specimen"
+      },
+      {
+        "id": "upstream-key",
+        "reason": "Identifies credentials by their use on the upstream side of a service.",
+        "role": "schema"
+      },
+      {
+        "id": "vendor-environment",
+        "reason": "Classifies execution environments by who operates them.",
+        "role": "schema"
+      },
+      {
+        "id": "web-ui",
+        "reason": "Classifies a client by use through a web browser.",
+        "role": "schema"
+      },
+      {
+        "id": "work",
+        "reason": "ChatGPT Work is a named task mode in one product.",
+        "role": "specimen"
+      },
+      {
+        "id": "work-coordinator",
+        "reason": "Identifies the coordinator in ChatGPT Work, including its own supported hook types.",
+        "role": "specimen"
+      },
+      {
+        "id": "working-directory",
+        "reason": "Defines a filesystem directory used by a running process and workload.",
+        "role": "schema"
+      },
+      {
+        "id": "mcp-server-config",
+        "reason": "Both authoring guides identify package settings for MCP server access.",
+        "role": "schema"
+      },
+      {
+        "id": "ci-job",
+        "reason": "A CI job is a unit of work. A workflow can contain jobs with distinct steps and permissions.",
+        "role": "schema"
+      }
+    ],
+    "relations": [
+      {
+        "from_id": "project",
+        "predicate": "scopes-access-to",
+        "reason": "The Antigravity project determines folder access. Project membership alone does not establish this authorization policy.",
+        "role": "observation",
+        "to_id": "project-directory"
+      },
+      {
+        "from_id": "desktop",
+        "predicate": "runs",
+        "reason": "Defines a possible client-to-agent hosting relationship.",
+        "role": "schema",
+        "to_id": "agent"
+      },
+      {
+        "from_id": "cli",
+        "predicate": "runs",
+        "reason": "A command-line client can provide the running location of an agent.",
+        "role": "schema",
+        "to_id": "agent"
+      },
+      {
+        "from_id": "identity",
+        "predicate": "allows-local-reuse-of",
+        "reason": "Cross-surface credential reuse is an Antigravity sign-in policy.",
+        "role": "observation",
+        "to_id": "credentials"
+      },
+      {
+        "from_id": "desktop",
+        "predicate": "orchestrates",
+        "reason": "Describes the coordinating client role demonstrated by the source.",
+        "role": "schema",
+        "to_id": "agent"
+      },
+      {
+        "from_id": "plugin",
+        "predicate": "can-contain",
+        "reason": "The package can include connection settings for a remote or locally launched MCP server.",
+        "role": "schema",
+        "to_id": "mcp-server-config"
+      },
+      {
+        "from_id": "plugin",
+        "predicate": "can-package",
+        "reason": "A distributable extension can include a skill. Individual packages select their components.",
+        "role": "schema",
+        "to_id": "skill"
+      },
+      {
+        "from_id": "plugin",
+        "predicate": "can-package",
+        "reason": "A package can include a lifecycle hook when its format permits the component. Host and distribution support are scoped separately.",
+        "role": "schema",
+        "to_id": "event-hook"
+      },
+      {
+        "from_id": "remote-agents",
+        "predicate": "runs-on",
+        "reason": "Names a specific remote service and the managed environment hosting it.",
+        "role": "observation",
+        "to_id": "google-managed-sandbox"
+      },
+      {
+        "from_id": "remote-agents",
+        "predicate": "executes",
+        "reason": "The execution statement describes a named Antigravity service.",
+        "role": "observation",
+        "to_id": "tool"
+      },
+      {
+        "from_id": "remote-control",
+        "predicate": "connects-to",
+        "reason": "Establishes behavior of the named Antigravity browser control surface.",
+        "role": "observation",
+        "to_id": "session"
+      },
+      {
+        "from_id": "rule",
+        "predicate": "can-be-loaded-into",
+        "reason": "Project instruction content can be loaded into context under the documented activation conditions. A discovered rule or its index entry alone does not establish that the full instructions were loaded.",
+        "role": "schema",
+        "to_id": "context"
+      },
+      {
+        "from_id": "ssh-server",
+        "predicate": "runs-on",
+        "reason": "The server deployment described is specific to the Antigravity remote workspace.",
+        "role": "observation",
+        "to_id": "antigravity-ssh"
+      },
+      {
+        "from_id": "antigravity-ssh",
+        "predicate": "is-a",
+        "reason": "Records classification of the named workspace/host arrangement for a particular product.",
+        "role": "observation",
+        "to_id": "ssh-host"
+      },
+      {
+        "from_id": "desktop",
+        "predicate": "can-receive",
+        "reason": "Describes an optional input channel between a desktop surface and screen or application context.",
+        "role": "schema",
+        "to_id": "app-context"
+      },
+      {
+        "from_id": "desktop",
+        "predicate": "can-use",
+        "reason": "A supported client configuration selects a third-party inference provider. This is a possible configuration of the client.",
+        "role": "schema",
+        "to_id": "inference-provider"
+      },
+      {
+        "from_id": "desktop",
+        "predicate": "can-launch",
+        "reason": "Relates a class of clients to a possible remotely executed session.",
+        "role": "schema",
+        "to_id": "cloud-session"
+      },
+      {
+        "from_id": "environment",
+        "predicate": "is-governed-by",
+        "reason": "Describes the role of reachability policy in an execution environment.",
+        "role": "schema",
+        "to_id": "network-policy"
+      },
+      {
+        "from_id": "code-tab",
+        "predicate": "starts",
+        "reason": "Starting a session from the Code tab is an operation of a named application surface.",
+        "role": "observation",
+        "to_id": "session"
+      },
+      {
+        "from_id": "local-task",
+        "predicate": "accesses",
+        "reason": "The direct file access described is for Claude Code Desktop scheduled local tasks under its documented prerequisites.",
+        "role": "observation",
+        "to_id": "files"
+      },
+      {
+        "from_id": "action",
+        "predicate": "built-with",
+        "reason": "The implementation provenance is specifically that the Claude Code GitHub Action is built on the Claude Agent SDK.",
+        "role": "observation",
+        "to_id": "sdk"
+      },
+      {
+        "from_id": "gateway",
+        "predicate": "retains-server-side",
+        "reason": "The cited gateway deployment retains provider keys server-side; this credential policy is scoped to that deployment.",
+        "role": "observation",
+        "to_id": "upstream-key"
+      },
+      {
+        "from_id": "repo-file",
+        "predicate": "supplies",
+        "reason": "Independently documented repository instruction files supply project instructions.",
+        "role": "schema",
+        "to_id": "rule"
+      },
+      {
+        "from_id": "agent",
+        "predicate": "edits",
+        "reason": "A possible agent operation on the software project artifact.",
+        "role": "schema",
+        "to_id": "codebase"
+      },
+      {
+        "from_id": "agent",
+        "predicate": "connects-to",
+        "reason": "Describes the client/server integration path through which an agent can reach protocol tools.",
+        "role": "schema",
+        "to_id": "mcp-server"
+      },
+      {
+        "from_id": "shell-sandbox",
+        "predicate": "constrains",
+        "reason": "Defines the action boundary by its effect on commands.",
+        "role": "schema",
+        "to_id": "shell"
+      },
+      {
+        "from_id": "claude-env-group",
+        "predicate": "groups",
+        "reason": "A named Anthropic destination dispatches to its enrolled runner processes.",
+        "role": "observation",
+        "to_id": "runner"
+      },
+      {
+        "from_id": "runner",
+        "predicate": "owns",
+        "reason": "Per-runner exclusive directory ownership describes Claude Code deployment isolation, not the general worker role.",
+        "role": "observation",
+        "to_id": "working-directory"
+      },
+      {
+        "from_id": "harness",
+        "predicate": "invokes",
+        "reason": "Tool invocation is a core integration function of an agent harness.",
+        "role": "schema",
+        "to_id": "tool"
+      },
+      {
+        "from_id": "plugin",
+        "predicate": "declares",
+        "reason": "A reusable packaging relationship between a distributable unit and a dependency declaration.",
+        "role": "schema",
+        "to_id": "server-dependency"
+      },
+      {
+        "from_id": "desktop-plugin",
+        "predicate": "requires",
+        "reason": "The reusable desktop-only category is defined by its dependency on local execution.",
+        "role": "schema",
+        "to_id": "local-environment"
+      },
+      {
+        "from_id": "desktop-plugin",
+        "predicate": "can-package",
+        "reason": "Describes optional composition of a local tool server into a desktop extension.",
+        "role": "schema",
+        "to_id": "local-mcp"
+      },
+      {
+        "from_id": "agent",
+        "predicate": "invokes",
+        "reason": "Independent sources establish use of tools by agents.",
+        "role": "schema",
+        "to_id": "tool"
+      },
+      {
+        "from_id": "cli",
+        "predicate": "can-create",
+        "reason": "Creating a pull request directly from this CLI describes a GitHub Copilot integration capability.",
+        "role": "observation",
+        "to_id": "pull-request"
+      },
+      {
+        "from_id": "byok",
+        "predicate": "enables-selection-of",
+        "reason": "Describes a configuration mechanism that makes a compatible model selectable.",
+        "role": "schema",
+        "to_id": "model"
+      },
+      {
+        "from_id": "agent",
+        "predicate": "picks-up",
+        "reason": "Taking over an issue is the documented GitHub Copilot issue-assignment workflow.",
+        "role": "observation",
+        "to_id": "issue"
+      },
+      {
+        "from_id": "agent",
+        "predicate": "proposes-changes-via",
+        "reason": "The cited GitHub Copilot change-delivery workflow uses a pull request.",
+        "role": "observation",
+        "to_id": "pull-request"
+      },
+      {
+        "from_id": "ci-workflow",
+        "predicate": "can-invoke",
+        "reason": "A configured CI workflow can invoke a command-line client from a step. The guide describes an available integration.",
+        "role": "schema",
+        "to_id": "cli"
+      },
+      {
+        "from_id": "mcp-server",
+        "predicate": "exposes",
+        "reason": "Independent implementations report the protocol role exposing callable tools.",
+        "role": "schema",
+        "to_id": "tool"
+      },
+      {
+        "from_id": "byok",
+        "predicate": "uses",
+        "reason": "Customer-supplied provider credentials define the key-based configuration.",
+        "role": "schema",
+        "to_id": "provider-key"
+      },
+      {
+        "from_id": "custom-env",
+        "predicate": "uses",
+        "reason": "Describes possible execution-target backing on a customer-operated host.",
+        "role": "schema",
+        "to_id": "customer-host"
+      },
+      {
+        "from_id": "ollama-profile",
+        "predicate": "uses-endpoint",
+        "reason": "The configuration points a named Codex profile at a particular serving implementation.",
+        "role": "observation",
+        "to_id": "ollama"
+      },
+      {
+        "from_id": "cli-agent",
+        "predicate": "explicitly-lacks",
+        "reason": "The absence is asserted only for the base Pi coding-agent process.",
+        "role": "observation",
+        "to_id": "permission-system"
+      },
+      {
+        "from_id": "p2-env",
+        "predicate": "locates-remotely",
+        "reason": "Describes the location of files in Pi p2's particular SSH arrangement.",
+        "role": "observation",
+        "to_id": "files"
+      },
+      {
+        "from_id": "p2-env",
+        "predicate": "keeps-on-originating-device",
+        "reason": "Describes inference locality in Pi p2's documented split execution arrangement.",
+        "role": "observation",
+        "to_id": "model-call"
+      },
+      {
+        "from_id": "cli",
+        "predicate": "offers",
+        "reason": "A non-interactive result mode is a reusable invocation relationship for a terminal-facing client.",
+        "role": "schema",
+        "to_id": "print-mode"
+      },
+      {
+        "from_id": "project-config",
+        "predicate": "normally-requires",
+        "reason": "The precedence and default trust requirement are documented for a particular harness configuration.",
+        "role": "observation",
+        "to_id": "trust"
+      },
+      {
+        "from_id": "tool-boundary",
+        "predicate": "can-host-selected",
+        "reason": "A reusable isolation option places selected tools inside a dedicated execution environment.",
+        "role": "schema",
+        "to_id": "tool"
+      },
+      {
+        "from_id": "mcp-server",
+        "predicate": "exposes",
+        "reason": "Client-visible resources are part of the interoperable server role.",
+        "role": "schema",
+        "to_id": "resource"
+      },
+      {
+        "from_id": "model-config",
+        "predicate": "can-specify-endpoint-for",
+        "reason": "The settings specify the endpoint a client may use for an inference service. This includes a proxy address. Selecting a model, sending a request and operating the backend are separate roles.",
+        "role": "schema",
+        "to_id": "inference-provider"
+      },
+      {
+        "from_id": "project",
+        "predicate": "groups",
+        "reason": "Captures the containment of scoped instructions in a project.",
+        "role": "schema",
+        "to_id": "rule"
+      },
+      {
+        "from_id": "project",
+        "predicate": "groups",
+        "reason": "Captures the containment of file artifacts in a project context.",
+        "role": "schema",
+        "to_id": "files"
+      },
+      {
+        "from_id": "desktop",
+        "predicate": "offers",
+        "reason": "A desktop client can expose an agent as an interaction surface.",
+        "role": "schema",
+        "to_id": "agent"
+      },
+      {
+        "from_id": "codex-cloud-session",
+        "predicate": "runs-on",
+        "reason": "The execution environment assertion belongs to the Codex cloud service.",
+        "role": "observation",
+        "to_id": "vendor-environment"
+      },
+      {
+        "from_id": "codex-cloud-session",
+        "predicate": "requires",
+        "reason": "Account requirements apply to the particular cloud service in the source.",
+        "role": "observation",
+        "to_id": "chatgpt-auth"
+      },
+      {
+        "from_id": "published-env",
+        "predicate": "can-be-reused-across",
+        "reason": "Cross-task reuse is the documented behavior of Codex published environments.",
+        "role": "observation",
+        "to_id": "task"
+      },
+      {
+        "from_id": "cli",
+        "predicate": "invokes",
+        "reason": "Describes a possible terminal client path to tools installed on its host.",
+        "role": "schema",
+        "to_id": "local-tools"
+      },
+      {
+        "from_id": "event-hook",
+        "predicate": "runs-on",
+        "reason": "ChatGPT Work allows specific administrator-defined hooks on its cloud coordinator.",
+        "role": "observation",
+        "to_id": "work-coordinator"
+      },
+      {
+        "from_id": "gateway",
+        "predicate": "routes-to",
+        "reason": "Upstream routing defines the intermediary's relationship to a provider.",
+        "role": "schema",
+        "to_id": "inference-provider"
+      },
+      {
+        "from_id": "ultra",
+        "predicate": "uses",
+        "reason": "Delegation describes the behavior of one named reasoning mode.",
+        "role": "observation",
+        "to_id": "subagent"
+      },
+      {
+        "from_id": "ci-workflow",
+        "predicate": "can-start",
+        "reason": "A workflow can start a non-interactive invocation through a configured job. The GitHub guide supplies the workflow-level witness.",
+        "role": "schema",
+        "to_id": "exec"
+      },
+      {
+        "from_id": "connected-host",
+        "predicate": "provides",
+        "reason": "A connected host can supply tools installed on that machine.",
+        "role": "schema",
+        "to_id": "local-tools"
+      },
+      {
+        "from_id": "plugin",
+        "predicate": "can-package",
+        "reason": "The server-part package format belongs to OpenCode.",
+        "role": "observation",
+        "to_id": "server-part"
+      },
+      {
+        "from_id": "server",
+        "predicate": "serves",
+        "reason": "Serving a browser client is a reusable service relationship.",
+        "role": "schema",
+        "to_id": "web-ui"
+      },
+      {
+        "from_id": "rule-policy",
+        "predicate": "governs",
+        "reason": "A permission policy evaluates whether an operation is authorized.",
+        "role": "schema",
+        "to_id": "operation"
+      },
+      {
+        "from_id": "model-subscription",
+        "predicate": "provides-access-to",
+        "reason": "The advertised access terms refer to the OpenCode Go subscription.",
+        "role": "observation",
+        "to_id": "model"
+      },
+      {
+        "from_id": "desktop",
+        "predicate": "can-start",
+        "reason": "Starting an agent session is a possible role of a desktop interface.",
+        "role": "schema",
+        "to_id": "session"
+      },
+      {
+        "from_id": "desktop",
+        "predicate": "can-be-installed-on",
+        "reason": "A desktop client can be installed on a supported desktop operating system. Its availability does not determine where an agent session executes.",
+        "role": "schema",
+        "to_id": "os"
+      },
+      {
+        "from_id": "rule",
+        "predicate": "applies-in",
+        "reason": "Project scope defines where a project instruction applies.",
+        "role": "schema",
+        "to_id": "project"
+      },
+      {
+        "from_id": "plugin",
+        "predicate": "provides-installation-for",
+        "reason": "Package-based installation can make a local protocol server available to the client.",
+        "role": "schema",
+        "to_id": "local-mcp"
+      },
+      {
+        "from_id": "google-managed-sandbox",
+        "predicate": "is-a",
+        "reason": "Classifies a particular Google execution environment by operator.",
+        "role": "observation",
+        "to_id": "vendor-environment"
+      },
+      {
+        "from_id": "vendor-environment",
+        "predicate": "is-a",
+        "reason": "Operator ownership specializes an execution environment.",
+        "role": "schema",
+        "to_id": "environment"
+      },
+      {
+        "from_id": "antigravity-ssh",
+        "predicate": "hosts",
+        "reason": "Identifies the agent location inside an Antigravity remote-workspace configuration.",
+        "role": "observation",
+        "to_id": "agent"
+      },
+      {
+        "from_id": "code-tab",
+        "predicate": "can-connect-to",
+        "reason": "SSH is offered by the Claude Desktop Code tab under its documented setup.",
+        "role": "observation",
+        "to_id": "ssh-host"
+      },
+      {
+        "from_id": "claude-runner",
+        "predicate": "is-a",
+        "reason": "Classifies one named runner program using the reusable worker role.",
+        "role": "observation",
+        "to_id": "customer-worker"
+      },
+      {
+        "from_id": "customer-worker",
+        "predicate": "is-a",
+        "reason": "The party operating a worker specializes the general execution-worker category.",
+        "role": "schema",
+        "to_id": "runner"
+      },
+      {
+        "from_id": "actions-runner",
+        "predicate": "is-a",
+        "reason": "Classifies the GitHub Actions worker in the documented self-hosted configuration.",
+        "role": "observation",
+        "to_id": "customer-worker"
+      },
+      {
+        "from_id": "cli-agent",
+        "predicate": "explicitly-lacks",
+        "reason": "The absence concerns a base Pi distribution and its built-in subagent support.",
+        "role": "observation",
+        "to_id": "integrated-child"
+      },
+      {
+        "from_id": "model-config",
+        "predicate": "can-address",
+        "reason": "The compatibility statements identify Ollama as a specific endpoint implementation.",
+        "role": "observation",
+        "to_id": "ollama"
+      },
+      {
+        "from_id": "work-coordinator",
+        "predicate": "explicitly-excludes",
+        "reason": "The statement about unsupported hook types is limited to cloud-orchestrated ChatGPT Work.",
+        "role": "observation",
+        "to_id": "local-hook-in-cloud"
+      },
+      {
+        "from_id": "codex-ide",
+        "predicate": "does-not-support",
+        "reason": "The negative evidence explicitly names the Codex IDE extension. It does not apply to all IDE extensions.",
+        "role": "observation",
+        "to_id": "plugin"
+      },
+      {
+        "from_id": "ssh-server",
+        "predicate": "runs-on",
+        "reason": "Describes the remote machine hosting an agent-side SSH service.",
+        "role": "schema",
+        "to_id": "ssh-host"
+      },
+      {
+        "from_id": "server",
+        "predicate": "can-run-on",
+        "reason": "An agent service can be deployed on a customer-operated host.",
+        "role": "schema",
+        "to_id": "customer-host"
+      },
+      {
+        "from_id": "mcp-server-config",
+        "predicate": "can-select",
+        "reason": "A server configuration can select the MCP transport. Pi documents selection from command or URL settings; the Copilot configuration example explicitly selects HTTP for a named server. The choice describes configuration capability and does not establish a live connection.",
+        "role": "schema",
+        "to_id": "protocol"
+      },
+      {
+        "from_id": "local-mcp",
+        "predicate": "is-a",
+        "reason": "Local execution specializes the same interoperable server role.",
+        "role": "schema",
+        "to_id": "mcp-server"
+      },
+      {
+        "from_id": "managed-vm",
+        "predicate": "is-a",
+        "reason": "Classifies the virtual machine in the recorded Anthropic session deployment.",
+        "role": "observation",
+        "to_id": "hosted-worker"
+      },
+      {
+        "from_id": "hosted-worker",
+        "predicate": "is-a",
+        "reason": "The example VM supplies compute for a session; one implementation does not make every worker a subtype of environment.",
+        "role": "observation",
+        "to_id": "environment"
+      },
+      {
+        "from_id": "claude-proxy",
+        "predicate": "explicitly-denies",
+        "reason": "The denial is specific to the hosted proxy and the cited endpoint.",
+        "role": "observation",
+        "to_id": "git-graphql"
+      },
+      {
+        "from_id": "desktop-plugin",
+        "predicate": "is-a",
+        "reason": "A package requiring an installed desktop environment specializes the extension-package type.",
+        "role": "schema",
+        "to_id": "plugin"
+      },
+      {
+        "from_id": "ollama",
+        "predicate": "is-a",
+        "reason": "Classifies the named Ollama implementation under the reusable inference-provider role.",
+        "role": "observation",
+        "to_id": "inference-provider"
+      },
+      {
+        "from_id": "harness",
+        "predicate": "reads",
+        "reason": "Multiple independent agents consume instructions from repository files.",
+        "role": "schema",
+        "to_id": "repo-file"
+      },
+      {
+        "from_id": "gateway",
+        "predicate": "routes",
+        "reason": "Forwarding model requests defines an inference gateway.",
+        "role": "schema",
+        "to_id": "model-call"
+      },
+      {
+        "from_id": "codex-ide",
+        "predicate": "is-a",
+        "reason": "Classifies a named product interface under the reusable IDE extension category.",
+        "role": "observation",
+        "to_id": "ide"
+      },
+      {
+        "from_id": "work-coordinator",
+        "predicate": "is-a",
+        "reason": "The Work cloud coordinator is the documented realization of the coordinating role.",
+        "role": "observation",
+        "to_id": "coordinator"
+      },
+      {
+        "from_id": "process-isolation",
+        "predicate": "can-enclose",
+        "reason": "A process isolation boundary can contain a full running agent process.",
+        "role": "schema",
+        "to_id": "process"
+      },
+      {
+        "from_id": "shell-sandbox",
+        "predicate": "can-enforce",
+        "reason": "A shell sandbox can impose execution boundaries. The two sources describe file/network reach and confinement of terminal commands. Which policies apply and whether a prompt is required are implementation-specific.",
+        "role": "schema",
+        "to_id": "cap-approvals-sandbox"
+      },
+      {
+        "from_id": "cap-built-in-approvals",
+        "predicate": "can-gate",
+        "reason": "An approval check can govern whether a requested operation proceeds. An explicit-permission prompt and a policy decision on a pending operation are independent examples; the schema does not assign this capability to every harness.",
+        "role": "schema",
+        "to_id": "operation"
+      },
+      {
+        "from_id": "task",
+        "predicate": "can-run-as",
+        "reason": "A delegated unit of work can run asynchronously relative to its caller. Waiting, suspension, notification, power and client-disconnect conditions remain specific to the implementation.",
+        "role": "schema",
+        "to_id": "cap-background-tasks"
+      },
+      {
+        "from_id": "inference-provider",
+        "predicate": "can-deliver",
+        "reason": "A compatible model server operated on customer hardware can supply the inference service. Both sources describe a client connecting to such a server. This does not designate every provider as customer-operated.",
+        "role": "schema",
+        "to_id": "cap-custom-model-endpoint"
+      },
+      {
+        "from_id": "cap-extensions",
+        "predicate": "can-be-implemented-by",
+        "reason": "A distributable plugin package can implement the host extension capability by packaging additional skills or integrations. The architecture relation connects a capability to its implementation mechanism. Actual package contents and host support remain scoped.",
+        "role": "schema",
+        "to_id": "plugin"
+      },
+      {
+        "from_id": "exec",
+        "predicate": "can-enable",
+        "reason": "A non-interactive invocation lets scripts or continuous-integration jobs call the agent without driving its interactive terminal UI. This says how the automation operates, not how any named CLI is invoked.",
+        "role": "schema",
+        "to_id": "cap-headless-ci"
+      },
+      {
+        "from_id": "cap-lifecycle-hooks",
+        "predicate": "can-be-implemented-with",
+        "reason": "A shell command invoked at a lifecycle event is one way to implement the lifecycle-hook capability. Other hook types remain possible; package support, event names, and host restrictions belong with the source.",
+        "role": "schema",
+        "to_id": "shell"
+      },
+      {
+        "from_id": "cap-local-execution",
+        "predicate": "can-use",
+        "reason": "Execution on a user's device can invoke tools installed there. This concerns where tools run and says nothing about where inference or chat storage occurs.",
+        "role": "schema",
+        "to_id": "local-tools"
+      },
+      {
+        "from_id": "mcp-server",
+        "predicate": "is-endpoint-for",
+        "reason": "An MCP server is the remote or local endpoint to which a client connects for the MCP tool connection capability. Different implementations then expose the server's tools or resources; supported transports and authorization vary.",
+        "role": "schema",
+        "to_id": "cap-mcp"
+      },
+      {
+        "from_id": "gateway",
+        "predicate": "can-implement",
+        "reason": "A gateway implements the routing capability by forwarding model requests from a client to an upstream model service. The two independent providers describe the same intermediary role without requiring identical authentication or backends.",
+        "role": "schema",
+        "to_id": "cap-model-gateway"
+      },
+      {
+        "from_id": "repo-file",
+        "predicate": "can-enable",
+        "reason": "A file associated with a project can supply persistent project guidance. File names, directory precedence and whether an alternative UI supports project instructions remain source-specific.",
+        "role": "schema",
+        "to_id": "cap-project-instructions"
+      },
+      {
+        "from_id": "cap-self-hosted-runtime",
+        "predicate": "can-use",
+        "reason": "A customer-operated execution setup may run sessions on a worker the customer supplies. The providers describe self-hosted runners on the customer's compute, not the separate hosting of model inference.",
+        "role": "schema",
+        "to_id": "customer-worker"
+      },
+      {
+        "from_id": "subagent",
+        "predicate": "can-receive-work-through",
+        "reason": "A subagent may receive work delegated by a coordinating agent. The sources identify the receiving participant and the delegated unit of work. Parallelism, worktree isolation and the number of subagents are not general requirements.",
+        "role": "schema",
+        "to_id": "cap-subagents"
+      },
+      {
+        "from_id": "cap-vendor-cloud-execution",
+        "predicate": "runs-in",
+        "reason": "For the vendor-managed cloud execution capability the task or its tools execute on the provider's compute. Access to a hosted model API alone does not establish this capability.",
+        "role": "schema",
+        "to_id": "vendor-environment"
+      },
+      {
+        "from_id": "ci-workflow",
+        "predicate": "can-invoke",
+        "reason": "A workflow can reference a reusable action as a step. Its selection or implementation is particular to the workflow.",
+        "role": "schema",
+        "to_id": "action"
+      },
+      {
+        "from_id": "sdk",
+        "predicate": "provides-programmatic-access-to",
+        "reason": "An agent SDK supplies a programmatic interface to agent behavior; the language and the integration surface vary.",
+        "role": "schema",
+        "to_id": "agent"
+      },
+      {
+        "from_id": "identity",
+        "predicate": "can-use",
+        "reason": "An authentication mechanism can use credential material to establish identity. No sharing or credential-storage behavior is asserted.",
+        "role": "schema",
+        "to_id": "credentials"
+      },
+      {
+        "from_id": "upstream-key",
+        "predicate": "is-a",
+        "reason": "The key authorizes the gateway or its client to contact the upstream inference service, and is a credential in that role. No retention policy is asserted.",
+        "role": "schema",
+        "to_id": "credentials"
+      },
+      {
+        "from_id": "hosted-worker",
+        "predicate": "is-a",
+        "reason": "A vendor-operated compute worker is an execution worker. This classification says nothing about which sessions require vendor-operated compute.",
+        "role": "schema",
+        "to_id": "runner"
+      },
+      {
+        "from_id": "ide",
+        "predicate": "can-present",
+        "reason": "An editor extension can surface a task agent within an IDE. This relation describes the interaction surface, independently of any plugin compatibility.",
+        "role": "schema",
+        "to_id": "agent"
+      },
+      {
+        "from_id": "issue",
+        "predicate": "can-originate",
+        "reason": "A repository issue can serve as the entry point for delegating a unit of work. This permits other task entry points and issues with no agent work.",
+        "role": "schema",
+        "to_id": "task"
+      },
+      {
+        "from_id": "task",
+        "predicate": "can-result-in",
+        "reason": "A delegated repository task can produce a reviewable pull request. Both the third-party-agent and the primary-provider examples make this outcome optional.",
+        "role": "schema",
+        "to_id": "pull-request"
+      },
+      {
+        "from_id": "local-task",
+        "predicate": "runs-in",
+        "reason": "Local execution characterizes this type of scheduled task. The device-awake and app-open rules of one implementation remain scoped to the original observation.",
+        "role": "schema",
+        "to_id": "local-environment"
+      },
+      {
+        "from_id": "permission-system",
+        "predicate": "mediates",
+        "reason": "The native permission facility decides whether a proposed action may proceed. This describes the function of such a system and does not assert that every harness includes it.",
+        "role": "schema",
+        "to_id": "operation"
+      },
+      {
+        "from_id": "project-config",
+        "predicate": "can-be-gated-by",
+        "reason": "In multiple implementations trust can gate loading project-scoped settings. Mandatory treatment of every file, exception or operating mode is outside the claim.",
+        "role": "schema",
+        "to_id": "trust"
+      },
+      {
+        "from_id": "project-directory",
+        "predicate": "can-contain",
+        "reason": "A project directory may store project-scoped configuration. Its location, file name, discovery and override precedence depend on the harness.",
+        "role": "schema",
+        "to_id": "project-config"
+      },
+      {
+        "from_id": "subagent",
+        "predicate": "can-execute-part-of",
+        "reason": "A delegated agent can take on a part of a task. This captures decomposition, without requiring parallel execution, a task category, or a particular number of child agents.",
+        "role": "schema",
+        "to_id": "task"
+      },
+      {
+        "from_id": "runner",
+        "predicate": "can-use",
+        "reason": "An execution worker may operate in an assigned working directory. The cited per-runner exclusion of other processes is a deployment rule and is not a general schema relation.",
+        "role": "schema",
+        "to_id": "working-directory"
+      },
+      {
+        "from_id": "ci-workflow",
+        "predicate": "can-contain",
+        "reason": "A workflow can define a job as a member. The guide shows a job with its own steps inside the workflow.",
+        "role": "schema",
+        "to_id": "ci-job"
+      },
+      {
+        "from_id": "ci-job",
+        "predicate": "can-start",
+        "reason": "A CI job can start a non-interactive invocation. Both guides document this optional role.",
+        "role": "schema",
+        "to_id": "exec"
+      },
+      {
+        "from_id": "project-config",
+        "predicate": "can-contain",
+        "reason": "Project settings can include a complete named server definition with a command or remote endpoint. Optional membership describes stored settings only. The paired OpenCode URLs share a capture digest; the repository MCP container in the Copilot example is more specific.",
+        "role": "schema",
+        "to_id": "mcp-server-config"
+      }
+    ]
+  }
+}

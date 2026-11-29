@@ -403,7 +403,7 @@ Create interactive Python XY charts with a local MCP renderer and standalone HTM
 
 ## semantic-curation
 
-Curate semantic models, extract ontologies and map evidence to knowledge catalogs, book analysis and question indexes.
+Manage distinct Knowledge Catalog domains, curate ontologies and sources, and build and query Semantic OKF snapshots and entity graphs.
 
 | Client | Install command |
 | --- | --- |
@@ -415,11 +415,42 @@ Curate semantic models, extract ontologies and map evidence to knowledge catalog
 **Skills**
 
 - [book-semantic-analysis](../plugins/semantic-curation/skills/book-semantic-analysis/SKILL.md)
+- [build-semantic-okf](../plugins/semantic-curation/skills/build-semantic-okf/SKILL.md)
+- [build-semantic-okf-classical](../plugins/semantic-curation/skills/build-semantic-okf-classical/SKILL.md)
+- [build-semantic-okf-entity-graph](../plugins/semantic-curation/skills/build-semantic-okf-entity-graph/SKILL.md)
+- [consult-semantic-okf](../plugins/semantic-curation/skills/consult-semantic-okf/SKILL.md)
+- [consult-semantic-okf-entity-graph](../plugins/semantic-curation/skills/consult-semantic-okf-entity-graph/SKILL.md)
 - [curate-semantic-model](../plugins/semantic-curation/skills/curate-semantic-model/SKILL.md)
 - [extract-ontologies](../plugins/semantic-curation/skills/extract-ontologies/SKILL.md)
 - [extract-with-ontology](../plugins/semantic-curation/skills/extract-with-ontology/SKILL.md)
 - [index-knowledge-questions](../plugins/semantic-curation/skills/index-knowledge-questions/SKILL.md)
+- [kc-chatgpt-desktop-plugin-ui](../plugins/semantic-curation/skills/kc-chatgpt-desktop-plugin-ui/SKILL.md)
+- [kc-code-native-plugin-ui](../plugins/semantic-curation/skills/kc-code-native-plugin-ui/SKILL.md)
+- [kc-codex-plugin-ui](../plugins/semantic-curation/skills/kc-codex-plugin-ui/SKILL.md)
+- [kc-colorsets](../plugins/semantic-curation/skills/kc-colorsets/SKILL.md)
+- [kc-computer-use](../plugins/semantic-curation/skills/kc-computer-use/SKILL.md)
+- [kc-curate-context](../plugins/semantic-curation/skills/kc-curate-context/SKILL.md)
+- [kc-curate-semantic-model](../plugins/semantic-curation/skills/kc-curate-semantic-model/SKILL.md)
+- [kc-desktop-chat-plugin-ui](../plugins/semantic-curation/skills/kc-desktop-chat-plugin-ui/SKILL.md)
+- [kc-desktop-plugin-ui](../plugins/semantic-curation/skills/kc-desktop-plugin-ui/SKILL.md)
+- [kc-diagram-composition](../plugins/semantic-curation/skills/kc-diagram-composition/SKILL.md)
+- [kc-discover-assets](../plugins/semantic-curation/skills/kc-discover-assets/SKILL.md)
+- [kc-extract-ontologies](../plugins/semantic-curation/skills/kc-extract-ontologies/SKILL.md)
+- [kc-extract-with-ontology](../plugins/semantic-curation/skills/kc-extract-with-ontology/SKILL.md)
+- [kc-generate-synthetic-data](../plugins/semantic-curation/skills/kc-generate-synthetic-data/SKILL.md)
+- [kc-google-drive](../plugins/semantic-curation/skills/kc-google-drive/SKILL.md)
+- [kc-gws-shared](../plugins/semantic-curation/skills/kc-gws-shared/SKILL.md)
+- [kc-knowledge-catalog-curator](../plugins/semantic-curation/skills/kc-knowledge-catalog-curator/SKILL.md)
+- [kc-knowledge-catalog-domains](../plugins/semantic-curation/skills/kc-knowledge-catalog-domains/SKILL.md)
+- [kc-openai-docs](../plugins/semantic-curation/skills/kc-openai-docs/SKILL.md)
+- [kc-pdf](../plugins/semantic-curation/skills/kc-pdf/SKILL.md)
+- [kc-playwright](../plugins/semantic-curation/skills/kc-playwright/SKILL.md)
+- [kc-skill-creator](../plugins/semantic-curation/skills/kc-skill-creator/SKILL.md)
 - [knowledge-catalog-curator](../plugins/semantic-curation/skills/knowledge-catalog-curator/SKILL.md)
+- [knowledge-catalog-domains](../plugins/semantic-curation/skills/knowledge-catalog-domains/SKILL.md)
+- [open-knowledge-format](../plugins/semantic-curation/skills/open-knowledge-format/SKILL.md)
+- [open-ontologies](../plugins/semantic-curation/skills/open-ontologies/SKILL.md)
+- [visualize-semantic-okf-classical](../plugins/semantic-curation/skills/visualize-semantic-okf-classical/SKILL.md)
 
 ## semantic-graphs
 
