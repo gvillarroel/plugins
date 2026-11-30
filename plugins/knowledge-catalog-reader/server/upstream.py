@@ -35,6 +35,48 @@ class UpstreamToolError(RuntimeError):
     """The upstream reported an error for a specific catalog read."""
 
 
+class RemoteReadInterrupted(RuntimeError):
+    """A fresh MCP session may complete this interrupted, read-only request."""
+
+
+def _remote_error(exc, initialized):
+    """Unwrap the MCP transport's task group without exposing response bodies or URLs."""
+    if isinstance(exc, BaseExceptionGroup):
+        return next((issue for member in exc.exceptions if (issue := _remote_error(member, initialized))), None)
+    if isinstance(exc, (ConfigurationError, RemoteReadInterrupted)):
+        return exc
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        hints = {
+            401: "Set or renew KC_READER_MCP_TOKEN for this catalog endpoint and reload the reader.",
+            403: "Check that the token's operator, audience and scope have access to this catalog.",
+            404: "Check the MCP endpoint path in KC_READER_MCP_URL.",
+            429: "Wait before retrying the catalog read.",
+            503: "The catalog is temporarily unavailable. Retry when it is ready.",
+        }
+        hint = hints.get(code, "Check the configured catalog endpoint and service status.")
+        delay = exc.response.headers.get("retry-after", "")
+        if code in (429, 503) and re.fullmatch(r"[0-9]{1,6}", delay):
+            hint += f" The service requests a wait of {int(delay)} seconds."
+        return ConfigurationError(f"The configured catalog returned HTTP {code}. {hint}")
+    if isinstance(exc, httpx.TransportError):
+        return RemoteReadInterrupted("The connection to the remote catalog was interrupted. Check connectivity and retry.")
+    if isinstance(exc, McpError) and exc.error.message == "Session terminated":
+        if initialized:
+            return RemoteReadInterrupted("The remote catalog session ended (HTTP 404). Reconnect to its MCP endpoint.")
+        return ConfigurationError("The catalog endpoint returned HTTP 404. Check the MCP path in KC_READER_MCP_URL.")
+    if isinstance(exc, RuntimeError) and str(exc).startswith("Unsupported protocol version from the server"):
+        return ConfigurationError("The remote MCP protocol version is incompatible. Check the catalog server version.")
+    return None
+
+
+async def _check_remote_content(response):
+    if response.request.method == "POST" and response.status_code == 200:
+        kind = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if kind not in {"application/json", "text/event-stream"}:
+            raise ConfigurationError("The endpoint did not return an MCP response. Check the MCP path in KC_READER_MCP_URL.")
+
+
 def version_tuple(value):
     if not isinstance(value, str) or not re.fullmatch(r"\d+\.\d+\.\d+", value):
         return ()
@@ -149,7 +191,11 @@ async def call_read(session, name, args):
     result = await session.call_tool(name, args)
     if result.isError:
         text = next((item.text for item in result.content if item.type == "text"), "Catalog read failed.")
-        raise UpstreamToolError(text.removeprefix(f"Error executing tool {name}: "))
+        text = text.removeprefix(f"Error executing tool {name}: ")
+        if text == f"Unknown tool: {name}":
+            raise ConfigurationError(f"The configured catalog lacks {name}. Connect a compatible Semantic Curation runtime.")
+        token = os.environ.get("KC_READER_MCP_TOKEN")
+        raise UpstreamToolError(text.replace(token, "[redacted]") if token else text)
     data = result.structuredContent
     if not isinstance(data, dict):
         raise UpstreamToolError("The catalog returned an incompatible response. Connect Semantic Curation 1.37.0 or later.")
@@ -161,35 +207,39 @@ async def connect():
     """Open one authenticated upstream MCP session."""
     remote = hosted_settings()
     local = None if remote else await asyncio.to_thread(local_parameters)
-    stack = AsyncExitStack()
+    initialized = False
     try:
-        try:
+        async with AsyncExitStack() as stack:
             if remote:
                 url, headers = remote
                 http = await stack.enter_async_context(httpx.AsyncClient(
                     headers=headers, timeout=httpx.Timeout(READ_TIMEOUT.total_seconds(), connect=15),
-                    follow_redirects=False,
+                    follow_redirects=False, event_hooks={"response": [_check_remote_content]},
                 ))
-                reader, writer, _ = await stack.enter_async_context(streamable_http_client(url, http_client=http))
+                reader, writer, session_id = await stack.enter_async_context(streamable_http_client(url, http_client=http))
             else:
                 reader, writer = await stack.enter_async_context(stdio_client(local))
             session = await stack.enter_async_context(ClientSession(reader, writer, read_timeout_seconds=READ_TIMEOUT))
             response = await session.initialize()
-        except Exception as exc:
-            raise RuntimeError(
-                "Could not connect to the configured Knowledge Catalog. Check the endpoint, credentials "
-                "and catalog host logs." if remote else
-                "Could not start the local Knowledge Catalog. Check the installed plugin and its host logs."
-            ) from exc
-        if response.serverInfo.name != "Knowledge Catalog Domains":
-            raise ConfigurationError("The configured server is not the Knowledge Catalog Domains MCP.")
+            initialized = True
+            if response.serverInfo.name != "Knowledge Catalog Domains":
+                raise ConfigurationError("The configured server is not the Knowledge Catalog Domains MCP.")
 
-        async def call(name, args):
-            return await call_read(session, name, args)
+            async def call(name, args):
+                try:
+                    return await call_read(session, name, args)
+                except McpError as exc:
+                    if remote and (issue := _remote_error(exc, bool(session_id()))):
+                        raise issue from None
+                    raise
 
-        yield call
-    finally:
-        await stack.aclose()
+            yield call
+    except Exception as exc:
+        if remote and (issue := _remote_error(exc, initialized)):
+            raise issue from None
+        if not initialized:
+            raise ConfigurationError("Could not initialize Knowledge Catalog Domains. Check the catalog configuration and host logs.") from None
+        raise
 
 
 class _Connection:
@@ -213,6 +263,23 @@ class _Connection:
         finally:
             self.ready.set()
 
+    async def read(self, name, args):
+        # An HTTP error can end the transport while its request still waits for an MCP response.
+        request = asyncio.create_task(self.call(name, args))
+        try:
+            done, _ = await asyncio.wait((request, self.task), return_when=asyncio.FIRST_COMPLETED)
+            if request in done and not request.cancelled() and request.exception() is None:
+                return request.result()
+            if self.error is not None:
+                raise self.error
+            if request not in done:
+                raise ClosedResourceError
+            return request.result()
+        finally:
+            if not request.done():
+                request.cancel()
+                await asyncio.gather(request, return_exceptions=True)
+
 
 @asynccontextmanager
 async def shared_connection(connector):
@@ -233,13 +300,13 @@ async def shared_connection(connector):
                 current.task.add_done_callback(owners.discard)
             connection = current
             await connection.ready.wait()
-            if connection.error is not None:
-                raise connection.error
-            if connection.call is None:
-                raise RuntimeError("The catalog connection closed during startup.")
             try:
-                return await connection.call(name, args)
-            except (BrokenResourceError, ClosedResourceError, EndOfStream, McpError) as exc:
+                if connection.error is not None:
+                    raise connection.error
+                if connection.call is None:
+                    raise RuntimeError("The catalog connection closed during startup.")
+                return await connection.read(name, args)
+            except (BrokenResourceError, ClosedResourceError, EndOfStream, RemoteReadInterrupted, McpError) as exc:
                 if isinstance(exc, McpError) and exc.error.code != CONNECTION_CLOSED:
                     raise
                 connection.stop.set()

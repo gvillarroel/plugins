@@ -66,6 +66,8 @@ The reader looks for Semantic Curation under the user's Codex and Claude Code pl
 | `KC_READER_MCP_URL` | HTTPS URL of an existing Knowledge Catalog Domains MCP server. This directs the local reader to that remote catalog. |
 | `KC_READER_MCP_TOKEN` | Access token for a remote catalog requiring bearer authentication. Set it in the reader process environment. |
 
+The hosted connection uses the endpoint and operator credential supplied to the reader. For HTTP 401, renew the token for that endpoint, update the process environment and reload the reader. For HTTP 403, check the account, token audience and required scope with the catalog operator. An initial HTTP 404 points to the configured MCP URL. HTTP 429 or 503 reports the server's numeric retry delay when available. Retry the same domain and revision after that delay. The reader reconnects once after an interrupted read or an expired stateful session.
+
 ## Consume one domain
 
 Use a stable reference such as `knowledge-catalog`, `@knowledge-catalog` or `kc-domain://catalog/knowledge-catalog`. Hosts supporting domain mentions can offer matching domains as you type. Exact titles are also accepted. Supply the hosting project when a title occurs in multiple projects. A client can issue this MCP tool call directly.
