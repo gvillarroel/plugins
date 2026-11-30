@@ -28,7 +28,9 @@ Enable **Knowledge Catalog Reader** in a local thread and ask your question. The
 
 Hosts with MCP Apps support show an inline card. Choose a domain by its ID and hosting project, open its BigQuery table or inspect the SQL and parameters. Expand a record to see its citations, open its original document, or switch approval states at the same revision. A workspace result identifies its local origin. Clients that display text return the same structured data.
 
-The Google directory card shows a map of the publications visible in each project and region. Select a publication to see its approved and pending definitions, context, sources, concepts, relationships, taxonomy categories and glossary entries. Select **Compare with another publication**, then choose a second node to view both inventories side by side, each with its own project, region and revision. **Full approval counts** opens the detailed breakdown and projected inventory for the selected node.
+The Google directory map counts editorial records by approval state for each publication. Select a number to open its records in that project's exact revision. **Taxonomy records** contain classifications and their asserted broader links. **Topic groups** organize the concepts used in a topic analysis. **Ontology records** are catalog entries, while **Topic concepts** and **Topic relations** are reviewed separately within an analysis. The connected graph can be opened from **Topic analyses**. Definitions count individual records that carry a definition flag, so one term can have several definitions across different record types.
+
+Choose **Compare with another publication** to open two inventories side by side. Each column keeps its own project, region, revision and physical publication. **Full approval counts** shows additions, changes, removals and the projected totals. A workspace connection opens the current editorial review and identifies it as **Local workspace**.
 
 ### Claude Code
 

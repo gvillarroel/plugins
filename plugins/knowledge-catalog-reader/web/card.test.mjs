@@ -891,7 +891,7 @@ test("selecting either node in the domain map loads only that publication's coun
   await frame.getByRole("heading",{name:west.title}).waitFor();
   assert.deepEqual(requests.map(r=>r.arguments),[
     {reference:east.reference,project:east.project,revision:7},{reference:west.reference,project:west.project,revision:7}]);
-  await frame.getByRole("row",{name:"Definitions 0 2"}).waitFor();
+  await frame.getByRole("button",{name:/Open definitions · 2 pending/}).waitFor();
   finishEast();
   await frame.getByRole("button",{name:"Full approval counts"}).click();
   await frame.getByRole("heading",{name:"Approval counts"}).waitFor();
@@ -945,9 +945,42 @@ test("a pinned comparison keeps both projects, revision numbers and approval sta
   assert.deepEqual(await table.getByRole("row",{name:/^Definitions/}).getByRole("cell").allTextContents(),["2 / 1","0 / 2"]);
   await frame.getByRole("button",{name:"End comparison"}).click();
   assert.equal(await table.count(),0);
-  await frame.getByRole("row",{name:"Definitions 0 2"}).waitFor();
+  await frame.getByRole("button",{name:/Open definitions · 2 pending/}).waitFor();
   assert.equal(requests.length,2);
   assert.ok(await frame.locator("html").evaluate(n=>n.scrollWidth<=innerWidth));
+});
+
+test("map numbers open the exact record kind and approval state in the chosen comparison column",async t=>{
+  const east={...home,revision:7},west={...hosted("us-west1",false,"catalog-west"),revision:9};
+  function counts(d) {
+    const base=countsFixture(), r=d.revision, categories={};
+    for (const [kind,n] of [["taxonomy",r===7 ? 24 : 30],["category",5],["ontology",40],["concept",40],["context",13],["glossary",40]])
+      categories[kind]=tally(0,n,0,0,n);
+    const total=Object.values(categories).reduce((n,g)=>n+g.pending,0);
+    return {...base,domain:d,revision:r,records:tally(0,total,0,0,total),categories,context:categories.context,
+      definitions:tally(0,127,0,0,127),table:base.table.replace("catalog-east",d.project).replace("_r7_","_r"+r+"_"),
+      read_category:{...base.read_category,arguments:{...base.read_category.arguments,reference:d.reference,project:d.project,revision:r}}};
+  }
+  const {frame,requests}=await mount(t,{backend:"gcloud",domains:[east,west],limit:10,total:2,offset:0,next_offset:null},
+    {},({name,arguments:a})=>{
+      const d=a.project===east.project ? east : west, c=counts(d);
+      if (name==="get_catalog_counts") return c;
+      return {...approved,domain:d,revision:d.revision,filters:{kind:a.kind,status:a.status},
+        targets:{...approved.targets,bigquery:{...approved.targets.bigquery,resource:c.table}}};
+    });
+  await frame.getByRole("button",{name:/Select publication research in catalog-east/}).click();
+  await frame.getByRole("button",{name:"Compare with another publication"}).click();
+  await frame.getByRole("button",{name:/Select publication research in catalog-west/}).click();
+  for (const [label,kind,revision,n] of [["Taxonomy records","taxonomy",7,24],["Topic groups","category",9,5],
+      ["Ontology records","ontology",9,40],["Topic concepts","concept",7,40],["Glossary records","glossary",9,40],["Context records","context",7,13]]) {
+    const btn=frame.getByRole("button",{name:new RegExp("Open "+label.toLowerCase()+" · "+n+" pending · .* · revision "+revision+"$")});
+    await btn.click();
+    await frame.getByRole("button",{name:"Back to domain map"}).waitFor();
+    assert.deepEqual(requests.at(-1).arguments,{...counts(revision===7 ? east : west).read_category.arguments,kind,status:"pending",
+      ...(kind==="taxonomy" ? {limit:n} : {})});
+    await frame.getByRole("button",{name:"Back to domain map"}).click();
+    assert.ok(await btn.evaluate(n=>n===document.activeElement));
+  }
 });
 
 test("approval counts show projection and navigate the selected pending category, with nested back and focus",async t=>{

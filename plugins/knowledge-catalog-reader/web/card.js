@@ -521,10 +521,17 @@ function domainIdentity(domain) {
   return JSON.stringify([domain.reference, domain.project, domain.location]);
 }
 
+const inventoryKinds = [
+  ["All records","all"],["Definitions","definition"],["Context records","context"],["Source records","source"],
+  ["Glossary records","glossary"],["Taxonomy records","taxonomy"],["Ontology records","ontology"],
+  ["Topic concepts","concept"],["Topic relations","relation"],["Topic groups","category"],["Topic analyses","analysis"],
+  ["Evaluation records","evaluation"],["Operator records","operator"]
+];
+
 function inventoryTable(current, baseline) {
   const table=el("table",null,"count-table"), head=el("thead"), titles=el("tr"), body=el("tbody");
   const scope=d=>[d.domain.project,d.domain.location,"r"+d.revision].join(" · ");
-  const label=el("th","Inventory"); label.scope="col"; titles.append(label);
+  const label=el("th","Editorial inventory"); label.scope="col"; titles.append(label);
   if (baseline) {
     table.append(el("caption","Approved / pending by publication"));
     for (const data of [baseline,current]) {
@@ -540,17 +547,27 @@ function inventoryTable(current, baseline) {
     }
   }
   head.append(titles); table.append(head,body);
-  for (const [name,field,category] of [["All records","records"],["Definitions","definitions"],["Context items","context"],
-    ["Source records","categories","source"],["Ontology concepts","categories","concept"],["Ontology relations","categories","relation"],
-    ["Taxonomy categories","categories","category"],["Glossary entries","categories","glossary"]]) {
+  const publications=baseline ? [baseline,current] : [current];
+  for (const [name,kind] of inventoryKinds) {
+    if (["operator","evaluation"].includes(kind) && publications.every(d=>!d.categories[kind])) continue;
     const line=el("tr"), title=el("th",name); title.scope="row"; line.append(title);
-    for (const result of baseline ? [baseline,current] : [current]) {
-      const tally=category ? result[field][category] : result[field];
-      const approved=tally?.approved ?? 0, pending=tally?.pending ?? 0;
-      if (baseline) {
-        const cell=el("td",approved+" / "+pending);
-        cell.setAttribute("aria-label",approved+" approved, "+pending+" pending"); line.append(cell);
-      } else line.append(el("td",String(approved)),el("td",String(pending)));
+    for (const result of publications) {
+      const tally=kind==="all" ? result.records : kind==="definition" ? result.definitions : result.categories[kind];
+      const pair=baseline && el("td");
+      for (const status of ["approved","pending"]) {
+        const cell=pair || el("td"), count=tally?.[status] ?? 0;
+        if (pair && status==="pending") cell.append(" / ");
+        if (count) {
+          const args={...result.read_category.arguments,kind,status};
+          if (kind==="taxonomy") args.limit=Math.min(count,100);
+          const button=action(String(count),()=>request(read,args,null,null,button,
+            result.table.slice(0,-"/tables/editorial_content_v1".length)),"inventory-count");
+          button.setAttribute("aria-label",`Open ${name.toLowerCase()} · ${count} ${status} · ${result.domain.title} · revision ${result.revision}`);
+          cell.append(button);
+        } else cell.append("0");
+        if (!pair) line.append(cell);
+      }
+      if (pair) line.append(pair);
     }
     body.append(line);
   }
@@ -638,7 +655,9 @@ function domainMap(rows) {
     revisionControl(selection,domain,data.revision,revision=>select(domain,button,revision,data.revision));
     variantPicker(selection,domain,data.revision,args=>select({...domain,selected_publication:{revision:data.revision,
       fingerprint:args.expected_publication}},button,data.revision));
-    selection.append(inventoryTable(data,comparing ? baseline : null),controls);
+    selection.append(inventoryTable(data,comparing ? baseline : null),
+      details("What these counts measure",el("p","Each number opens editorial records in its column’s publication and approval state. Definitions can include the same term in several records. Taxonomy records hold classifications and their broader links. Topic groups organize ontology concepts within an analysis. Open a topic analysis to see its connected graph.")),
+      controls);
     if (buttons.length < 2 && !(domain.available_revisions?.length>1) && !(domain.publication_variants?.length>1)) return;
     const compare=action(baseline ? "End comparison" : "Compare with another publication",()=>{
       baseline = baseline ? undefined : data;
