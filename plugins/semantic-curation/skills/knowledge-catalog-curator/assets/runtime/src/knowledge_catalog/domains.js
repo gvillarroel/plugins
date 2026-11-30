@@ -648,10 +648,11 @@
     l.pattern = "[a-z][a-z0-9\\-]{0,62}";
     const text = field("_prompt", "Request to paste in chat", {type: "textarea", readOnly: true});
     const prompt = text.querySelector("textarea");
+    prompt.rows = 5;
     function update() {
       prompt.value = p.validity.valid && l.validity.valid
-        ? "Use Knowledge Catalog Reader with its Google Cloud connection. Call find_catalog_domains with " +
-          JSON.stringify({project: p.value, location: l.value}) + " and show the interactive domain map."
+        ? "Use Knowledge Catalog Reader to show the interactive domain map. Call find_catalog_domains with " +
+          JSON.stringify({connection: "google", project: p.value, location: l.value}) + "."
         : "";
     }
     p.addEventListener("input", update);

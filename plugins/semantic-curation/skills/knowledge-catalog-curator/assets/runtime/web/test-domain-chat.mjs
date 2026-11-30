@@ -417,7 +417,7 @@ try {
   assert.equal(await handoff.getByLabel("Google Cloud project ID").inputValue(), emptyProject);
   await handoff.getByLabel("Location", {exact: true}).fill("europe-west1");
   const request = await handoff.getByLabel("Request to paste in chat").inputValue();
-  assert.ok(request.includes('find_catalog_domains with {"project":"portable-project","location":"europe-west1"}'));
+  assert.ok(request.includes('find_catalog_domains with {"connection":"google","project":"portable-project","location":"europe-west1"}'));
   await page.evaluate(() => { window.declineCatalogMessage = true; });
   await handoff.getByRole("button", {name: "Ask in chat"}).click();
   await handoff.getByText("This host could not send the request. Copy the text above into your chat.").waitFor();
