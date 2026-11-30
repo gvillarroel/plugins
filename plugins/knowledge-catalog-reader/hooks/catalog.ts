@@ -1,4 +1,7 @@
 // Claude Code renders this pane with its own controls. Data comes from this plugin's Reader MCP server.
+import { read, scopeOf } from "./reader";
+import { emptyOntology, ontologyControls } from "./ontology";
+import { emptyRecords, recordControls } from "./records";
 const PANE = "knowledge-catalog";
 const PAGE_SIZE = 5;
 const PROJECT = /^(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})$/;
@@ -20,17 +23,8 @@ function initialState() {
     draftProject: "", draftLocation: "", project: "", location: "",
     domains: [] as Domain[], offset: 0, next: null as number | null, total: 0,
     message: "Choose a GCP project.", selected: null as Domain | null, counts: [] as string[],
-    generation: 0,
+    generation: 0, ontology: emptyOntology(), records: emptyRecords(),
   };
-}
-
-async function read($, tool, args) {
-  const connection = await $.mcp.connect("knowledge-catalog-reader");
-  if (!connection.isConnected) throw new Error(connection.message || "Enable Knowledge Catalog Reader in /mcp.");
-  const result = await $.mcp.call(connection.server, tool, { ...args, connection: "google" });
-  const text = result.content?.find(block => block.type === "text")?.text || "";
-  if (result.isError) throw new Error(text || "The Reader could not complete this request.");
-  return result.structuredContent || JSON.parse(text);
 }
 
 function scopeError(project, location) {
@@ -41,7 +35,8 @@ function scopeError(project, location) {
 
 function formatCounts(data) {
   const rows = [
-    ["All records", data.records], ["Definitions", data.definitions], ["Context", data.context],
+    ["All records", data.records], ["Definitions", data.definitions], ["Context-related records", data.context],
+    ["Context entries", data.categories?.context],
     ["Glossary", data.categories?.glossary], ["Taxonomy", data.categories?.taxonomy],
     ["Ontology", data.categories?.ontology], ["Sources", data.categories?.source],
   ];
@@ -55,7 +50,8 @@ async function browse($, state, offset = null) {
   const project = offset == null ? state.draftProject.trim() : state.project;
   const location = offset == null ? state.draftLocation.trim() : state.location;
   offset = offset ?? 0;
-  Object.assign(state, { project, location, offset, domains: [], selected: null, counts: [], next: null, total: 0 });
+  Object.assign(state, { project, location, offset, domains: [], selected: null, counts: [], next: null, total: 0,
+    ontology: emptyOntology(), records: emptyRecords() });
   state.message = scopeError(project, location);
   if (!state.message) {
     state.message = "Loading domains…";
@@ -81,6 +77,8 @@ async function inspect($, state, domain) {
   if (!state.domains.includes(domain)) return;
   const generation = ++state.generation;
   state.selected = domain;
+  state.ontology = emptyOntology();
+  state.records = emptyRecords();
   state.counts = [];
   state.message = "Loading editorial counts…";
   $.ui.invalidate("ui.render");
@@ -88,16 +86,14 @@ async function inspect($, state, domain) {
     if (!Number.isInteger(domain.revision) || domain.state === "native_domain") {
       state.message = "This catalog domain has no published editorial revision.";
     } else {
-      const fingerprint = domain.selected_publication?.fingerprint;
-      const data = await read($, "get_catalog_counts", {
-        project: domain.project, reference: domain.reference, revision: domain.revision,
-        ...(fingerprint ? { expected_publication: fingerprint } : {}),
-      });
+      const data = await read($, "get_catalog_counts", scopeOf(domain));
       if (state.generation !== generation) return;
       if (data.state !== "catalog_counts" || !data.records) {
         state.message = data.message || "Counts are unavailable for this publication. Inspect its publication variants in Reader.";
       } else {
-        if (data.domain?.reference !== domain.reference || data.revision !== domain.revision) {
+        const fingerprint = domain.selected_publication?.fingerprint;
+        if (data.domain?.reference !== domain.reference || data.revision !== domain.revision
+            || (fingerprint && data.domain?.selected_publication?.fingerprint !== fingerprint)) {
           throw new Error("The response refers to a different domain or revision.");
         }
         state.message = `Revision ${domain.revision}`;
@@ -166,6 +162,9 @@ export function register(on) {
     if (state.selected) children.push(Text({ bold: true, children: state.selected.id }));
     children.push(Text({ children: state.message }));
     for (const line of state.counts) children.push(Text({ children: line }));
+    if (state.selected && state.selected.state !== "native_domain" && Number.isInteger(state.selected.revision) && state.selected.revision > 0) {
+      children.push(...ontologyControls($, event, state), ...recordControls($, event, state));
+    }
     children.push(Button({ key: "close", children: "Close", onPress: async () => { await $.ui.close({ id: PANE }); } }));
     return Box({ flexDirection: "column", children });
   });

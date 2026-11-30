@@ -48,7 +48,7 @@ claude plugin install knowledge-catalog-reader@gvillarroel-plugins
 
 ### Claude Desktop Chat connector
 
-For a ready-to-install file, download [Knowledge Catalog Reader for Claude Desktop](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.14.1/knowledge-catalog-reader.mcpb). See [Open Knowledge Catalog on another computer](https://github.com/gvillarroel/plugins/blob/main/docs/knowledge-catalog-desktop.md) for host-specific setup and the first-screen check.
+For a ready-to-install file, download [Knowledge Catalog Reader for Claude Desktop](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.15.0/knowledge-catalog-reader.mcpb). See [Open Knowledge Catalog on another computer](https://github.com/gvillarroel/plugins/blob/main/docs/knowledge-catalog-desktop.md) for host-specific setup and the first-screen check.
 
 Download the `knowledge-catalog-reader-mcpb` artifact from a successful main-branch Reader workflow, extract it and open `reader.mcpb` in Claude Desktop. The adjacent `reader.mcpb.sha256` contains the SHA-256 of the installer. Building the same checkout locally produces the same fingerprint. [Reader builds](https://github.com/gvillarroel/plugins/actions/workflows/knowledge-catalog-reader.yml?query=branch%3Amain)
 
