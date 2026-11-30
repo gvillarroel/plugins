@@ -34,6 +34,8 @@ Choose **Compare with another publication** to open two inventories side by side
 
 Open the approved or pending **Taxonomy records** number to see its hierarchy. The card uses the broader target stored in each classification's published value and shows its recorded subtype. Select a term to open the exact record and its evidence. The summary identifies page-limited totals, unreadable classifications, cycles and parent records outside the current page or approval state.
 
+In the ontology graph, **Analysis group** switches between the complete RDF graph and the concepts and arrows within one recorded group. Its summary counts links to other groups. The **Concept** and **Relationship** selectors work with the keyboard and touch. Select an arrow to inspect up to three cited passages from the stored analysis, each with its source, locator and captured file digest. Drag to pan, pinch to zoom, or focus the graph and use arrow keys, plus, minus and Home.
+
 ### Claude Code
 
 ```sh

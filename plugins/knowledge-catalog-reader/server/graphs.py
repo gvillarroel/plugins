@@ -91,7 +91,13 @@ def _project(bundle):
     if publication["status"] != "passed":
         return {"state": "graph_unavailable", "reason": "unwitnessed_relations", "schema_review": summary,
                 "invalid_relation_count": len(publication["invalid_relations"])}
-    graph = project_graph(bundle, layer="schema", include_evidence=False)
+    graph = project_graph(bundle, layer="schema", include_evidence=True)
+    for edge in graph["edges"]:
+        witnesses = edge.pop("evidence")
+        edge["passage_previews"] = [
+            {"source_id": w["source_id"], "source_title": w["source_title"], "sha256": w["sha256"],
+             "locator": w["locator"], "quote": w["quote"][:400], "quote_truncated": len(w["quote"]) > 400,
+             "source_url": w["source_url"]} for w in witnesses[:3]]
     graph["summary"] = {"node_count": len(graph["nodes"]), "edge_count": len(graph["edges"]),
                         "omitted_node_count": len(graph["omitted_nodes"]),
                         "predicate_count": len({r["predicate"] for r in graph["edges"]}),

@@ -1195,28 +1195,44 @@ function edgePath(a,b,bend,track) {
     x:(start.x+2*curve.x+end.x)/4,y:(start.y+2*curve.y+end.y)/4};
 }
 
-function graphView(data) {
-  const {nodes,edges,summary={}} = data.graph ?? {};
+function graphView(data, branch="") {
+  const {nodes:allNodes,edges:allEdges,groups=[],summary={}} = data.graph ?? {};
   const table=data.storage.table, ending="/tables/editorial_content_v1";
   if (typeof table!=="string" || !table.endsWith(ending) || !datasetMatches(data,table.slice(0,-ending.length)))
     throw Error("The graph storage does not belong to the selected revision.");
   const byId = new Map();
-  if (!Array.isArray(nodes) || !Array.isArray(edges)) throw Error("The catalog returned incomplete graph data.");
-  for (const n of nodes) {
+  if (!Array.isArray(allNodes) || !Array.isArray(allEdges) || !Array.isArray(groups)) throw Error("The catalog returned incomplete graph data.");
+  for (const n of allNodes) {
     if (!n || typeof n.id !== "string" || !n.id || typeof n.label !== "string" || !n.label || byId.has(n.id))
       throw Error("The graph contains an invalid or duplicate concept.");
     byId.set(n.id,n);
   }
-  if (edges.some(e=>!e || !byId.has(e.from_id) || !byId.has(e.to_id) || typeof e.predicate!=="string" || !e.predicate))
+  if (allEdges.some(e=>!e || !byId.has(e.from_id) || !byId.has(e.to_id) || typeof e.predicate!=="string" || !e.predicate))
     throw Error("The graph contains a relationship outside this analysis.");
-  if ((summary.node_count!=null && summary.node_count!==nodes.length)
-      || (summary.edge_count!=null && summary.edge_count!==edges.length))
+  if ((summary.node_count!=null && summary.node_count!==allNodes.length)
+      || (summary.edge_count!=null && summary.edge_count!==allEdges.length))
     throw Error("The graph counts do not match its published analysis.");
+  const nodes=branch ? allNodes.filter(n=>n.group_id===branch) : allNodes, members=new Set(nodes.map(n=>n.id));
+  const edges=branch ? allEdges.filter(e=>members.has(e.from_id) && members.has(e.to_id)) : allEdges;
   addBack();
   const title = heading("Ontology graph", [data.domain.title,data.domain.project,data.domain.location,"Revision "+data.revision].join(" · "));
   const bar = el("div",null,"controls"), status = data.status === "approved" ? "Approved analysis" : "Pending analysis";
-  bar.append(el("strong",status),el("span",nodes.length+" concepts · "+edges.length+" relationships","muted"));
+  bar.append(el("strong",status),el("span",allNodes.length+" concepts · "+allEdges.length+" relationships","muted"));
   root.append(title,bar);
+  const usedGroups=groups.filter(g=>g && typeof g.id==="string" && typeof g.label==="string" && allNodes.some(n=>n.group_id===g.id));
+  if (usedGroups.length>1) {
+    const groupLabel=el("label","Analysis group"), groupSelect=el("select");
+    groupSelect.id="graph-group"; groupSelect.setAttribute("aria-label","Analysis group"); groupSelect.append(new Option("Whole ontology",""));
+    for (const g of usedGroups) groupSelect.append(new Option(g.label,g.id));
+    groupSelect.value=branch;
+    groupSelect.onchange=()=>{ root.replaceChildren(); graphView(data,groupSelect.value); root.querySelector("#graph-group").focus(); };
+    groupLabel.append(groupSelect); root.append(groupLabel);
+  }
+  if (branch) {
+    const crossings=allEdges.filter(e=>members.has(e.from_id)!==members.has(e.to_id)).length;
+    root.append(el("p",nodes.length+" concepts · "+edges.length+" relationships within this group · "+crossings+
+      " links to other groups in the whole ontology.","muted"));
+  }
   const source = details("Analysis record",el("code",data.content_key),el("p","Approval applies to the analysis record."),
     el("code",data.storage.table),el("code",data.storage.sha256));
   if (Number.isSafeInteger(summary.omitted_node_count)) source.append(el("p",summary.omitted_node_count+" omitted concepts","muted"));
@@ -1240,17 +1256,39 @@ function graphView(data) {
   function point(e) {
     return new DOMPoint(e.clientX,e.clientY).matrixTransform(viewport.getScreenCTM().inverse());
   }
-  let drag;
+  let drag, pinch, suppressClickUntil=0;
+  const touches=new Map();
+  function touchPair() {
+    const [a,b]=[...touches.values()];
+    return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+  }
   viewport.addEventListener("pointerdown",e=>{
-    if (e.button!==0 || e.target.closest("[data-node],[data-edge]")) return;
+    if (e.pointerType==="touch") {
+      touches.set(e.pointerId,point(e));
+      if (touches.size===2) {
+        pinch=touchPair();drag=undefined;
+        for (const id of touches.keys()) viewport.setPointerCapture(id);
+        return;
+      }
+    }
+    if (pinch || e.button!==0 || e.target.closest("[data-node],[data-edge]")) return;
     drag={id:e.pointerId,p:point(e),x:tx,y:ty}; viewport.setPointerCapture(e.pointerId);
   });
   viewport.addEventListener("pointermove",e=>{
+    if (touches.has(e.pointerId)) touches.set(e.pointerId,point(e));
+    if (pinch && touches.size>=2) {
+      const next=touchPair();magnify(next.d/pinch.d,pinch.x,pinch.y);
+      tx+=next.x-pinch.x;ty+=next.y-pinch.y;move();pinch=next;return;
+    }
     if (drag?.id!==e.pointerId) return;
     const p=point(e); tx=drag.x+p.x-drag.p.x; ty=drag.y+p.y-drag.p.y; move();
   });
-  viewport.addEventListener("lostpointercapture",()=>{drag=undefined;});
-  viewport.addEventListener("pointerup",()=>{drag=undefined;});
+  function finishPointer(e) {
+    touches.delete(e.pointerId);
+    if (pinch && touches.size<2) {pinch=undefined;suppressClickUntil=performance.now()+350;}
+    if (drag?.id===e.pointerId) drag=undefined;
+  }
+  for (const type of ["pointerup","pointercancel","lostpointercapture"]) viewport.addEventListener(type,finishPointer);
   viewport.addEventListener("wheel",e=>{
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault(); const p=point(e); magnify(e.deltaY<0 ? 1.2 : 1/1.2,p.x,p.y);
@@ -1288,6 +1326,12 @@ function graphView(data) {
   const tracks=new Map();
   for (const ids of corridors.values()) ids.forEach((id,i)=>tracks.set(id,ids.length===1 ? 0 : 72*i/(ids.length-1)-36));
   const edgeTitle=e=>byId.get(e.from_id).label+" → "+e.predicate+" → "+byId.get(e.to_id).label;
+  const edgeChooser=el("select"), edgeLabel=el("label","Relationship");
+  edgeChooser.setAttribute("aria-label","Relationship");
+  edgeChooser.append(new Option("Choose a relationship",""));
+  edges.forEach((e,i)=>edgeChooser.append(new Option(edgeTitle(e),String(i))));
+  edgeLabel.append(edgeChooser); controls.insertBefore(edgeLabel,label.nextSibling);
+  edgeChooser.onchange=()=>{if(edgeChooser.value!=="") selectEdge(Number(edgeChooser.value),true); else selectNode(undefined);};
   let selectedNode, selectedEdge;
   function highlight() {
     viewport.classList.toggle("has-selection",selectedNode!=null || selectedEdge!=null);
@@ -1300,13 +1344,13 @@ function graphView(data) {
   }
   function selectNode(id,center=false) {
     const restore = inspector.contains(document.activeElement);
-    selectedNode=id; selectedEdge=undefined; chooser.value=id||""; inspector.replaceChildren(); highlight();
+    selectedNode=id; selectedEdge=undefined; chooser.value=id||""; edgeChooser.value=""; inspector.replaceChildren(); highlight();
     if (!id) return;
     const n=byId.get(id);
     inspector.append(el("h2",n.label));
     if (typeof n.definition==="string" && n.definition) inspector.append(el("p",n.definition));
     const list=el("ul");
-    for (const i of incident.get(id)) { const li=el("li"); li.append(action(edgeTitle(edges[i]),()=>selectEdge(i))); list.append(li); }
+    for (const i of incident.get(id)) { const li=el("li"); li.append(action(edgeTitle(edges[i]),()=>selectEdge(i,true))); list.append(li); }
     if (list.childElementCount) inspector.append(list);
     else inspector.append(el("p","No relationships are recorded for this concept.","muted"));
     if (center) {
@@ -1316,33 +1360,49 @@ function graphView(data) {
     }
     if (restore) { inspector.firstElementChild.tabIndex=-1; inspector.firstElementChild.focus(); }
   }
-  function selectEdge(i) {
+  function selectEdge(i,center=false) {
     const restore = inspector.contains(document.activeElement);
-    selectedEdge=i; selectedNode=undefined; chooser.value=""; highlight();
+    selectedEdge=i; selectedNode=undefined; chooser.value=""; edgeChooser.value=String(i); highlight();
     const edge=edges[i];
     const row=el("div",null,"controls");
     row.append(action(byId.get(edge.from_id).label,()=>selectNode(edge.from_id,true)),
       el("span","→ "+edge.predicate+" →"),action(byId.get(edge.to_id).label,()=>selectNode(edge.to_id,true)));
     inspector.replaceChildren(el("h2","Directed relationship"),row);
-    if (Number.isInteger(edge.evidence_count)) inspector.append(el("p",edge.evidence_count+" evidence references","muted"));
+    if (Number.isInteger(edge.evidence_count)) inspector.append(el("p",edge.evidence_count+
+      (edge.evidence_count===1 ? " evidence reference" : " evidence references"),"muted"));
+    for (const w of edge.passage_previews || []) {
+      if (!/^[a-f0-9]{64}$/.test(w.sha256) || !w.source_id || !w.locator || typeof w.quote!=="string" || !w.quote) continue;
+      const citation=el("div",null,"graph-witness");
+      citation.append(el("strong",w.source_title || w.source_id),el("small",w.locator,"muted"),el("blockquote",w.quote+(w.quote_truncated ? "…" : "")));
+      const info=details("Source reference",el("code",w.source_id),el("code",w.sha256));
+      const link=openLink(w.source_url,"Open original source"); if (link) info.append(link);
+      citation.append(info); inspector.append(citation);
+    }
+    if (edge.passage_previews && edge.evidence_count>edge.passage_previews.length)
+      inspector.append(el("p","Showing "+edge.passage_previews.length+" of "+edge.evidence_count+" evidence references.","muted"));
+    if (center) {
+      const a=positions.get(edge.from_id),b=positions.get(edge.to_id);
+      zoom=Math.max(fit,Math.min(1.35,760/(Math.abs(a.x-b.x)+180),372/(Math.abs(a.y-b.y)+100)));
+      tx=410-(a.x+b.x)/2*zoom;ty=220-(a.y+b.y)/2*zoom;move();
+    }
     if (restore) { inspector.firstElementChild.tabIndex=-1; inspector.firstElementChild.focus(); }
   }
   function interactive(g,fn) {
-    g.addEventListener("click",fn);
+    g.addEventListener("click",()=>{if (performance.now()>=suppressClickUntil) fn();});
     g.addEventListener("keydown",e=>{if(e.key==="Enter" || e.key===" ") {e.preventDefault();fn();}});
   }
   for (const indices of pairs.values()) indices.forEach((i,order)=>{
     const e=edges[i], from=positions.get(e.from_id), to=positions.get(e.to_id);
     const bend=(order-(indices.length-1)/2)*92*(e.from_id<=e.to_id ? 1 : -1);
-    const path=edgePath(from,to,bend,tracks.get(i) || 0), g=svgNode("g",{class:"graph-edge","data-edge":i,tabindex:0,role:"button","aria-label":edgeTitle(e)});
+    const path=edgePath(from,to,bend,tracks.get(i) || 0), g=svgNode("g",{class:"graph-edge","data-edge":i,tabindex:nodes.length>32 ? -1 : 0,role:"button","aria-label":edgeTitle(e)});
     g.append(svgNode("title",{},edgeTitle(e)),svgNode("path",{d:path.path,class:"edge-hit"}),
       svgNode("path",{d:path.path,class:"edge-line","marker-end":"url(#arrow)"}),
       svgNode("text",{x:path.x,y:path.y-6},e.predicate));
-    interactive(g,()=>selectEdge(i)); edgesLayer.append(g); edgeElements[i]=g;
+    interactive(g,()=>selectEdge(i,zoom<0.75)); edgesLayer.append(g); edgeElements[i]=g;
   });
   for (const n of nodes) {
     const p=positions.get(n.id), g=svgNode("g",{class:"graph-node",transform:`translate(${p.x} ${p.y})`,
-      "data-node":n.id,tabindex:0,role:"button","aria-label":n.label,"aria-pressed":"false"});
+      "data-node":n.id,tabindex:nodes.length>32 ? -1 : 0,role:"button","aria-label":n.label,"aria-pressed":"false"});
     const lines=nodeLines(n.label);
     g.append(svgNode("title",{},n.label),svgNode("rect",{x:-78,y:-24,width:156,height:48,rx:10}));
     lines.forEach((line,i)=>g.append(svgNode("text",{y:5+17*(i-(lines.length-1)/2)},line)));

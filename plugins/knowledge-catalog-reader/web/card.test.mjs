@@ -35,7 +35,7 @@ before(async () => {
       const bridge = new AppBridge(null, {name:"Reader QA", version:"1.0"}, {serverTools:{},...(canOpen ? {openLinks:{}} : {})},
         {hostContext:{theme,displayMode:"inline",availableDisplayModes:["inline"]}});
       bridge.oncalltool = async params => window.callReader(params);
-      bridge.onopenlink = async ({url}) => { await window.openExternal(url); return {}; };
+      bridge.onopenlink = async ({url}) => { await window.openExternal(url); window.lastOpenedUrl=url; return {}; };
       bridge.oninitialized = async () => {
         await bridge.sendToolInput({arguments:args});
         await bridge.sendToolResult({content:[],structuredContent:state});
@@ -55,8 +55,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-async function mount(t, state, args, handler, {width=680,theme="light",open=true}={}) {
-  const page=await browser.newPage({viewport:{width,height:840}});
+async function mount(t, state, args, handler, {width=680,theme="light",open=true,touch=false}={}) {
+  const page=await browser.newPage({viewport:{width,height:840},hasTouch:touch});
   t.after(()=>page.close());
   const requests=[], urls=[];
   await page.exposeFunction("callReader",async params => {
@@ -672,6 +672,43 @@ test("a direct graph tool result exposes fit, pan, zoom and a keyboard alternati
   await frame.getByLabel("Concept",{exact:true}).selectOption("standalone");
   assert.ok(await frame.getByText("No relationships are recorded for this concept.").isVisible());
   assert.equal(await frame.locator("html").evaluate(node=>node.scrollWidth<=innerWidth),true);
+});
+
+test("large graphs expose keyboard group and relationship selectors, edge evidence and two-finger zoom",async t=>{
+  const d=graphFixture(), example="Source text for this arrow.";
+  d.graph.nodes=Array.from({length:36},(_,i)=>({id:"c"+i,label:"Concept "+String(i).padStart(2,"0"),
+    group_id:i<10 ? "evaluation" : "storage"}));
+  d.graph.edges=d.graph.nodes.slice(1).map((n,i)=>({from_id:"c"+i,to_id:n.id,predicate:"assesses",evidence_count:1,
+    passage_previews:[{source_id:"study",source_title:"Evaluation study",source_url:article,sha256:digest,locator:"p7",quote:example}]}));
+  d.graph.groups=[{id:"evaluation",label:"Evaluation"},{id:"storage",label:"Storage"}];
+  d.graph.summary={node_count:36,edge_count:35};
+  const {frame,page,urls}=await mount(t,d,graphArgs,()=>{throw Error("Unexpected read");},{width:390,touch:true});
+  const svg=frame.locator("svg.kc-graph"), selector=frame.getByRole("combobox",{name:"Analysis group"});
+  assert.equal(await svg.locator('[data-node][tabindex="0"],[data-edge][tabindex="0"]').count(),0);
+  await selector.focus();await selector.press("ArrowDown");
+  await frame.getByText("10 concepts · 9 relationships within this group", {exact:false}).waitFor();
+  assert.ok(await selector.evaluate(n=>n===document.activeElement));
+  const edge=frame.getByRole("combobox",{name:"Relationship",exact:true});
+  await edge.focus();await edge.press("ArrowDown");
+  await frame.getByText(example,{exact:true}).waitFor();
+  assert.equal(await svg.locator("[data-edge].active").count(),1);
+  await frame.getByText("Source reference",{exact:true}).click();
+  await frame.getByRole("button",{name:"Open original source"}).tap();
+  await page.waitForFunction(url=>window.lastOpenedUrl===url,article);
+  assert.deepEqual(urls,[article]);
+  await svg.scrollIntoViewIfNeeded();
+  const size=await svg.boundingBox(), x=size.x+size.width*.5, y=size.y+size.height*.4;
+  const transform=()=>svg.locator(":scope > g").getAttribute("transform"), before=await transform();
+  const cdp=await page.context().newCDPSession(page);
+  const touch=(type,span)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:span ?
+    [{x:x-span,y,id:1},{x:x+span,y,id:2}] : []});
+  await touch("touchStart",16);await touch("touchMove",36);await touch("touchEnd",0);
+  assert.notEqual(await transform(),before);
+  assert.equal(await edge.inputValue(),"0");
+  await selector.focus();await selector.press("Home");
+  assert.equal(await svg.locator("[data-node]").count(),36);
+  assert.equal(await frame.getByText(example,{exact:true}).count(),0);
+  assert.ok(await frame.locator("html").evaluate(n=>n.scrollWidth<=innerWidth));
 });
 
 test("graph reads isolate the analysis, home, decision, storage and endpoint references",async t=>{

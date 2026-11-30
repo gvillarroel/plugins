@@ -76,6 +76,9 @@ def test_exact_editorial_version_yields_curator_graph_no_specimens_or_disconnect
     graph = actual["graph"]
     source_graph = project_graph(dict(domain_id="alpha", topic_id="runtime-model", analysis_revision=None,
                           model=value[0], sources=value[1], subjects=value[2], patterns=value[3]), include_evidence=False)
+    preview = graph["edges"][0].pop("passage_previews")
+    assert preview == [{"source_id": "manual", "source_title": "manual", "source_url": "", "sha256": SHA,
+                        "locator": "p2", "quote": "An agent reads memory.", "quote_truncated": False}]
     assert graph == {**source_graph, "summary": {"node_count": 2, "edge_count": 1, "predicate_count": 1,
                                                 "connected_component_count": 1, "omitted_node_count": 1}}
     assert graph["analysis_revision"] is None and all(n["degree"] > 0 and n["role"] == "schema" for n in graph["nodes"])
@@ -85,6 +88,27 @@ def test_exact_editorial_version_yields_curator_graph_no_specimens_or_disconnect
     assert (edge["from_id"], edge["predicate"], edge["to_id"]) == ("agent", "reads", "memory")
     assert edge["evidence_count"] == edge["cited_passage_count"] == 1 and "evidence" not in edge
     assert "approval_status" not in edge and all("approval_status" not in n for n in graph["nodes"])
+
+
+def test_edge_previews_are_scoped_to_local_source_assertions_and_bounded_without_losing_total():
+    raw = analysis()
+    model, sources = raw[:2]
+    original = deepcopy(model["mappings"])
+    for i in range(1, 5):
+        sid = f"study-{i}"
+        source = deepcopy(sources[0])
+        source.update(source_id=sid, title=f"Study {i}", url=f"https://example.org/study/{i}")
+        source["relations"][0]["quote"] = "📖" * 405 + str(i)
+        source["relations"][0]["locator"] = f"page {i}"
+        sources.append(source)
+        model["mappings"].extend({**m, "source_id": sid} for m in original)
+        relation = model["relations"][0]
+        relation["evidence"].append({**relation["evidence"][0], "source_id": sid})
+    edge, = read(editorial(raw))["graph"]["edges"]
+    assert edge["evidence_count"] == edge["source_count"] == 5
+    assert [p["source_id"] for p in edge["passage_previews"]] == ["manual", "study-1", "study-2"]
+    second = edge["passage_previews"][1]
+    assert second["quote_truncated"] and second["quote"] == "📖" * 400 and second["locator"] == "page 1"
 
 
 def test_strict_schema_gate_distinguishes_unreviewed_specimen_leak_missing_witness_and_no_connections():
