@@ -988,10 +988,10 @@
       uri.rows=4;uri.spellcheck=false;
       const info=el("p","details"), cmds=el("details"), name=el("summary","","Reader tool call"), code=el("textarea","mono");
       code.readOnly=true;code.spellcheck=false;code.rows=6;code.setAttribute("aria-label","Reader tool call JSON");
-      const actions=el("div","actions"), copyCall=button("Copy tool call",()=>copy(code,true));
+      const hint=el("p","details"), actions=el("div","actions"), copyCall=button("Copy tool call",()=>copy(code,true));
       cmds.append(name,code,copyCall);
       actions.append(button("Copy reference",()=>copy(uri,false)));
-      body.append(source,approval,reference,info,actions,cmds);
+      body.append(source,approval,reference,info,actions,cmds,hint);
       function selected(){return options.find(t=>t.kind===source.querySelector("select").value);}
       function envelope(target) {
         const a=target.arguments, args={reference:a.reference,origin:a.origin};
@@ -1022,6 +1022,8 @@
         info.textContent=target.kind==="workspace" ? "Requires a Reader connected to this same editorial workspace." :
           target.kind==="native_domain" ? "Reads the Google data domain and its bindings. Registered UID · "+target.match.uid :
           "Reads the saved Google revision. Registered dataset · "+target.match.dataset;
+        hint.hidden=target.kind==="native_domain";
+        hint.textContent=hint.hidden ? "" : "The URI identifies the domain. Open Reader tool call to copy revision "+target.arguments.revision+" and the selected approval filter.";
         code.value=JSON.stringify(envelope(target),null,2);
       }
       if (host.canAskChat?.()) actions.append(button("Ask in chat",async () => {
@@ -1029,8 +1031,9 @@
         const target=selected(), request=envelope(target);
         let prompt="Use the Knowledge Catalog Reader tool "+JSON.stringify(request)+". ";
         if (target.kind==="publication") prompt+="Use the publication whose dataset is "+JSON.stringify(target.match.dataset)+
-          ". If the Reader returns multiple candidates, match this dataset and the writer confirmation "+JSON.stringify(target.match.writer_confirmation)+
-          " before continuing. Use the fingerprint supplied by the Reader for subsequent pages. ";
+          ". If the Reader returns multiple candidates, match this exact dataset, project, location and revision. "+
+          "If a candidate exposes its writer confirmation, verify it against "+JSON.stringify(target.match.writer_confirmation)+
+          ". Continue only with a unique matching candidate, using the fingerprint supplied by the Reader for subsequent pages. ";
         if (target.kind==="native_domain") prompt+="Check that the returned binding and UID match "+JSON.stringify(target.match)+" before using the bindings. ";
         if (target.kind==="workspace") prompt+="Use the same editorial workspace. If the Reader has no workspace connection, report that. ";
         prompt+=target.kind==="native_domain" ? "Show where its registered data can be consumed." :
