@@ -7,8 +7,15 @@ import jwt
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import ConfigDict
 
 SCOPE = "catalog.workspace"
+
+
+class HostedAuthSettings(AuthSettings):
+    """Advertise an issuer identifier exactly as it appears in the access token."""
+
+    model_config = ConfigDict(url_preserve_empty_path=True)
 
 
 class OperatorVerifier:
@@ -72,7 +79,7 @@ def cloud_settings(env):
     return {
         "stateless_http": True,
         "json_response": True,
-        "auth": AuthSettings(
+        "auth": HostedAuthSettings(
             issuer_url=issuer,
             resource_server_url=resource,
             required_scopes=[SCOPE],

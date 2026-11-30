@@ -655,6 +655,14 @@ def domain_tools(store, *, local_project_discovery=True):
 
 
 class DomainWorkspaceMCP(FastMCP):
+    async def list_tools(self):
+        tools = await super().list_tools()
+        if self.settings.auth is not None:
+            scheme = {"type": "oauth2", "scopes": self.settings.auth.required_scopes}
+            for tool in tools:
+                tool.meta = {**(tool.meta or {}), "securitySchemes": [scheme]}
+        return tools
+
     async def get_prompt(self, name, arguments=None):
         """Resolve saved prompt calls from earlier plugin versions."""
         if name == "comparar_dominios":

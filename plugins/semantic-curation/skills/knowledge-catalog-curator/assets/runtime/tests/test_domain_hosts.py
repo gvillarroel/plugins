@@ -28,12 +28,15 @@ from knowledge_catalog.domain_server import LEGACY_RESOURCE, RESOURCE, make_mcp
 from knowledge_catalog.domains import DomainStore
 
 
-async def check_protocol(reader, writer):
+async def check_protocol(reader, writer, *, hosted=False):
     async with ClientSession(reader, writer) as session:
         initialized = await session.initialize()
         assert initialized.serverInfo.name == "Knowledge Catalog Domains"
         assert initialized.capabilities.extensions["openai/mentions"] == {"searchTool": "mention_domains"}
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+        for tool in tools.values():
+            schemes = (tool.meta or {}).get("securitySchemes")
+            assert schemes == ([{"type": "oauth2", "scopes": [SCOPE]}] if hosted else None)
         assert set(tools) == {
             "mention_domains",
             "list_domains",
@@ -304,7 +307,7 @@ def test_cloud_protocol_and_operator_boundaries(tmp_path):
     env = {
         "KC_HOME": str(tmp_path),
         "KC_OAUTH_RESOURCE": "https://catalog.example.test/mcp",
-        "KC_OAUTH_ISSUER": "https://accounts.example.test/",
+        "KC_OAUTH_ISSUER": "https://accounts.example.test",
         "KC_OAUTH_SUBJECT": "operator",
         "KC_OAUTH_JWKS_URL": "https://accounts.example.test/jwks",
     }
@@ -337,6 +340,7 @@ def test_cloud_protocol_and_operator_boundaries(tmp_path):
             )
             meta = await client.get(address + "/.well-known/oauth-protected-resource/mcp")
             assert meta.json()["resource"] == env["KC_OAUTH_RESOURCE"]
+            assert meta.json()["authorization_servers"] == [env["KC_OAUTH_ISSUER"]]
             for args in ({"sub": "different-operator"}, {"aud": "other-resource"}, {"exp": 10}):
                 response = await client.post(
                     address + "/mcp", headers={"Authorization": "Bearer " + token(**args)}
@@ -348,7 +352,7 @@ def test_cloud_protocol_and_operator_boundaries(tmp_path):
             assert response.status_code == 403
             client.headers["Authorization"] = "Bearer " + token()
             async with streamable_http_client(address + "/mcp", http_client=client) as (reader, writer, _):
-                await check_protocol(reader, writer)
+                await check_protocol(reader, writer, hosted=True)
 
     app = make_mcp(DomainStore(tmp_path / "cloud.sqlite3"), **settings).streamable_http_app()
     with http_service(app) as address:
