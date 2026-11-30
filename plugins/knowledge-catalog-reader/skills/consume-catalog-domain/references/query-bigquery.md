@@ -31,7 +31,7 @@ with TemporaryDirectory() as folder:
     params.write_text(json.dumps(target["query_parameters"]), encoding="utf-8")
     subprocess.run(
         [shutil.which("bq") or "bq", "--project_id=" + project, "--location=" + location,
-         "--format=json", "query", "--use_legacy_sql=false",
+         "--format=json", "query", "--use_legacy_sql=false", "--nouse_cache",
          f"--maximum_bytes_billed={max_bytes}", "--parameter=" + str(params)],
         input=target["sql"], text=True, check=True,
     )
@@ -46,6 +46,7 @@ from google.cloud import bigquery
 
 config = bigquery.QueryJobConfig(
     use_legacy_sql=False,
+    use_query_cache=False,
     maximum_bytes_billed=max_bytes,
     query_parameters=[bigquery.ScalarQueryParameter.from_api_repr(p)
                       for p in target["query_parameters"]],
@@ -66,6 +67,7 @@ body = {
     "queryParameters": target["query_parameters"],
     "location": location,
     "useLegacySql": False,
+    "useQueryCache": False,
     "maximumBytesBilled": str(max_bytes),
 }
 Path("query.json").write_text(json.dumps(body), encoding="utf-8")

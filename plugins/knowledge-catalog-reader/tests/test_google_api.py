@@ -16,6 +16,25 @@ from google_api import GoogleAPIClient, GoogleAPIError
 URL = "https://dataplex.googleapis.com/v1/projects/reader-sample/locations/us-central1/entryGroups"
 
 
+@pytest.mark.parametrize("unexpected_cache", [False, True])
+def test_a_revoked_column_grant_never_returns_an_earlier_result(unexpected_cache):
+    def query(request):
+        body = json.loads(request.content)
+        if body.get("useQueryCache") is False and not unexpected_cache:
+            return httpx.Response(403, json={"error":{"errors":[{"reason":"accessDenied"}],
+                "message":"The caller lacks permission to read the requested column."}})
+        return httpx.Response(200, json={"jobComplete":True, "cacheHit":True,
+            "schema":{"fields":[{"name":"document","type":"STRING"}]}, "rows":[{"f":[{"v":"previous result"}]}]})
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(query)) as http:
+            with pytest.raises(GoogleAPIError) as err:
+                await GoogleAPIClient(http, cli=AsyncMock(return_value="current")).query(
+                    "reader-sample","us-east1","SELECT document FROM `reader-sample.test.documents`",[])
+        assert (err.value.status,err.value.reason)==((None,"UNEXPECTED_CACHED_RESULT") if unexpected_cache else (403,"accessDenied"))
+        assert "previous result" not in str(err.value)
+    asyncio.run(run())
+
+
 def test_gcloud_credential_refreshes_once_and_is_shared(monkeypatch):
     monkeypatch.delenv("GOOGLE_CLOUD_QUOTA_PROJECT", raising=False)
     async def run():
@@ -69,6 +88,7 @@ def test_queries_poll_decode_and_continue_in_original_location(monkeypatch):
                 body = json.loads(request.content)
                 assert request.method == "POST" and request.url.path.endswith("/reader-billing/queries")
                 assert body["parameterMode"] == "NAMED" and body["location"] == job["location"]
+                assert body["useQueryCache"] is False
                 return httpx.Response(200, json={"jobComplete": False, "jobReference": job})
             assert request.method == "GET" and request.url.path.endswith("/queries/unit-one")
             assert request.url.params["location"] == "us-central1"

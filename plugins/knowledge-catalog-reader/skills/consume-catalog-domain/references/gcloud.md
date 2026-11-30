@@ -6,6 +6,8 @@ The Reader can run with an authenticated Google Cloud CLI. It obtains an OAuth a
 
 Each MCP tool call or domain-resource read obtains an access token from the active gcloud configuration. Signing in, signing out or switching accounts takes effect on the next read. All Google requests for that read use one token. If Google rejects an expired token, the Reader discards the partial results and retries the read once with a renewed credential. An HTTP 403 retains Google's permission error.
 
+The Reader submits its editorial and document queries with `useQueryCache=false` so BigQuery evaluates current access to protected columns. BigQuery can charge for the bytes processed on repeated reads. Directory discovery and table metadata use their respective REST APIs. [BigQuery result caching and column-level access](https://docs.cloud.google.com/bigquery/docs/cached-results#impact_of_column-level_security)
+
 Set these environment variables on the process that launches the Reader. Claude Desktop accepts them in the server's `env` object. A remotely hosted Reader uses the gcloud configuration of its own process.
 
 | Setting | Effect |

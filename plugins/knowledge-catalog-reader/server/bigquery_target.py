@@ -46,6 +46,6 @@ def bigquery_target(data, domain, args):
         raise ValueError("Choose a valid BigQuery query project.")
     return {"table": table, "resource": dataset + "/tables/" + TABLE, "sql": sql, "parameters": parameters,
             "table_reference": {"projectId": project, "datasetId": dataset_id, "tableId": TABLE},
-            "location": data["location"], "query_parameters": typed,
+            "location": data["location"], "query_parameters": typed, "use_query_cache": False,
             "query_project": job_project, "query_endpoint": f"https://bigquery.googleapis.com/bigquery/v2/projects/{job_project}/queries",
             "console_url": "https://console.cloud.google.com/bigquery?" + console}

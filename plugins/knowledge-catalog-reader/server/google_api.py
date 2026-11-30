@@ -247,7 +247,8 @@ class GoogleAPIClient:
         if not PROJECT.fullmatch(job_project):
             raise ValueError("Choose a valid KC_READER_QUERY_PROJECT.")
         base = f"https://bigquery.googleapis.com/bigquery/v2/projects/{job_project}/queries"
-        body = {"query": sql, "useLegacySql": False, "parameterMode": "NAMED", "queryParameters": parameters,
+        # A cached result may outlive a policy-tag grant. Re-evaluate access when reading ledger rows or captured text.
+        body = {"query": sql, "useLegacySql": False, "useQueryCache": False, "parameterMode": "NAMED", "queryParameters": parameters,
                 "location": location, "timeoutMs": 10000, "requestId": str(uuid4())}
         rows, fields, seen = [], None, set()
         job_id = None
@@ -267,6 +268,9 @@ class GoogleAPIClient:
                         job_id = job["jobId"]
                     # jobs.query may return nonfatal warnings in errors along with a successful result.
                     if page.get("jobComplete"):
+                        if page.get("cacheHit") is True:
+                            raise GoogleAPIError("bigquery.googleapis.com", None, "UNEXPECTED_CACHED_RESULT",
+                                                 "BigQuery returned cached results for a read that requested current data access.")
                         fields = (page.get("schema") or {}).get("fields") or fields
                         for row in page.get("rows", []):
                             if not fields or len(row["f"]) != len(fields):

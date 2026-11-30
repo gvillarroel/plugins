@@ -32,6 +32,7 @@ def targets(mode="entry_group", args=OPTIONS, **updates):
 def test_clients_have_the_same_resource_and_named_types(mode):
     result = targets(mode, {**OPTIONS, "kind": "source"})
     bq = result["bigquery"]
+    assert bq["use_query_cache"] is False
     table = bq["table_reference"]
     assert bq["table"] == ".".join(table[k] for k in ("projectId", "datasetId", "tableId"))
     assert bq["resource"] == f"//bigquery.googleapis.com/projects/{PROJECT}/datasets/{table['datasetId']}/tables/{table['tableId']}"
