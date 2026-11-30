@@ -260,3 +260,151 @@ test("the citation validates the complete home and names the actual document sto
   }
   assert.ok(requests.every(request=>request.arguments.reference===selected.reference));
 });
+
+const digest = "ace0".repeat(16);
+const home = hosted("us-east1");
+const printed = "🟣".repeat(3999) + "A document\n\nField observations.";
+const entry = {...first.records[0], category:"source", source_reference_count:2,
+  read_record:{tool:"read_catalog_record"},source_references:[
+    {source_id:"observations",reference:article},
+    {source_id:"observations",source_title:"Field notebook",sha256:digest}]};
+
+function documentPage(a, selected=home) {
+  const characters = [...printed], stop = Math.min(a.offset+a.limit,characters.length);
+  const next = stop < characters.length ? stop : null;
+  return {state:"ready",domain:selected,origin:"google_snapshot",revision:7,approval_status:"pending",content_key:entry.content_key,
+    citation_index:a.citation_index,document:{source_id:"observations",title:"Field notebook",sha256:digest,
+      text_length:characters.length,document_id:"pinned-notebook",origin:"google_snapshot",revision:7},
+    text:characters.slice(a.offset,stop).join(""),limit:a.limit,offset:a.offset,next_offset:next,
+    next_page:next == null ? null : {server:"knowledge-catalog-reader",tool:"read_catalog_document",arguments:{...a,offset:next}}};
+}
+
+test("read the captured source inside the card, follow a Unicode page and return without losing the selection", async t=>{
+  const {frame,requests,urls} = await mount(t,{...first,domain:home,records:[entry]}, {reference:home.reference}, ({name,arguments:a})=>{
+    assert.equal(name,"read_catalog_document"); return documentPage(a);
+  },{width:375});
+  await frame.getByText(entry.label,{exact:true}).click();
+  assert.equal(await frame.getByRole("button",{name:"Read captured document"}).count(),1);
+  await frame.getByRole("button",{name:"Read captured document"}).click();
+  const articleRegion=frame.locator("article").filter({has:frame.getByRole("heading",{name:"Field notebook"})});
+  await articleRegion.getByText("Characters 1–4,000 of " + [...printed].length.toLocaleString("en-US"),{exact:true}).waitFor();
+  assert.ok(await articleRegion.getByRole("heading").evaluate(node=>node===document.activeElement));
+  assert.ok(await articleRegion.getByText("Google snapshot · Revision 7 · Pending record").isVisible());
+  await articleRegion.getByRole("button",{name:"Next"}).click();
+  await articleRegion.getByText("document Field observations.",{exact:true}).waitFor();
+  await articleRegion.getByRole("button",{name:"Previous"}).click();
+  await articleRegion.getByRole("button",{name:"Next"}).waitFor();
+  await frame.getByRole("button",{name:"Close document"}).click();
+  assert.ok(await frame.getByRole("button",{name:"Read captured document"}).evaluate(node=>node===document.activeElement));
+  assert.equal(await frame.getByLabel("Approval").inputValue(),"pending");
+  assert.equal(await frame.locator("html").evaluate(node=>node.scrollWidth<=innerWidth),true);
+  assert.deepEqual(requests.map(r=>r.arguments),[0,4000,0].map(offset=>({
+    reference:home.reference,project:home.project,revision:7,origin:"google",status:"pending",
+    content_key:entry.content_key,citation_index:1,offset,limit:4000})));
+  assert.deepEqual(urls,[]);
+});
+
+test("invalid document home, version, source, digest, range and continuation never paint returned text", async t=>{
+  const changes = [
+    x=>{x.domain=hosted("us-west1");}, x=>{x.domain=hosted("us-east1",false,"project-west");},
+    x=>{x.citation_index=0;}, x=>{x.approval_status="approved";}, x=>{x.revision++;},
+    x=>{x.document.sha256="b".repeat(64);}, x=>{x.document.source_id="other";},
+    x=>{x.document.origin="editorial_workspace";}, x=>{x.document.revision++;}, x=>{x.offset=2;},
+    x=>{x.next_page.arguments.citation_index=0;},x=>{x.next_page.tool="write_document";}
+  ];
+  const {frame}=await mount(t,{...first,domain:home,records:[entry]},{reference:home.reference},({arguments:a})=>{
+    const response = documentPage(a);
+    const change = changes.shift();
+    change(response);
+    return response;
+  });
+  await frame.getByText(entry.label,{exact:true}).click();
+  while (changes.length) {
+    await frame.getByRole("button",{name:"Read captured document"}).click();
+    await frame.getByRole("status").getByText(/does not match/).waitFor();
+    assert.equal(await frame.getByRole("heading",{name:"Field notebook"}).count(),0);
+  }
+});
+
+test("a pending document read cannot replace a newer selection, even when the reader reopens the same source", async t=>{
+  let release, started;
+  const slow=new Promise(r=>{release=r;}), sent=new Promise(r=>{started=r;});
+  let calls=0;
+  const {frame,page}=await mount(t,{...first,domain:home,records:[entry]},{reference:home.reference}, async ({arguments:a})=>{
+    const result=documentPage(a);
+    if (++calls===1) { started(); await slow; result.document.title="Obsolete title"; }
+    return result;
+  });
+  await frame.getByText(entry.label,{exact:true}).click();
+  await frame.getByRole("button",{name:"Read captured document"}).click();
+  await sent;
+  const west=hosted("us-west1");
+  await page.evaluate(([args,result])=>window.update(args,result),[{reference:west.reference},{...approved,domain:west}]);
+  await frame.getByText("No records match this filter at this revision.").waitFor();
+  await page.evaluate(([args,result])=>window.update(args,result),[{reference:home.reference},{...first,domain:home,records:[entry]}]);
+  await frame.getByText(entry.label,{exact:true}).click();
+  await frame.getByRole("button",{name:"Read captured document"}).click();
+  await frame.getByRole("heading",{name:"Field notebook"}).waitFor();
+  release();
+  await frame.getByRole("navigation",{name:"Document pages in characters"}).getByRole("button",{name:"Next"}).click();
+  await frame.getByRole("button",{name:"Previous",exact:true}).waitFor();
+  assert.equal(await frame.getByText("Obsolete title",{exact:true}).count(),0);
+});
+
+test("read a Google definition in its row with the approval and project that produced it", async t=>{
+  const definition = {...entry,content_key:"topic/research/concept/observation",label:"Observation",category:"concept"};
+  let calls=0;
+  const {frame,requests}=await mount(t,{...first,domain:home,records:[definition]},{reference:home.reference},({name,arguments:a})=>{
+    assert.equal(name,"read_catalog_record");
+    return {state:"ready",domain:home,revision:7,origin:"google_snapshot",approval_status:"pending",content_key:a.content_key,
+      label:definition.label,category:calls++===0 ? "wrong" : "concept",description:"An event recorded at its source.",
+      value:{scope:"Field research"}};
+  });
+  await frame.getByText(definition.label,{exact:true}).click();
+  await frame.getByRole("button",{name:"Read definition"}).click();
+  await frame.getByRole("status").getByText("The response does not match the selected record.").waitFor();
+  assert.equal(await frame.getByText("An event recorded at its source.").count(),0);
+  await frame.getByRole("button",{name:"Read definition"}).click();
+  await frame.getByText("An event recorded at its source.").waitFor();
+  await frame.getByText("Catalog value",{exact:true}).click();
+  assert.ok(await frame.getByText(/"scope": "Field research"/).isVisible());
+  assert.deepEqual(requests[1].arguments,{reference:home.reference,project:home.project,revision:7,
+    origin:"google",status:"pending",content_key:definition.content_key});
+});
+
+test("changing the citation number supersedes its pending read and opens the chosen capture",async t=>{
+  const row={...entry,source_reference_count:17,next_reference_offset:2,read_citation:{tool:"read_catalog_citation"}};
+  let resolveFirst, markSent;
+  const pending=new Promise(r=>{resolveFirst=r;}), sent=new Promise(r=>{markSent=r;});
+  const {frame,requests}=await mount(t,{...first,domain:home,records:[row]},{reference:home.reference},async ({name,arguments:a})=>{
+    if (name==="read_catalog_document") return documentPage(a);
+    if (a.citation_index===2) { markSent(); await pending; }
+    return {state:"ready",domain:home,origin:"google_snapshot",revision:7,approval_status:"pending",content_key:row.content_key,
+      citation_index:a.citation_index,citation:{source_id:"observations",sha256:digest,locator:"Introduction"},
+      document_passage:{state:"verified",origin:"google_snapshot",quote_offset:10,excerpt:"Witness " + (a.citation_index+1)}};
+  });
+  await frame.getByText(row.label,{exact:true}).click();
+  await frame.getByRole("button",{name:"Read cited passage"}).click();
+  await sent;
+  await frame.getByRole("spinbutton",{name:"Citation"}).fill("14");
+  await frame.getByRole("button",{name:"Read cited passage"}).click();
+  await frame.getByText("Witness 14",{exact:true}).waitFor();
+  resolveFirst();
+  await frame.getByRole("status").filter({hasText:"Witness 14"}).getByRole("button",{name:"Read captured document"}).click();
+  await frame.getByRole("heading",{name:"Field notebook"}).waitFor();
+  assert.equal(requests.at(-1).arguments.citation_index,13);
+  assert.equal(await frame.getByText("Witness 3",{exact:true}).count(),0);
+});
+
+test("a dark compact host labels a workspace capture and the separate published record revision",async t=>{
+  const {frame}=await mount(t,{...first,records:[entry]},{reference:domain.reference},({arguments:a})=>{
+    const result=documentPage(a,domain);
+    result.document={...result.document,origin:"editorial_workspace",revision:domain.revision};
+    return result;
+  },{width:320,theme:"dark",open:false});
+  await frame.getByText(entry.label,{exact:true}).click();
+  await frame.getByRole("button",{name:"Read captured document"}).click();
+  await frame.getByText("Editorial workspace · Revision 8 · Pending record (revision 7)").waitFor();
+  assert.equal(await frame.locator("html").evaluate(node=>node.scrollWidth<=innerWidth),true);
+  assert.equal(await frame.getByRole("button",{name:"Open example.org"}).count(),0);
+});
