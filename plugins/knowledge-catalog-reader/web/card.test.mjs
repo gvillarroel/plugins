@@ -983,6 +983,35 @@ test("map numbers open the exact record kind and approval state in the chosen co
   }
 });
 
+test("taxonomy hierarchy follows only asserted broader links and opens the record supporting each branch",async t=>{
+  const classification=(id,label,broader,subtype="Classification")=>({content_key:"record/taxonomy/"+id,label,
+    category:"taxonomy",approval_status:"pending",source_references:[],
+    taxonomy_link:{id,subtype,state:broader ? "asserted" : "no_broader_assertion",...(broader && {broader_id:broader})}});
+  const rows=[classification("ability","Memory ability"),classification("abstain","Abstention","ability","Evaluation ability"),
+    classification("outside","External parent","other"),classification("cycle-a","Cycle A","cycle-b"),classification("cycle-b","Cycle B","cycle-a"),
+    {...classification("old","No value"),taxonomy_link:{state:"value_unavailable"}}];
+  const data={...first,filters:{kind:"taxonomy",status:"pending"},records:rows,total:rows.length,limit:rows.length,
+    offset:0,next_offset:null,next_page:null};
+  const {frame,page,requests}=await mount(t,data,{reference:domain.reference,kind:"taxonomy",status:"pending"},()=>{throw Error("Unexpected read");});
+  await frame.getByText("4 recorded broader links · 1 record with no broader assertion in this approval state.").waitFor();
+  await frame.getByText("2 classifications belong to a cyclic branch.",{exact:false}).waitFor();
+  assert.equal(await frame.locator(".classification-tree li > ul .taxonomy-term").allTextContents().then(xs=>xs.join()),"Abstention");
+  await frame.getByRole("button",{name:"Abstention",exact:true}).click();
+  assert.equal(await frame.locator("summary:focus").textContent(),"Abstention");
+  await frame.getByText("record/taxonomy/abstain").waitFor();
+  await frame.getByText("Broader records outside this approval state").click();
+  await frame.getByText("Broader record: other").waitFor();
+  assert.equal(requests.length,0);
+  await page.evaluate(([args,data])=>window.update(args,data),[{kind:"taxonomy",status:"pending"},{...data,total:9,next_offset:6}]);
+  await frame.getByText("4 recorded broader links · 1 record with no broader assertion on this page.").waitFor();
+  await page.evaluate(([args,data])=>window.update(args,data),[{kind:"taxonomy",status:"all"},{...data,filters:{kind:"taxonomy",status:"all"}}]);
+  await frame.getByText("Choose Approved or Pending to see the broader links recorded in that state.").waitFor();
+  assert.equal(await frame.locator(".classification-tree").count(),0);
+  await page.evaluate(([args,data])=>window.update(args,data),[{kind:"taxonomy",status:"pending"},{...data,origin:"editorial_workspace",targets:{mcp:{}}}]);
+  await frame.getByText(/Local workspace/).waitFor();
+  assert.equal(await frame.getByRole("heading",{name:"Taxonomy hierarchy"}).count(),0);
+});
+
 test("approval counts show projection and navigate the selected pending category, with nested back and focus",async t=>{
   const initial={...first,domain:home,read_counts:countsRead};
   const {frame,requests}=await mount(t,initial,{reference:home.reference},({name,arguments:a})=>{

@@ -32,6 +32,8 @@ The Google directory map counts editorial records by approval state for each pub
 
 Choose **Compare with another publication** to open two inventories side by side. Each column keeps its own project, region, revision and physical publication. **Full approval counts** shows additions, changes, removals and the projected totals. A workspace connection opens the current editorial review and identifies it as **Local workspace**.
 
+Open the approved or pending **Taxonomy records** number to see its hierarchy. The card uses the broader target stored in each classification's published value and shows its recorded subtype. Select a term to open the exact record and its evidence. The summary identifies page-limited totals, unreadable classifications, cycles and parent records outside the current page or approval state.
+
 ### Claude Code
 
 ```sh

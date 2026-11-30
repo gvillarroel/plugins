@@ -1354,6 +1354,77 @@ function graphView(data) {
   root.append(controls,viewport,inspector,source);
 }
 
+function taxonomyHierarchy(data, rows) {
+  if (data.origin!=="google_snapshot" || data.filters.kind!=="taxonomy" || !rows.size) return null;
+  const section=el("section",null,"taxonomy-hierarchy");
+  section.append(el("h2","Taxonomy hierarchy"));
+  if (data.filters.status==="all") {
+    section.append(el("p","Choose Approved or Pending to see the broader links recorded in that state.","muted"));
+    return section;
+  }
+  const nodes=new Map(), roots=[], outside=[], children=new Map(), slug=/^[a-z][a-z0-9-]{0,62}$/;
+  let unavailable=0, assertions=0;
+  for (const [record,opener] of rows) {
+    const link=record.taxonomy_link;
+    if (!link || ["deleted","value_unavailable","invalid_broader"].includes(link.state)) { unavailable++; continue; }
+    if (record.category!=="taxonomy" || record.approval_status!==data.filters.status || typeof link.id!=="string" || !slug.test(link.id)
+        || record.content_key!=="record/taxonomy/"+link.id || nodes.has(link.id)
+        || !["no_broader_assertion","asserted"].includes(link.state)
+        || (link.state==="asserted" ? typeof link.broader_id!=="string" || !slug.test(link.broader_id) : link.broader_id!=null))
+      throw Error("A classification does not match this taxonomy page.");
+    nodes.set(link.id,{record,opener,link});
+  }
+  for (const node of nodes.values()) {
+    const parent=node.link.broader_id;
+    if (!parent) { roots.push(node); continue; }
+    assertions++;
+    if (nodes.has(parent)) {
+      if (!children.has(parent)) children.set(parent,[]);
+      children.get(parent).push(node);
+    } else outside.push(node);
+  }
+  const complete=data.offset===0 && data.total===rows.size && data.next_offset==null;
+  const qualifier=complete ? " in this approval state." : " on this page.";
+  if (nodes.size) section.append(el("p",assertions+" recorded broader "+(assertions===1 ? "link" : "links")+" · "+roots.length+
+    " "+(roots.length===1 ? "record" : "records")+" with no broader assertion"+qualifier));
+  if (unavailable) section.append(el("p",unavailable+(unavailable===1 ? " record has" : " records have")+
+    " no usable classification value"+qualifier,"muted"));
+  const ordered=items=>items.sort((a,b)=>a.record.label.localeCompare(b.record.label) || a.link.id.localeCompare(b.link.id));
+  const visited=new Set();
+  function branch(node) {
+    visited.add(node.link.id);
+    const li=el("li"), select=action(node.record.label,()=>{
+      node.opener.open=true;
+      node.opener.querySelector("summary").focus();
+    },"taxonomy-term");
+    li.append(select);
+    if (node.link.subtype) li.append(el("small",node.link.subtype,"muted"));
+    const childNodes=children.get(node.link.id);
+    if (childNodes) {
+      const list=el("ul");
+      for (const child of ordered(childNodes)) list.append(branch(child));
+      li.append(list);
+    }
+    return li;
+  }
+  const tree=el("ul",null,"classification-tree");
+  for (const node of ordered(roots)) tree.append(branch(node));
+  if (tree.childElementCount) section.append(tree);
+  if (outside.length) {
+    const other=el("ul",null,"classification-tree");
+    for (const node of ordered(outside)) {
+      const li=branch(node); li.prepend(el("small","Broader record: "+node.link.broader_id,"muted")); other.append(li);
+    }
+    section.append(details(complete ? "Broader records outside this approval state" : "Broader records outside this page",other));
+  }
+  if (visited.size!==nodes.size) {
+    const cyclic=nodes.size-visited.size;
+    section.append(el("p",cyclic+(cyclic===1 ? " classification belongs" : " classifications belong")+
+      " to a cyclic branch. Open the records below.","muted"));
+  }
+  return section;
+}
+
 function ready(data) {
   const google = data.origin === "google_snapshot";
   if (detailReturn) addBack(); else backToDirectory();
@@ -1398,11 +1469,12 @@ function ready(data) {
   label.append(filter); bar.append(label); section.append(bar);
   if (!data.records.length) section.append(el("p", data.total ? "This page has no records." : "No records match this filter at this revision.", "muted"));
   else {
-    const list = el("ul", null, "rows");
+    const list = el("ul", null, "rows"), taxonomy=new Map();
     for (const record of data.records) {
       const item = el("li");
       const title = data.filters.status === "all" ? record.label + " · " + record.approval_status : record.label;
       const row = details(title);
+      if (data.filters.kind==="taxonomy") taxonomy.set(record,row);
       row.addEventListener("toggle", () => {
         if (row.open && row.children.length === 1) {
           if (record.approval_status === "pending" && record.change) row.append(el("p", "Pending · " +
@@ -1423,6 +1495,8 @@ function ready(data) {
       }
       list.append(item);
     }
+    const hierarchy=taxonomyHierarchy(data,taxonomy);
+    if (hierarchy) section.append(hierarchy);
     section.append(list);
   }
   const next = data.next_page?.tool === read ? data.next_page.arguments : null;

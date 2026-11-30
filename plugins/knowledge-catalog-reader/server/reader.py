@@ -427,6 +427,35 @@ def _checked_identity(row, cloud, args, revision):
     return state, category, row["content_key"] if cloud else row["key"]
 
 
+def _taxonomy_link(row):
+    """Project the broader assertion on this stored version of a classification."""
+    if row.get("change") == "deleted":
+        return {"state": "deleted"}
+    value = row.get("value")
+    if value is None:
+        return {"state": "value_unavailable"}
+    raw = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    if hashlib.sha256(raw).hexdigest() != row.get("content_sha256"):
+        raise ValueError("The taxonomy record differs from its recorded SHA-256.")
+    item = value[0] if isinstance(value, list) and value else None
+    if (not isinstance(item, dict) or item.get("domain_id") != row["domain_id"] or item.get("kind") != "taxonomy"
+            or not isinstance(item.get("id"), str) or not DOMAIN_ID.fullmatch(item["id"])
+            or row["content_key"] != "record/taxonomy/" + item["id"]):
+        raise ValueError("The taxonomy record does not belong to the selected domain and content key.")
+    evidence = item.get("evidence") or {}
+    if not isinstance(evidence, dict):
+        return {"state": "value_unavailable"}
+    link = {"state": "no_broader_assertion", "id": item["id"]}
+    if isinstance(item.get("subtype"), str) and item["subtype"]:
+        link["subtype"] = item["subtype"]
+    if evidence.get("relation") == "broader":
+        parent = evidence.get("target_id")
+        if not isinstance(parent, str) or not DOMAIN_ID.fullmatch(parent):
+            return {"state": "invalid_broader"}
+        link.update(state="asserted", broader_id=parent)
+    return link
+
+
 async def consumption(call, reference, project=None, revision=None, status="approved", kind=None, limit=25, offset=0,
                       origin="auto", expected_publication=None):
     """Locate an exact domain's data, approval-filtered records and source references."""
@@ -488,6 +517,8 @@ async def consumption(call, reference, project=None, revision=None, status="appr
             scope["project"] = domain["project"]
         if cloud:
             record["read_record"] = _tool("read_catalog_record", scope, server="knowledge-catalog-reader")
+            if category == "taxonomy" and kind == "taxonomy":
+                record["taxonomy_link"] = _taxonomy_link(row)
             if category == "analysis" and not deleted:
                 record["read_graph"] = _tool("read_catalog_graph", scope, server="knowledge-catalog-reader")
         if pins:

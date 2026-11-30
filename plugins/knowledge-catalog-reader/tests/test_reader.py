@@ -76,6 +76,36 @@ def consume(catalog, ref="alpha", **args):
     return asyncio.run(consumption(catalog, ref, **args))
 
 
+def test_taxonomy_uses_its_reviewed_value_and_keeps_absent_parents_and_legacy_values_explicit():
+    def classification(key, evidence, state="pending", change="added"):
+        item = dict(domain_id="alpha", kind="taxonomy", id=key, title=key, subtype="Research focus", evidence=evidence)
+        return {**book(state, item, change), "content_key": "record/taxonomy/" + key,
+                "category": "taxonomy", "content_sha256": digest(item)}
+
+    root = classification("root", {})
+    broader = classification("child", {"relation": "broader", "target_id": "outside"})
+    related = classification("related", {"relation": "related", "target_id": "root"})
+    malformed = classification("invalid", {"relation": "broader", "target_id": "../neighbor"})
+    archived = {**classification("retained", {}, "approved", None), "value": None}
+    deleted = {**classification("retired", {}, change="deleted"), "value": None, "content_sha256": None}
+    source = Catalog(cloud(root, broader, related, malformed, archived, deleted))
+    answer = consume(source, kind="taxonomy", status="all", origin="google", revision=8)
+    assert [r["taxonomy_link"]["state"] for r in answer["records"]] == [
+        "no_broader_assertion", "asserted", "no_broader_assertion", "invalid_broader", "value_unavailable", "deleted"]
+    assert answer["records"][1]["taxonomy_link"] == {
+        "state": "asserted", "id": "child", "subtype": "Research focus", "broader_id": "outside"}
+    assert "broader_id" not in answer["records"][2]["taxonomy_link"]
+    assert not any(r.get("taxonomy_link") for r in consume(source, kind="all", status="all")["records"])
+    assert [name for name, _ in source.calls] == ["list_domains", "read_google_domain_content"] * 2
+
+    with pytest.raises(ValueError, match="recorded SHA-256"):
+        consume(Catalog(cloud({**broader, "content_sha256": "a" * 64})), kind="taxonomy", status="pending")
+    bad = deepcopy(broader)
+    bad["value"][0]["domain_id"] = "beta"
+    with pytest.raises(ValueError, match="selected domain"):
+        consume(Catalog(cloud(bad)), kind="taxonomy", status="pending")
+
+
 @pytest.mark.parametrize("ref", ["Science", "  SCIENCE  "])
 def test_duplicate_title_requires_a_choice_and_preserves_project(ref):
     catalog = Catalog(cloud(book()))
