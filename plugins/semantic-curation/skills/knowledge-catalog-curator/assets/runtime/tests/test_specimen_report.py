@@ -108,9 +108,9 @@ def test_report_shows_scoped_cases_and_links_to_source_and_definition(tmp_path):
     assert any("/Dest" in entry for entry in links)
     target_id = page.indirect_reference.idnum
     domain_map = pdf.pages[sections["Domain map"]]
-    assert sections["Ontology schema"] == 0
+    assert sections["Domain context"] == 0 < sections["Ontology schema"] < sections["Domain map"]
     assert domain_map.indirect_reference.idnum in {
-        a.get_object()["/Dest"][0].idnum for a in pdf.pages[0]["/Annots"] if "/Dest" in a.get_object()
+        a.get_object()["/Dest"][0].idnum for a in pdf.pages[sections["Ontology schema"]]["/Annots"] if "/Dest" in a.get_object()
     }
     assert any(
         entry.get_object().get("/Dest", [None])[0].idnum == target_id
@@ -155,7 +155,9 @@ def test_schema_pages_exclude_focused_specimen_and_scoped_relationship(tmp_path)
     pdf = PdfReader(BytesIO(build_domain_report(approved_fixture(snapshot), include_specimens=True)))
     pages = [" ".join(page.extract_text().split()) for page in pdf.pages]
     sections = {entry.title: pdf.get_destination_page_number(entry) for entry in flat_outline(pdf)}
-    assert "3 concepts omitted." in pages[0] and "Graph omissions" in pages[0]
+    assert sections["Domain context"] == 0 < sections["Graph omissions"]
+    omissions_page = pages[sections["Graph omissions"]]
+    assert "3 concepts omitted." in omissions_page and "Graph omissions" in omissions_page
     assert "Ontology schema" not in sections
     opening = " ".join(pages[: sections["Evidence by subject"]])
     assert "Worker" in opening
