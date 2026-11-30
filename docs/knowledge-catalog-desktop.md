@@ -68,6 +68,10 @@ In hosts with an MCP prompt picker, select the Reader or the editorial connector
 3. Open a new **Chat**, enable the extension in the connector picker, and ask **“Use Knowledge Catalog Reader's open_catalog_reader tool and show its interactive card.”** The initial card opens before Google sign-in.
 4. To browse Google, sign in with `gcloud auth login` on the computer running this extension. In the card select **Connection → Google publications**, choose from **Available projects** and enter the **Location**, then select **Browse domains**. Your Google account needs access to the domain's catalog and dataset. In the extension settings you can save defaults or supply the full path to gcloud when the desktop app cannot find it.
 
+If Claude says `open_catalog_reader` is unavailable, open **+ > Connectors** in the chat and look for **Knowledge Catalog Reader**. The Domains tool `list_domains` belongs to a separate extension.
+
+If Reader is missing after installation or a change to `claude_desktop_config.json`, use **File > Exit** on Windows or **Quit Claude** on macOS, relaunch Claude Desktop and open a fresh chat. If Reader is still missing, check its status and logs in **Settings > Desktop app > Extensions > Manage**. When Claude asks to use `open_catalog_reader`, **Allow once** authorizes Claude to call the tool for that request.
+
 For the editorial workspace, enable the Domains extension and ask **“Use the catalog-domains list_domains tool and show the interactive domain map.”** An empty directory is a valid first screen. Select **Open published domains** to prepare a project-scoped request for the Reader. Enable the Reader in that chat to carry out the request.
 
 [Claude Desktop extension settings](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) · [Google access and IAM](../plugins/knowledge-catalog-reader/skills/consume-catalog-domain/references/gcloud.md)
