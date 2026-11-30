@@ -1,6 +1,6 @@
 {
   "name": "semantic-curation",
-  "version": "1.49.0",
+  "version": "1.50.0",
   "description": "Manage distinct Knowledge Catalog domains, curate ontologies and sources, and build and query Semantic OKF snapshots and entity graphs.",
   "author": {
     "name": "Gerardo Villarroel"
