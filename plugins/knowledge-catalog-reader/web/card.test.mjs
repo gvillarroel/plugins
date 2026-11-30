@@ -408,3 +408,128 @@ test("a dark compact host labels a workspace capture and the separate published 
   assert.equal(await frame.locator("html").evaluate(node=>node.scrollWidth<=innerWidth),true);
   assert.equal(await frame.getByRole("button",{name:"Open example.org"}).count(),0);
 });
+
+const snapshotDataset = "//bigquery.googleapis.com/projects/catalog-east/datasets/kc_research_r7_bac012345678";
+const analysis = "topic/field-science/analysis";
+const scope = {reference:home.reference,project:home.project,revision:7};
+const graphArgs = {...scope,content_key:analysis,origin:"google",status:"pending"};
+function graphFixture() {
+  return {state:"ontology_graph",domain:home,revision:7,status:"pending",approval_status:"pending",origin:"google_snapshot",
+    approval_scope:"analysis_record",content_key:analysis,storage:{table:snapshotDataset+"/tables/editorial_content_v1",sha256:digest},
+    graph:{nodes:[{id:"observation",label:"Observation",definition:"A recorded event."},{id:"source",label:"Source"},
+      {id:"capture",label:"Capture"},{id:"standalone",label:"Unlinked concept"}],
+    edges:[{from_id:"observation",predicate:"uses",to_id:"source",evidence_count:2},
+      {from_id:"source",predicate:"supports",to_id:"observation"},
+      {from_id:"source",predicate:"has-version",to_id:"capture"},
+      {from_id:"capture",predicate:"refines",to_id:"capture"}],summary:{node_count:4,edge_count:4,omitted_node_count:2}}};
+}
+function assetPage(offset=0) {
+  const id=offset ? "editorial_content_v1" : "ontologies", next=offset ? null : 1;
+  return {state:"catalog_assets",domain:home,revision:7,origin:"google_bigquery_metadata",dataset:snapshotDataset,
+    assets:[{table_id:id,classification:offset ? "editorial_content" : "source_ontologies",table_type:"TABLE",
+      resource:snapshotDataset+"/tables/"+id,description:offset ? "Domain contents." : "Aligned source graphs.",
+      approval_semantics:offset ? "content_status" : "not_asserted",console_url:"https://somewhere.example/ignored"}],
+    offset,limit:1,total:2,next_offset:next,next_page:next==null ? null : {tool:"list_catalog_assets",arguments:{...scope,limit:1,offset:next}}};
+}
+const analysisRow={...entry,label:"Field science analysis",content_key:analysis,category:"analysis",
+  read_graph:{tool:"read_catalog_graph",arguments:graphArgs,server:"knowledge-catalog-reader"}};
+
+test("the analysis row opens its directed ontology, preserves each edge and returns to the exact record",async t=>{
+  const {frame,requests}=await mount(t,{...first,domain:home,records:[analysisRow]},{reference:home.reference},()=>graphFixture());
+  await frame.getByText(analysisRow.label,{exact:true}).click();
+  await frame.getByRole("button",{name:"Open ontology graph"}).click();
+  const svg=frame.locator("svg.kc-graph");
+  await svg.waitFor();
+  assert.equal(requests[0].name,"read_catalog_graph"); assert.deepEqual(requests[0].arguments,graphArgs);
+  assert.equal(await svg.locator("[data-node]").count(),4);
+  assert.equal(await svg.locator("[data-edge]").count(),4);
+  assert.equal(await svg.locator("path[marker-end]").count(),4);
+  assert.ok(await frame.getByText("Pending analysis",{exact:true}).isVisible());
+  const node=svg.getByRole("button",{name:"Observation",exact:true});
+  await node.focus(); await node.press("Enter");
+  await frame.getByText("A recorded event.",{exact:true}).waitFor();
+  const relation=frame.locator(".graph-inspector").getByRole("button",{name:"Observation → uses → Source"});
+  await relation.focus(); await relation.press("Enter");
+  await frame.getByRole("heading",{name:"Directed relationship"}).waitFor();
+  assert.ok(await frame.getByText("2 evidence references",{exact:true}).isVisible());
+  await frame.locator(".graph-inspector").getByRole("button",{name:"Source"}).click();
+  assert.equal(await frame.getByLabel("Concept",{exact:true}).inputValue(),"source");
+  await svg.getByRole("button",{name:"Capture → refines → Capture"}).focus();
+  await svg.getByRole("button",{name:"Capture → refines → Capture"}).press("Space");
+  await frame.getByText("→ refines →",{exact:true}).waitFor();
+  await frame.getByRole("button",{name:"Back to records"}).click();
+  const back=frame.getByRole("button",{name:"Open ontology graph"});
+  assert.ok(await back.evaluate(n=>n===document.activeElement));
+  assert.ok(await back.isEnabled());
+});
+
+test("a direct graph tool result exposes fit, pan, zoom and a keyboard alternative on compact hosts",async t=>{
+  const {frame,page}=await mount(t,graphFixture(),graphArgs,()=>{throw Error("The graph should operate locally.");},{width:375,theme:"dark"});
+  const viewport=frame.locator("svg.kc-graph"), transform=()=>viewport.locator(":scope > g").getAttribute("transform");
+  const initial=await transform();
+  await frame.getByRole("button",{name:"Zoom in"}).click();
+  assert.notEqual(await transform(),initial);
+  await viewport.focus(); await viewport.press("Home"); assert.equal(await transform(),initial);
+  await viewport.press("ArrowRight"); assert.notEqual(await transform(),initial);
+  await frame.getByRole("button",{name:"Fit graph"}).click();
+  const box=await viewport.boundingBox(), x=box.x+box.width/2, y=box.y+7;
+  await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move(x+30,y+12); await page.mouse.up();
+  assert.notEqual(await transform(),initial);
+  await frame.getByLabel("All predicates").uncheck();
+  assert.equal(await viewport.locator(".graph-edge.named").count(),0);
+  await frame.getByLabel("Concept",{exact:true}).selectOption("capture");
+  assert.equal(await viewport.locator(".graph-edge.named").count(),2);
+  await frame.getByLabel("Concept",{exact:true}).selectOption("standalone");
+  assert.ok(await frame.getByText("No relationships are recorded for this concept.").isVisible());
+  assert.equal(await frame.locator("html").evaluate(node=>node.scrollWidth<=innerWidth),true);
+});
+
+test("graph reads isolate the analysis, home, decision, storage and endpoint references",async t=>{
+  const bad=[
+    g=>{g.content_key="topic/other/analysis";},g=>{g.domain=hosted("us-west1");},g=>{g.revision=6;},
+    g=>{g.status="approved";},g=>{g.approval_scope="node";},g=>{g.storage.sha256="missing";},
+    g=>{g.storage.table=g.storage.table.replace("kc_research_r7","kc_other_r7");},
+    g=>{g.graph.edges[0].to_id="other";},g=>{g.graph.nodes.push(g.graph.nodes[0]);},g=>{g.graph.summary.edge_count=22;}
+  ];
+  const {frame}=await mount(t,{...first,domain:home,records:[analysisRow]},{reference:home.reference},()=>{
+    const result=graphFixture(); bad.shift()(result); return result;
+  });
+  await frame.getByText(analysisRow.label,{exact:true}).click();
+  while (bad.length) {
+    await frame.getByRole("button",{name:"Open ontology graph"}).click();
+    await frame.getByRole("status").getByText(/selected|graph|analysis/i).waitFor();
+    assert.equal(await frame.locator("svg.kc-graph").count(),0);
+    assert.ok(await frame.getByRole("button",{name:"Open ontology graph"}).isVisible());
+  }
+});
+
+test("assets page by revision, open the verified BigQuery target and preserve the prior record filter",async t=>{
+  const args={...scope,limit:1,offset:0};
+  const {frame,requests,urls}=await mount(t,{...first,domain:home,read_assets:{tool:"list_catalog_assets",arguments:args}},
+    {reference:home.reference},({arguments:a})=>assetPage(a.offset));
+  await frame.getByRole("button",{name:"Browse catalog assets"}).click();
+  await frame.getByText("ontologies",{exact:true}).click();
+  assert.ok(await frame.getByText("Table membership does not establish record approval.").isVisible());
+  await frame.getByRole("button",{name:"Open table in BigQuery"}).click();
+  await frame.getByRole("button",{name:"Next",exact:true}).click();
+  await frame.getByText("editorial_content_v1",{exact:true}).click();
+  assert.equal(new URL(urls[0]).hostname,"console.cloud.google.com");
+  assert.equal(new URL(urls[0]).searchParams.get("d"),"kc_research_r7_bac012345678");
+  assert.equal(new URL(urls[0]).searchParams.get("t"),"ontologies");
+  assert.ok(await frame.getByText("Approval is recorded on individual rows.").isVisible());
+  await frame.getByRole("button",{name:"Previous",exact:true}).click();
+  await frame.getByRole("button",{name:"Back to records"}).click();
+  assert.equal(await frame.getByLabel("Approval").inputValue(),"pending");
+  assert.ok(await frame.getByRole("button",{name:"Browse catalog assets"}).evaluate(n=>n===document.activeElement));
+  assert.deepEqual(requests.map(r=>r.arguments),[0,1,0].map(offset=>({...args,offset})));
+});
+
+test("direct asset results refuse another project and an unscoped page continuation",async t=>{
+  const wrong=assetPage(); wrong.assets[0].resource=wrong.assets[0].resource.replace(home.project,"other-project");
+  const {frame,page}=await mount(t,wrong,{...scope,limit:1,offset:0},()=>assetPage(1));
+  assert.ok(await frame.getByRole("heading",{name:"Catalog read unavailable"}).isVisible());
+  const invalid=assetPage(); invalid.next_page.arguments.revision=8;
+  await page.evaluate(([a,r])=>window.update(a,r),[{...scope,limit:1,offset:0},invalid]);
+  await frame.getByRole("status").getByText("The next asset page belongs to a different snapshot.").waitFor();
+  assert.equal(await frame.getByRole("button",{name:"Next"}).count(),0);
+});

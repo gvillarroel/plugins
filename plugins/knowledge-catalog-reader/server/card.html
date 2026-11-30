@@ -45,6 +45,26 @@
     blockquote { color:var(--ink); }
     #status { margin:0 auto; max-width:960px; padding:0 16px 8px; color:var(--quiet); }
     #status:empty { display:none; }
+    .graph-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0 8px; }
+    .graph-tools select { max-width:min(52vw,260px); }
+    .kc-graph { display:block; width:100%; height:auto; min-height:230px; max-height:540px; background:var(--muted);
+      border:1px solid var(--line); border-radius:8px; touch-action:none; cursor:grab; }
+    .kc-graph:active { cursor:grabbing; }
+    .graph-node,.graph-edge { cursor:pointer; }
+    .graph-node rect { fill:var(--paper); stroke:var(--quiet); stroke-width:1.4; }
+    .graph-node text,.graph-edge text { text-anchor:middle; fill:var(--ink); pointer-events:none; }
+    .graph-node text { font-weight:600; font-size:13px; }
+    .graph-node[aria-pressed="true"] rect,.graph-node:focus-visible rect { stroke:var(--accent); stroke-width:3; fill:var(--active); }
+    .graph-edge .edge-line { stroke:var(--quiet); stroke-width:1.6; fill:none; pointer-events:none; }
+    .graph-edge .edge-hit { stroke:transparent; stroke-width:15; fill:none; }
+    .graph-edge.active .edge-line,.graph-edge:focus-visible .edge-line { stroke:var(--accent); stroke-width:2.4; }
+    .kc-graph.has-selection .graph-edge:not(.active):not(:focus-visible) .edge-line { opacity:.45; }
+    .graph-edge text { visibility:hidden; font-size:12px; paint-order:stroke; stroke:var(--muted); stroke-width:4; stroke-linejoin:round; }
+    .graph-edge.named text,.graph-edge:hover text,.graph-edge:focus-visible text { visibility:visible; }
+    .graph-inspector:not(:empty) { border-left:3px solid var(--accent); padding:4px 0 4px 12px; }
+    .graph-inspector:empty { display:none; }
+    .graph-inspector ul { list-style:none; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
+    .graph-inspector + details { margin-top:12px; }
   </style>
 </head>
 <body>

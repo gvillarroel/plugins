@@ -7,8 +7,10 @@ const find = "find_catalog_domains";
 const read = "get_domain_consumption";
 const documentTool = "read_catalog_document";
 const recordTool = "read_catalog_record";
+const graphTool = "read_catalog_graph", assetsTool = "list_catalog_assets";
 let view, busy = false, ticket = 0, input = {}, hostInput = {};
 let directoryReturn;
+let detailReturn;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -63,6 +65,21 @@ function checkScope(data, args) {
     return;
   }
   const native = data?.state === "native_domain";
+  if (data?.state === "ontology_graph" || data?.state === "catalog_assets") {
+    if (!matchesDomain(data.domain, args, false) || !Number.isSafeInteger(data.revision) || data.revision < 1
+        || (args.revision != null && data.revision !== args.revision)) throw Error(error);
+    if (data.state === "ontology_graph") {
+      if (data.origin !== "google_snapshot" || data.approval_scope !== "analysis_record" || !["approved","pending"].includes(data.status)
+          || data.approval_status !== data.status || (args.status && args.status !== data.status)
+          || !/^topic\/[^/]+\/analysis$/.test(data.content_key) || (args.content_key && args.content_key !== data.content_key)
+          || (data.topic_id && data.topic_id!==data.content_key.split("/")[1])
+          || (data.graph?.domain_id && data.graph.domain_id!==data.domain.id)
+          || (data.graph?.topic_id && data.graph.topic_id!==data.content_key.split("/")[1])
+          || !/^[a-f0-9]{64}$/.test(data.storage?.sha256)) throw Error(error);
+    } else if (data.origin !== "google_bigquery_metadata" || (args.offset ?? 0) !== data.offset
+        || (args.limit != null && args.limit !== data.limit)) throw Error(error);
+    return;
+  }
   if (!native && data?.state !== "ready") return;
   if (!matchesDomain(data.domain, args, native)) throw Error(error);
   if (native) {
@@ -78,8 +95,8 @@ function checkScope(data, args) {
     throw Error(error);
 }
 
-async function request(name, args, focus, fromDirectory) {
-  if (busy || ![find, read].includes(name)) return;
+async function request(name, args, focus, fromDirectory, detailButton) {
+  if (busy || ![find, read, graphTool, assetsTool].includes(name)) return;
   busy = true;
   const id = ++ticket;
   const controls = [...root.querySelectorAll("button:not(:disabled),select:not(:disabled)")];
@@ -90,16 +107,26 @@ async function request(name, args, focus, fromDirectory) {
     const data = unwrap(await app.callServerTool({name, arguments: args}));
     if (id !== ticket) return;
     checkScope(data, args);
+    if ((name === graphTool && data.state !== "ontology_graph") || (name === assetsTool && data.state !== "catalog_assets"))
+      throw Error(unavailable(data));
     if (fromDirectory && ["ready", "native_domain"].includes(data.state)) directoryReturn = {view, input, domain:fromDirectory};
+    const previous = {view, input, nodes: [...root.childNodes]};
     input = args;
-    render(data);
+    try { render(data); }
+    catch (err) { root.replaceChildren(...previous.nodes); view = previous.view; input = previous.input; throw err; }
+    if (detailButton) {
+      controls.forEach(node => { node.disabled = false; });
+      detailReturn = {...previous, button:detailButton};
+      addBack();
+    }
     (root.querySelector(focus || "h1") || root.querySelector("h1"))?.focus();
   } catch (err) {
     if (id === ticket) {
       // Restore the old page and its filters on a failed or stale revision.
-      render(view);
+      if (detailButton || view?.state === "catalog_assets") controls.forEach(node => { node.disabled = false; });
+      else render(view);
       notice(String(err.message || err));
-      root.querySelector(focus || "h1")?.focus();
+      (detailButton || root.querySelector(focus || "h1"))?.focus();
     }
   } finally {
     if (id === ticket) {
@@ -107,6 +134,91 @@ async function request(name, args, focus, fromDirectory) {
       root.setAttribute("aria-busy", "false");
     }
   }
+}
+
+function unavailable(data) {
+  if (data?.state === "record_not_found") return "No record matches this revision and approval state.";
+  if (data?.state === "graph_unavailable") return ({
+    no_witnessed_connections:"This analysis has no witnessed relationships to draw.",
+    unwitnessed_relations:"Some relationships lack evidence required for publication.",
+    unreviewed:"The ontology schema has not been reviewed.",schema_review_failed:"The ontology schema review has unresolved issues.",
+    invalid_analysis:"The recorded analysis cannot be projected as an ontology graph.",
+    deleted:"This revision proposes removing the analysis.",digest_only:"This revision retains only the analysis digest."
+  })[data.reason] || "The selected analysis has no published ontology graph.";
+  if (data?.state === "digest_only") return "This revision retains the analysis digest only.";
+  return "The catalog returned no data for this view" + (typeof data?.state === "string" ? " (" + data.state + ")." : ".");
+}
+
+function datasetMatches(data, dataset) {
+  const prefix = "//bigquery.googleapis.com/projects/" + data.domain.project + "/datasets/kc_"
+    + data.domain.id.replaceAll("-","_") + "_r" + data.revision + "_";
+  return typeof dataset === "string" && dataset.startsWith(prefix) && /^[0-9a-f]{12}$/.test(dataset.slice(prefix.length));
+}
+
+function detailButton(title, name, route, args) {
+  if (route?.tool !== name) return null;
+  const btn = action(title, () => {
+    if (!route.arguments || Object.keys(route.arguments).some(k=>args[k] !== route.arguments[k])
+        || (route.server && route.server !== "knowledge-catalog-reader")) {
+      notice("The catalog action does not match this domain and revision.");
+      return;
+    }
+    request(name,args,null,null,btn);
+  });
+  return btn;
+}
+
+function assetsView(data) {
+  const {assets,offset,limit,total,next_offset:next} = data;
+  if (!datasetMatches(data,data.dataset) || !Array.isArray(assets) || !Number.isSafeInteger(limit) || limit<=0
+      || !Number.isSafeInteger(offset) || offset<0 || !Number.isSafeInteger(total) || total<0
+      || assets.length!==Math.max(0,Math.min(limit,total-offset)) || next!==(offset+limit<total ? offset+limit : null))
+    throw Error("The asset inventory does not match the selected snapshot dataset.");
+  const tableIds = new Set();
+  for (const row of assets) {
+    if (!row || typeof row.table_id!=="string" || !row.table_id || row.table_id.includes("/") || tableIds.has(row.table_id)
+        || row.resource!==data.dataset+"/tables/"+row.table_id) throw Error("A table falls outside the snapshot dataset.");
+    tableIds.add(row.table_id);
+  }
+  const args={reference:data.domain.reference,...(data.domain.project && {project:data.domain.project}),revision:data.revision,limit};
+  if (next!==null && (!data.next_page || data.next_page.tool!==assetsTool || data.next_page.arguments?.offset!==next
+      || Object.entries(args).some(([k,v])=>data.next_page.arguments[k]!==v)))
+    throw Error("The next asset page belongs to a different snapshot.");
+  addBack();
+  root.append(heading("Catalog assets",[data.domain.title,data.domain.project,data.domain.location,"Revision "+data.revision].join(" · ")));
+  const list=el("ul",null,"rows");
+  for (const row of assets) {
+    const li=el("li"), detail=details(row.table_id);
+    const english=value=>String(value || "").replaceAll("_"," ");
+    const meanings={not_asserted:"Table membership does not establish record approval.",content_status:"Approval is recorded on individual rows.",
+      decision_history:"This table records editorial decisions."};
+    li.append(detail,el("p",[row.table_type,english(row.classification)].filter(Boolean).join(" · "),"muted"));
+    if (row.description) detail.append(el("p",row.description));
+    detail.append(el("p",meanings[row.approval_semantics] || english(row.approval_semantics),"muted"),el("code",row.resource));
+    const link=openLink(tableLink(row),"Open table in BigQuery");
+    if (link) detail.append(link);
+    list.append(li);
+  }
+  const body=el("section");
+  body.append(assets.length ? list : el("p","No tables were returned on this page.","muted"),
+    pages(total,offset,assets.length,offset>0 && (()=>request(assetsTool,{...args,offset:Math.max(0,offset-limit)})),
+      next!==null && (()=>request(assetsTool,{...args,offset:next}))),details("Snapshot dataset",el("code",data.dataset)));
+  root.append(body);
+}
+
+function addBack() {
+  if (!detailReturn || root.querySelector("[data-back-records]")) return;
+  const back = action("Back to records", () => {
+    ++ticket;
+    const prior = detailReturn;
+    detailReturn = undefined;
+    view = prior.view; input = prior.input;
+    root.replaceChildren(...prior.nodes);
+    notice();
+    prior.button.focus();
+  });
+  back.dataset.backRecords = "";
+  root.prepend(back);
 }
 
 function external(url) {
@@ -521,6 +633,258 @@ function nativeDomain(data) {
   root.append(status, section);
 }
 
+function svgNode(tag, attrs = {}, text) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name,value] of Object.entries(attrs)) element.setAttribute(name,String(value));
+  if (text != null) element.textContent = text;
+  return element;
+}
+
+function graphLayout(nodes, edges) {
+  const neighbors = new Map(nodes.map(n=>[n.id,new Set()]));
+  for (const edge of edges) {
+    neighbors.get(edge.from_id).add(edge.to_id);
+    neighbors.get(edge.to_id).add(edge.from_id);
+  }
+  const ordered = [...nodes].sort((a,b)=>neighbors.get(b.id).size-neighbors.get(a.id).size || a.label.localeCompare(b.label));
+  const seen = new Set(), groups = [];
+  for (const rootNode of ordered) {
+    if (seen.has(rootNode.id)) continue;
+    const front = [[rootNode.id,0]], layers = [];
+    seen.add(rootNode.id);
+    for (let i=0; i<front.length; i++) {
+      const [key, depth] = front[i];
+      (layers[depth] ??= []).push(key);
+      for (const next of neighbors.get(key)) if (!seen.has(next)) {
+        seen.add(next); front.push([next,depth+1]);
+      }
+    }
+    const points = [], rows = Math.ceil(Math.sqrt(front.length)*1.6);
+    let columns = 0, height = 0;
+    for (const layer of layers) {
+      const n = Math.min(rows,layer.length);
+      height = Math.max(height,n);
+      layer.forEach((id,i)=>points.push({id,x:columns+Math.floor(i/rows),y:i%rows-(n-1)/2}));
+      columns += Math.ceil(layer.length/rows);
+    }
+    groups.push({points,width:columns*274,height:height*112});
+  }
+  const area = groups.reduce((sum,g)=>sum+g.width*g.height,0), wrap = Math.sqrt(area*1.8);
+  const positions = new Map();
+  let x=0, y=0, rowHeight=0, width=0, height=0;
+  for (const group of groups) {
+    if (x && x + group.width > wrap) { x=0; y+=rowHeight+40; rowHeight=0; }
+    for (const p of group.points) positions.set(p.id,{x:x+137+p.x*274,y:y+group.height/2+p.y*112});
+    width=Math.max(width,x+group.width); height=Math.max(height,y+group.height);
+    x+=group.width+40; rowHeight=Math.max(rowHeight,group.height);
+  }
+  return {positions,width,height};
+}
+
+function nodeLines(label) {
+  const words=label.split(/\s+/u), lines=[""];
+  for (const word of words) {
+    const i=lines.length-1, line=(lines[i]+" "+word).trim();
+    if ([...line].length<=21 || !lines[i]) lines[i]=line;
+    else lines.push(word);
+  }
+  return lines.slice(0,2).map((line,i)=>[...line].length>21 || (i===1 && lines.length>2)
+    ? [...line].slice(0,20).join("")+"…" : line);
+}
+
+function edgePath(a,b,bend,track) {
+  if (a===b) return {path:`M ${a.x+34} ${a.y-23} c 78 -80 -102 -80 -70 0`,x:a.x,y:a.y-69};
+  const dx=b.x-a.x, dy=b.y-a.y, distance=Math.hypot(dx,dy);
+  // Route past intervening boxes through the space between rows or columns.
+  if (dx===0 && Math.abs(dy)>113) {
+    const side=Math.sign(bend || dy), lane=a.x+side*(105+Math.min(Math.abs(bend)/4,22)), port=a.x+side*78, turn=14*Math.sign(dy);
+    return {path:`M ${port} ${a.y} Q ${lane} ${a.y} ${lane} ${a.y+turn} V ${b.y-turn} Q ${lane} ${b.y} ${port} ${b.y}`,
+      x:lane,y:(a.y+b.y)/2};
+  }
+  if (dy===0 && Math.abs(dx)>275) {
+    const side=Math.sign(bend || dx), lane=a.y+side*(43+Math.min(Math.abs(bend)/6,12)), port=a.y+side*24, turn=14*Math.sign(dx);
+    return {path:`M ${a.x} ${port} Q ${a.x} ${lane} ${a.x+turn} ${lane} H ${b.x-turn} Q ${b.x} ${lane} ${b.x} ${port}`,
+      x:(a.x+b.x)/2,y:lane};
+  }
+  if (Math.abs(dx)===274 && Math.abs(dy)>135) {
+    const h=10*Math.sign(dx), v=12*Math.sign(dy), lane=(a.x+b.x)/2+track;
+    return {path:`M ${a.x+78*Math.sign(dx)} ${a.y} H ${lane-h} Q ${lane} ${a.y} ${lane} ${a.y+v} V ${b.y-v} Q ${lane} ${b.y} ${lane+h} ${b.y} H ${b.x-78*Math.sign(dx)}`,
+      x:lane,y:(a.y+b.y)/2};
+  }
+  const curve = {x:(a.x+b.x)/2 - dy/distance*bend, y:(a.y+b.y)/2 + dx/distance*bend};
+  function port(center) {
+    const vx=curve.x-center.x, vy=curve.y-center.y;
+    const f=1/Math.max(Math.abs(vx)/78, Math.abs(vy)/24);
+    return {x:center.x+vx*f,y:center.y+vy*f};
+  }
+  const start=port(a), end=port(b);
+  return {path:`M ${start.x} ${start.y} Q ${curve.x} ${curve.y} ${end.x} ${end.y}`,
+    x:(start.x+2*curve.x+end.x)/4,y:(start.y+2*curve.y+end.y)/4};
+}
+
+function graphView(data) {
+  const {nodes,edges,summary={}} = data.graph ?? {};
+  const table=data.storage.table, ending="/tables/editorial_content_v1";
+  if (typeof table!=="string" || !table.endsWith(ending) || !datasetMatches(data,table.slice(0,-ending.length)))
+    throw Error("The graph storage does not belong to the selected revision.");
+  const byId = new Map();
+  if (!Array.isArray(nodes) || !Array.isArray(edges)) throw Error("The catalog returned incomplete graph data.");
+  for (const n of nodes) {
+    if (!n || typeof n.id !== "string" || !n.id || typeof n.label !== "string" || !n.label || byId.has(n.id))
+      throw Error("The graph contains an invalid or duplicate concept.");
+    byId.set(n.id,n);
+  }
+  if (edges.some(e=>!e || !byId.has(e.from_id) || !byId.has(e.to_id) || typeof e.predicate!=="string" || !e.predicate))
+    throw Error("The graph contains a relationship outside this analysis.");
+  if ((summary.node_count!=null && summary.node_count!==nodes.length)
+      || (summary.edge_count!=null && summary.edge_count!==edges.length))
+    throw Error("The graph counts do not match its published analysis.");
+  addBack();
+  const title = heading("Ontology graph", [data.domain.title,data.domain.project,data.domain.location,"Revision "+data.revision].join(" · "));
+  const bar = el("div",null,"controls"), status = data.status === "approved" ? "Approved analysis" : "Pending analysis";
+  bar.append(el("strong",status),el("span",nodes.length+" concepts · "+edges.length+" relationships","muted"));
+  root.append(title,bar);
+  const source = details("Analysis record",el("code",data.content_key),el("p","Approval applies to the analysis record."),
+    el("code",data.storage.table),el("code",data.storage.sha256));
+  if (Number.isSafeInteger(summary.omitted_node_count)) source.append(el("p",summary.omitted_node_count+" omitted concepts","muted"));
+  if (!nodes.length) { root.append(el("p","This analysis contains no concepts."),source); return; }
+  const {positions,width,height} = graphLayout(nodes,edges);
+  const viewport = svgNode("svg",{class:"kc-graph",viewBox:"0 0 820 440",tabindex:0,role:"group","aria-label":"Ontology graph. Arrow keys pan, plus and minus zoom, Home fits all concepts."});
+  const defs=svgNode("defs"), world=svgNode("g"), edgesLayer=svgNode("g"), nodesLayer=svgNode("g");
+  for (const [name,color] of [["arrow","var(--quiet)"],["active-arrow","var(--accent)"]]) {
+    const marker=svgNode("marker",{id:name,viewBox:"0 0 9 8",refX:9,refY:4,markerWidth:9,markerHeight:8,orient:"auto",markerUnits:"userSpaceOnUse"});
+    marker.append(svgNode("path",{d:"M0,0 L9,4 L0,8 Z",fill:color})); defs.append(marker);
+  }
+  world.append(edgesLayer,nodesLayer); viewport.append(defs,world);
+  const fit=Math.min(780/(width+32),404/(height+64),1.35);
+  let zoom=fit, tx=(820-width*fit)/2, ty=(440-height*fit)/2;
+  function move() { world.setAttribute("transform",`translate(${tx} ${ty}) scale(${zoom})`); }
+  function magnify(factor, cx=410, cy=220) {
+    const next=Math.max(fit/2,Math.min(Math.max(4,fit*10),zoom*factor));
+    tx=cx-(cx-tx)*next/zoom; ty=cy-(cy-ty)*next/zoom; zoom=next; move();
+  }
+  function reset() { zoom=fit; tx=(820-width*fit)/2; ty=(440-height*fit)/2; move(); }
+  function point(e) {
+    return new DOMPoint(e.clientX,e.clientY).matrixTransform(viewport.getScreenCTM().inverse());
+  }
+  let drag;
+  viewport.addEventListener("pointerdown",e=>{
+    if (e.button!==0 || e.target.closest("[data-node],[data-edge]")) return;
+    drag={id:e.pointerId,p:point(e),x:tx,y:ty}; viewport.setPointerCapture(e.pointerId);
+  });
+  viewport.addEventListener("pointermove",e=>{
+    if (drag?.id!==e.pointerId) return;
+    const p=point(e); tx=drag.x+p.x-drag.p.x; ty=drag.y+p.y-drag.p.y; move();
+  });
+  viewport.addEventListener("lostpointercapture",()=>{drag=undefined;});
+  viewport.addEventListener("pointerup",()=>{drag=undefined;});
+  viewport.addEventListener("wheel",e=>{
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault(); const p=point(e); magnify(e.deltaY<0 ? 1.2 : 1/1.2,p.x,p.y);
+  },{passive:false});
+  viewport.addEventListener("keydown",e=>{
+    if (e.target!==viewport) return;
+    const delta={ArrowRight:[-40,0],ArrowLeft:[40,0],ArrowDown:[0,-40],ArrowUp:[0,40]}[e.key];
+    if (delta) { e.preventDefault(); tx+=delta[0]; ty+=delta[1]; move(); }
+    if (["Home","+","=","-"].includes(e.key)) { e.preventDefault(); if (e.key==="Home") reset(); else magnify(e.key==="-" ? 0.8 : 1.25); }
+  });
+  const controls=el("div",null,"graph-tools"), chooser=el("select"), label=el("label","Concept");
+  chooser.setAttribute("aria-label","Concept");
+  chooser.append(new Option("All concepts",""));
+  for (const n of [...nodes].sort((a,b)=>a.label.localeCompare(b.label))) chooser.append(new Option(n.label,n.id));
+  label.append(chooser);
+  controls.append(label,action("Zoom in",()=>magnify(1.4)),action("Zoom out",()=>magnify(1/1.4)),action("Fit graph",reset));
+  const predicates=el("input"), predicateLabel=el("label","All predicates");
+  predicates.type="checkbox"; predicates.checked=edges.length<=18; predicateLabel.prepend(predicates);
+  controls.append(predicateLabel);
+  const inspector=el("section",null,"graph-inspector"), nodeElements=new Map(), edgeElements=[];
+  const incident=new Map(nodes.map(n=>[n.id,[]])), pairs=new Map(), corridors=new Map();
+  edges.forEach((e,i)=>{
+    incident.get(e.from_id).push(i);
+    if (e.from_id!==e.to_id) incident.get(e.to_id).push(i);
+    const pair=JSON.stringify([e.from_id,e.to_id].sort());
+    if (!pairs.has(pair)) pairs.set(pair,[]);
+    pairs.get(pair).push(i);
+    const a=positions.get(e.from_id),b=positions.get(e.to_id);
+    if (Math.abs(a.x-b.x)===274 && Math.abs(a.y-b.y)>135) {
+      const column=Math.min(a.x,b.x);
+      if (!corridors.has(column)) corridors.set(column,[]);
+      corridors.get(column).push(i);
+    }
+  });
+  const tracks=new Map();
+  for (const ids of corridors.values()) ids.forEach((id,i)=>tracks.set(id,ids.length===1 ? 0 : 72*i/(ids.length-1)-36));
+  const edgeTitle=e=>byId.get(e.from_id).label+" → "+e.predicate+" → "+byId.get(e.to_id).label;
+  let selectedNode, selectedEdge;
+  function highlight() {
+    viewport.classList.toggle("has-selection",selectedNode!=null || selectedEdge!=null);
+    for (const [id,g] of nodeElements) g.setAttribute("aria-pressed",String(id===selectedNode));
+    edgeElements.forEach((g,i)=>{
+      const e=edges[i], active=selectedEdge===i || e.from_id===selectedNode || e.to_id===selectedNode;
+      g.classList.toggle("active",active); g.classList.toggle("named",active || predicates.checked);
+      g.querySelector(".edge-line").setAttribute("marker-end",active?"url(#active-arrow)":"url(#arrow)");
+    });
+  }
+  function selectNode(id,center=false) {
+    const restore = inspector.contains(document.activeElement);
+    selectedNode=id; selectedEdge=undefined; chooser.value=id||""; inspector.replaceChildren(); highlight();
+    if (!id) return;
+    const n=byId.get(id);
+    inspector.append(el("h2",n.label));
+    if (typeof n.definition==="string" && n.definition) inspector.append(el("p",n.definition));
+    const list=el("ul");
+    for (const i of incident.get(id)) { const li=el("li"); li.append(action(edgeTitle(edges[i]),()=>selectEdge(i))); list.append(li); }
+    if (list.childElementCount) inspector.append(list);
+    else inspector.append(el("p","No relationships are recorded for this concept.","muted"));
+    if (center) {
+      const p=positions.get(id), near=incident.get(id).map(i=>positions.get(edges[i].from_id===id ? edges[i].to_id : edges[i].from_id));
+      const center=(axis)=>p[axis]+Math.max(-135,Math.min(135,near.reduce((sum,n)=>sum+n[axis]-p[axis],0)/(2*Math.max(1,near.length))));
+      zoom=Math.max(zoom,1); tx=410-zoom*center("x"); ty=220-zoom*center("y"); move();
+    }
+    if (restore) { inspector.firstElementChild.tabIndex=-1; inspector.firstElementChild.focus(); }
+  }
+  function selectEdge(i) {
+    const restore = inspector.contains(document.activeElement);
+    selectedEdge=i; selectedNode=undefined; chooser.value=""; highlight();
+    const edge=edges[i];
+    const row=el("div",null,"controls");
+    row.append(action(byId.get(edge.from_id).label,()=>selectNode(edge.from_id,true)),
+      el("span","→ "+edge.predicate+" →"),action(byId.get(edge.to_id).label,()=>selectNode(edge.to_id,true)));
+    inspector.replaceChildren(el("h2","Directed relationship"),row);
+    if (Number.isInteger(edge.evidence_count)) inspector.append(el("p",edge.evidence_count+" evidence references","muted"));
+    if (restore) { inspector.firstElementChild.tabIndex=-1; inspector.firstElementChild.focus(); }
+  }
+  function interactive(g,fn) {
+    g.addEventListener("click",fn);
+    g.addEventListener("keydown",e=>{if(e.key==="Enter" || e.key===" ") {e.preventDefault();fn();}});
+  }
+  for (const indices of pairs.values()) indices.forEach((i,order)=>{
+    const e=edges[i], from=positions.get(e.from_id), to=positions.get(e.to_id);
+    const bend=(order-(indices.length-1)/2)*92*(e.from_id<=e.to_id ? 1 : -1);
+    const path=edgePath(from,to,bend,tracks.get(i) || 0), g=svgNode("g",{class:"graph-edge","data-edge":i,tabindex:0,role:"button","aria-label":edgeTitle(e)});
+    g.append(svgNode("title",{},edgeTitle(e)),svgNode("path",{d:path.path,class:"edge-hit"}),
+      svgNode("path",{d:path.path,class:"edge-line","marker-end":"url(#arrow)"}),
+      svgNode("text",{x:path.x,y:path.y-6},e.predicate));
+    interactive(g,()=>selectEdge(i)); edgesLayer.append(g); edgeElements[i]=g;
+  });
+  for (const n of nodes) {
+    const p=positions.get(n.id), g=svgNode("g",{class:"graph-node",transform:`translate(${p.x} ${p.y})`,
+      "data-node":n.id,tabindex:0,role:"button","aria-label":n.label,"aria-pressed":"false"});
+    const lines=nodeLines(n.label);
+    g.append(svgNode("title",{},n.label),svgNode("rect",{x:-78,y:-24,width:156,height:48,rx:10}));
+    lines.forEach((line,i)=>g.append(svgNode("text",{y:5+17*(i-(lines.length-1)/2)},line)));
+    interactive(g,()=>selectNode(n.id,zoom<0.75)); nodesLayer.append(g); nodeElements.set(n.id,g);
+  }
+  chooser.addEventListener("change",()=>selectNode(chooser.value || undefined,true));
+  predicates.addEventListener("change",highlight);
+  move();
+  if (!predicates.checked && edges.length) {
+    const hub = [...nodes].sort((a,b)=>incident.get(b.id).length-incident.get(a.id).length || a.label.localeCompare(b.label))[0];
+    selectNode(hub.id);
+  } else highlight();
+  root.append(controls,viewport,inspector,source);
+}
+
 function ready(data) {
   const google = data.origin === "google_snapshot";
   backToDirectory();
@@ -528,6 +892,12 @@ function ready(data) {
     data.domain.project || "Project unassigned", data.domain.location, "Revision " + data.revision].filter(Boolean).join(" · ")));
   if (data.newer_local_revision) root.append(el("p", "Workspace revision " + data.domain.revision + " is newer.", "muted"));
   root.append(target(data));
+  if (data.read_assets) {
+    const args={reference:data.domain.reference,project:data.domain.project,revision:data.revision,
+      limit:data.read_assets.arguments?.limit ?? 25,offset:0};
+    const browse=detailButton("Browse catalog assets",assetsTool,data.read_assets,args);
+    if (browse) root.append(browse);
+  }
   const section = el("section"), bar = el("div", null, "controls");
   const kind = data.filters.kind === "all" ? "Records" : data.filters.kind[0].toUpperCase() + data.filters.kind.slice(1) + " records";
   bar.append(el("h2", kind));
@@ -551,6 +921,10 @@ function ready(data) {
             ({added:"Addition",modified:"Edit",deleted:"Removal"}[record.change] || record.change), "muted"));
           row.append(el("code", record.content_key));
           if (data.origin === "google_snapshot" && record.read_record?.tool === recordTool) row.append(recordControl(record));
+          if (data.origin === "google_snapshot" && record.read_graph) {
+            const graph=detailButton("Open ontology graph",graphTool,record.read_graph,recordArguments(data,record));
+            if (graph) row.append(graph);
+          }
           row.append(citations(record));
         }
       });
@@ -571,10 +945,12 @@ function render(data) {
   notice();
   root.replaceChildren();
   root.setAttribute("aria-busy", "false");
-  if (data.state === "ready") ready(data);
+  if (data.state === "ontology_graph") graphView(data);
+  else if (data.state === "catalog_assets") assetsView(data);
+  else if (data.state === "ready") ready(data);
   else if (data.state === "native_domain") nativeDomain(data);
   else if (data.domains || data.choices || data.state === "discovery_incomplete") directory(data);
-  else root.append(heading("Catalog response unavailable", "Read the tool response in the conversation."));
+  else root.append(heading("Catalog response unavailable", unavailable(data)));
 }
 
 function theme(ctx) {
@@ -587,6 +963,7 @@ function theme(ctx) {
 
 app.ontoolinput = ({arguments: args}) => {
   ++ticket;
+  detailReturn = undefined;
   busy = true;
   hostInput = args || {};
   if (view) {
@@ -597,6 +974,7 @@ app.ontoolinput = ({arguments: args}) => {
 };
 app.ontoolcancelled = () => {
   ++ticket;
+  detailReturn = undefined;
   busy = false;
   root.setAttribute("aria-busy","false");
   root.replaceChildren(heading("Catalog read cancelled"));
@@ -606,6 +984,7 @@ app.ontoolresult = result => {
   ++ticket;
   busy = false;
   directoryReturn = undefined;
+  detailReturn = undefined;
   try {
     const data = unwrap(result);
     input = hostInput;
