@@ -1,20 +1,38 @@
 """Render only editorial changes and their evidence in the selected domain."""
 
-from difflib import SequenceMatcher
-from io import BytesIO
 import json
 import re
+from difflib import SequenceMatcher
+from io import BytesIO
 from xml.sax.saxutils import quoteattr
 
 from reportlab.lib import colors
-from reportlab.platypus import CondPageBreak, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, PageBreak, Paragraph, Spacer, Table, TableStyle
 
 from .domain_approval import content_review
 from .domain_report import (
-    BOLD, BRAND, FONT, INK, LEFT, MUTED, PAGE_H, PAGE_W, RULE, STYLES, TINT,
-    _Report, _http, _internal, _link, _markup, _p, _reader_field, _register_fonts, _short, _style,
+    BOLD,
+    BRAND,
+    FONT,
+    INK,
+    LEFT,
+    MUTED,
+    PAGE_H,
+    PAGE_W,
+    RULE,
+    STYLES,
+    TINT,
+    _http,
+    _internal,
+    _link,
+    _markup,
+    _p,
+    _reader_field,
+    _register_fonts,
+    _Report,
+    _short,
+    _style,
 )
-
 
 TYPES = {"context": "Context", "glossary": "Glossary term", "concept": "Ontology concept",
          "ontology": "Ontology class", "relation": "Ontology relationship", "category": "Topic category",
@@ -273,7 +291,9 @@ def _item(story, row, index, sources, detailed):
     value = after or before or {}
     change = row["change"]
     record_type = TYPES.get(row["category"], row["category"].capitalize())
-    if (value.get("attributes") or {}).get("subtype") == "Product profile":
+    if row["category"] == "taxonomy" and row["key"].removeprefix("record/taxonomy/") in sources.specimens:
+        record_type = "Validation specimen"
+    elif (value.get("attributes") or {}).get("subtype") == "Product profile":
         record_type = "Product profile"
     symbol = {"added": "+", "deleted": "−", "modified": "±"}.get(change, "")
     label = f"{symbol} {CHANGES.get(change, 'Change')} · {record_type}"
@@ -327,6 +347,7 @@ def _item(story, row, index, sources, detailed):
 
 def build_change_report(snapshot, *, detailed=False, google_table=None):
     from .domain_approval import snapshot_approval_delta
+    from .domain_report_delta_graph import LABELS, add_change_graphs, change_graphs
 
     review = content_review(snapshot)
     delta = snapshot_approval_delta(snapshot)
@@ -335,7 +356,8 @@ def build_change_report(snapshot, *, detailed=False, google_table=None):
         raise ValueError("The change report belongs to another domain or revision.")
     priority = {"context": 0, "concept": 1, "ontology": 2, "relation": 3, "category": 4, "glossary": 5,
                 "taxonomy": 6, "source": 9}
-    rows = sorted(delta["rows"], key=lambda r: (priority.get(r["category"], 8), r["label"].casefold(), r["key"]))
+    rows = sorted(delta["rows"], key=lambda r: (r["key"] != "domain/description",
+                  not r["key"].endswith("/scope"), priority.get(r["category"], 8), r["label"].casefold(), r["key"]))
     counts, context = delta["counts"], review["context"]
     context_state = "Partially approved" if context["approved"] and context["pending"] else context["status"].capitalize()
     counts_text = " · ".join(f"{counts[k]} {CHANGES[k].lower()}{'' if counts[k] == 1 else 's'}"
@@ -346,6 +368,7 @@ def build_change_report(snapshot, *, detailed=False, google_table=None):
               f"    ·    Pending definitions: {review['definitions']['pending']}")
     _register_fonts()
     sources = _Sources(snapshot, rows)
+    graphs = change_graphs(snapshot, rows)
     stream = BytesIO()
     doc = _Report(stream, leftMargin=LEFT, rightMargin=LEFT, topMargin=52, bottomMargin=52,
                   pagesize=(PAGE_W, PAGE_H), invariant=True, lang="en", author="Knowledge Catalog",
@@ -373,7 +396,7 @@ def build_change_report(snapshot, *, detailed=False, google_table=None):
     baseline = delta["baseline_revision"]
     version = f"APPROVED BASELINE r{baseline}" if baseline is not None else "NO APPROVED BASELINE"
     story = [_p(f"{domain['title']}   /   {version}   /   REVISION {domain['revision']}", "eyebrow")]
-    heading = _p("Pending changes", "hero")
+    heading = _p("Domain context" if graphs or any(r["category"] == "context" for r in rows) else "Pending changes", "hero")
     heading.section_key = "delta-summary"
     story.append(heading)
     n = len(rows)
@@ -387,6 +410,10 @@ def build_change_report(snapshot, *, detailed=False, google_table=None):
                                ("LINEABOVE", (0, 0), (-1, 0), 1.5, colors.HexColor(BRAND)),
                                ("TOPPADDING", (0, 0), (-1, -1), 10), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
     story.extend((table, Spacer(1, 8)))
+    if google_table:
+        parts = re.fullmatch(r"//bigquery\.googleapis\.com/projects/([^/]+)/datasets/([^/]+)/tables/([^/]+)", google_table)
+        reference = ".".join(parts.groups()) if parts else google_table
+        story.append(_reader_field("Google BigQuery editorial ledger", _markup(reference), "small"))
     if rows:
         legend = []
         if counts["added"]:
@@ -397,7 +424,47 @@ def build_change_report(snapshot, *, detailed=False, google_table=None):
             legend.append("In edits, struck-through words would be removed and underlined words added.")
         if legend:
             story.append(_p(" ".join(legend), "small"))
-        for i, row in enumerate(rows):
+        first_detail = 0
+        relation_keys = {row["key"] for row in rows if row["category"] == "relation"}
+        shown = {key for group in graphs for key in group["keys"].values()}
+        undrawn = len(relation_keys - shown)
+        if undrawn:
+            label = "pending relationship" if undrawn == 1 else "pending relationships"
+            story.append(_p(f"The change details list {undrawn} additional {label}. Drawing an arrow requires a "
+                            "reviewed schema triple and a matching source passage.", "small"))
+        if graphs:
+            if rows[0]["key"] == "domain/description" or rows[0]["key"].endswith("/scope"):
+                _item(story, rows[0], 0, sources, detailed)
+                first_detail = 1
+            elif domain.get("description") and review["entries"].get("domain/description", {}).get("status") == "approved":
+                story.append(_reader_field("Approved domain context", _markup(domain["description"])))
+            story.append(_p("Ontology changes", "title"))
+            for index, group in enumerate(graphs):
+                graph = group["graph"]
+                title = f"{graph['title']} · {LABELS[group['change']]} · {len(graph['nodes'])} concepts, {len(graph['edges'])} relationships"
+                story.append(Paragraph(_internal(f"delta-graph-{index}-graph-1", title), STYLES["body"]))
+            changed_groups = []
+            for group in graphs:
+                for category in group["graph"]["groups"]:
+                    key = f"topic/{group['topic']}/category/{category['id']}"
+                    if key in sources.changed and key not in changed_groups:
+                        changed_groups.append(key)
+            if changed_groups:
+                links = [_internal(sources.changed[key], sources.targets[key]) for key in changed_groups[:6]]
+                if len(changed_groups) > len(links):
+                    links.append(_internal("delta-details", f"{len(changed_groups) - len(links)} further groups"))
+                story.append(_reader_field("Affected concept groups", " · ".join(links), "small"))
+            specimens = {row["key"] for row in rows if row["category"] == "taxonomy" and
+                         row["key"].removeprefix("record/taxonomy/") in sources.specimens}
+            if specimens:
+                story.append(_p(f"Validation specimens with pending changes · {len(specimens)}. "
+                                "The graph shows reusable concepts and their evidenced relationships.", "small"))
+            add_change_graphs(story, graphs, sources)
+            story.append(PageBreak())
+            detail_heading = _p("Change details", "section")
+            detail_heading.section_key = "delta-details"
+            story.append(detail_heading)
+        for i, row in enumerate(rows[first_detail:], first_detail):
             _item(story, row, i, sources, detailed)
         sources.register(story)
     else:

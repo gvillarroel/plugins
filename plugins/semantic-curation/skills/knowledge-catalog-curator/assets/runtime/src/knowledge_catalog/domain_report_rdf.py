@@ -236,7 +236,8 @@ def _route(start, end, boxes, label_size, placed, width, height):
 class RDFPanel(Flowable):
     """One unique glyph per concept and one directed, explicitly labeled path per triple."""
 
-    def __init__(self, panel, nodes, edges, links, sheet_numbers, evidence_links):
+    def __init__(self, panel, nodes, edges, links, sheet_numbers, evidence_links, *, change=None):
+        self.change = change
         super().__init__()
         self.panel, self.nodes, self.edges = panel, nodes, edges
         self.links, self.sheet_numbers, self.evidence_links = links, sheet_numbers, evidence_links
@@ -279,9 +280,13 @@ class RDFPanel(Flowable):
             )
             placed.append((path, label))
             routes.append((control, label, words, edge))
+        line_color = {"added": WINE, "modified": INK}.get(self.change, LINE)
         for control, _, _, _ in routes:
             a, b, v, tip = control
-            c.setStrokeColor(LINE)
+            c.saveState()
+            c.setStrokeColor(line_color)
+            if self.change == "deleted":
+                c.setDash(4, 3)
             c.setLineWidth(0.95)
             shaft = c.beginPath()
             shaft.moveTo(*a)
@@ -294,8 +299,9 @@ class RDFPanel(Flowable):
             head.lineTo(base[0] - dy * 3.4, base[1] + dx * 3.4)
             head.lineTo(base[0] + dy * 3.4, base[1] - dx * 3.4)
             head.close()
-            c.setFillColor(LINE)
+            c.setFillColor(line_color)
             c.drawPath(head, fill=1, stroke=0)
+            c.restoreState()
         for key in ids:
             rect = boxes[key]
             x, y = rect.x - rect.w / 2, rect.y - rect.h / 2

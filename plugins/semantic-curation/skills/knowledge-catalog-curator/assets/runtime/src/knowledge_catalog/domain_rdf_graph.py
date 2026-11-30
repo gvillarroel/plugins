@@ -228,7 +228,8 @@ def connected_groups(graph):
 
 
 class _Atlas:
-    def __init__(self, graph, max_nodes, max_edges):
+    def __init__(self, graph, max_nodes, max_edges, opening_node=None):
+        self.opening_node = opening_node
         self.max_nodes = max_nodes
         self.max_edges = max_edges
         self.nodes = {node["id"]: node for node in graph["nodes"]}
@@ -305,10 +306,10 @@ class _Atlas:
 
             self.add(panel, min(candidates, key=priority))
 
-    def overview(self, component):
+    def overview(self, component, opening_node=None):
         # Starting inside the component lets the reader arrive at a reviewed gateway through a real edge.
         stops = set(self.focus) & component
-        center = min(component - stops or component, key=self.node_order)
+        center = opening_node if opening_node in component else min(component - stops or component, key=self.node_order)
         stops.discard(center)
         panel = self.panel("overview", center)
         panel["title"] = "Ontology graph"
@@ -424,7 +425,8 @@ class _Atlas:
         else:
             components = self.components()
             if components:
-                self.overview(components[0])
+                opening = next((part for part in components if self.opening_node in part), components[0])
+                self.overview(opening, self.opening_node)
                 self.focus_panels()
                 self.remaining_panels()
                 self.combine_fragments()
@@ -446,11 +448,11 @@ class _Atlas:
         return self.panels
 
 
-def partition_graph(graph, *, max_nodes=9, max_edges=9):
+def partition_graph(graph, *, max_nodes=9, max_edges=9, opening_node=None):
     """Split supported edges into linked panels; every node has a neighbor on its own panel."""
     if max_nodes < 2 or max_edges < 1:
         raise ValueError("A graph panel needs space for two nodes and one edge.")
-    atlas = _Atlas(connected_projection(graph), max_nodes, max_edges)
+    atlas = _Atlas(connected_projection(graph), max_nodes, max_edges, opening_node)
     panels = atlas.build()
     displayed = set()
     for panel in panels:
