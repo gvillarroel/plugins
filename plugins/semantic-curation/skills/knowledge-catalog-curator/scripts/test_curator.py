@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("curator", Path(__file__).with_name("curator.py"))
@@ -85,6 +85,13 @@ class InstallerTests(unittest.TestCase):
         digest = curator.package_domain_chat(path)["sha256"]
         self.assertEqual(digest, curator.package_domain_chat(path)["sha256"])
         with ZipFile(path) as archive:
+            members = archive.infolist()
+            self.assertEqual([m.filename for m in members[:2]], ["manifest.json", "server.py"])
+            names = [m.filename for m in members[2:]]
+            self.assertEqual(names, sorted(set(names)))
+            for member in members:
+                self.assertEqual((member.create_system, member.external_attr >> 16, member.compress_type),
+                                 (3, 0o100644, ZIP_STORED), member.filename)
             config = json.loads(archive.read("manifest.json"))["server"]
             self.assertEqual(config["type"], "uv")
             self.assertIn(config["entry_point"], archive.namelist())

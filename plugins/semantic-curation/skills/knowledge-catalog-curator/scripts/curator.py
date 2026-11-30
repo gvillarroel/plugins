@@ -18,7 +18,7 @@ import tempfile
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZipFile, ZipInfo
 
 SKILL = Path(__file__).resolve().parents[1]
 SOURCE = SKILL / "assets/runtime"
@@ -376,9 +376,10 @@ def package_domain_chat(output: Path) -> dict:
         "src/knowledge_catalog/data_agent_kit.zip",
         "src/knowledge_catalog/skill_copies.zip",
     ]
-    sources = sorted(
-        {p for pattern in include for p in SOURCE.glob(pattern) if p.is_file()}
-    )
+    sources = sorted({
+        path.relative_to(SOURCE).as_posix()
+        for pattern in include for path in SOURCE.glob(pattern) if path.is_file()
+    })
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as temporary:
         archive = Path(temporary.name)
@@ -386,7 +387,12 @@ def package_domain_chat(output: Path) -> dict:
         with ZipFile(archive, "w") as bundle:
 
             def put(name, body):
-                bundle.writestr(ZipInfo(name), body, compress_type=ZIP_DEFLATED)
+                # Use the same archive metadata on every host. Storing the payload
+                # also keeps the installer digest independent of the zlib version.
+                entry = ZipInfo(name)
+                entry.create_system = 3
+                entry.external_attr = 0o100644 << 16
+                bundle.writestr(entry, body)
 
             put(
                 "manifest.json",
@@ -396,8 +402,8 @@ def package_domain_chat(output: Path) -> dict:
                 "server.py",
                 b'from knowledge_catalog.domain_server import main\n\nmain(["stdio"])\n',
             )
-            for path in sources:
-                put(path.relative_to(SOURCE).as_posix(), path.read_bytes())
+            for name in sources:
+                put(name, (SOURCE / name).read_bytes())
         os.replace(archive, output)
     finally:
         archive.unlink(missing_ok=True)
