@@ -4,6 +4,7 @@ import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from threading import Event
 
 import pytest
 from test_domain_google_import import PROJECT, REGION
@@ -11,6 +12,7 @@ from test_domain_snapshot_mcp import SnapshotCloud
 
 from knowledge_catalog import domain_google_entries, domain_provider
 from knowledge_catalog.domain_google_export import google_package
+from knowledge_catalog.domain_google_sync import sync_once
 from knowledge_catalog.domain_server import domain_tools
 from knowledge_catalog.domains import DomainStore
 from knowledge_catalog.workflow import Workflow
@@ -249,3 +251,83 @@ def test_legacy_home_migration_requires_evidence_of_this_domain(workspace, tmp_p
                      "complete/" + original["confirmation"], json.dumps(original)))
     migrated = DomainStore(old.path).open_domain("legacy")["domain"]
     assert migrated["project"] == PROJECT and migrated["storage"]["state"] == "at_google_revision"
+
+
+@pytest.mark.parametrize("already_watching", [False, True])
+def test_sync_worker_needs_verified_completion_before_reporting_success(workspace, already_watching):
+    store, api, cloud = workspace
+    for did, project in (("tracked", PROJECT), ("other", "another-project")):
+        store.request_domain(did, "Same", project=project, location=REGION)
+    receipt = publish(api, "tracked", 1)
+    if already_watching:
+        assert sync_once(store, "tracked", session=cloud)["state"] == "synchronized"
+    with store._transaction(write=True) as conn:
+        invalid = {**receipt, "entry_group_uid": "replaced"}
+        conn.execute("UPDATE google_import_receipts SET value=? WHERE domain_id=? AND step=?",
+                     (json.dumps(invalid), "tracked", "complete/" + receipt["confirmation"]))
+    calls = list(cloud.calls)
+    with pytest.raises(ValueError, match="entry group"):
+        sync_once(store, "tracked", session=cloud)
+    with store._transaction() as conn:
+        checkpoint = conn.execute("SELECT * FROM google_sync_checkpoints WHERE domain_id='tracked'").fetchone()
+        assert checkpoint["state"] == "retry" and checkpoint["last_error"]
+        assert not conn.execute("SELECT 1 FROM google_sync_checkpoints WHERE domain_id='other'").fetchone()
+    assert api["open_domain"]("tracked")["domain"]["storage"]["state"] == "unresolved"
+    assert cloud.calls == calls
+
+
+def test_missing_registered_receipt_cannot_replay_synchronized_checkpoint(workspace):
+    store, api, cloud = workspace
+    store.request_domain("tracked", "Tracked", project=PROJECT, location=REGION)
+    receipt = publish(api, "tracked", 1)
+    before = sync_once(store, "tracked", session=cloud)
+    with store._transaction(write=True) as conn:
+        conn.execute("DELETE FROM google_import_receipts WHERE domain_id=? AND step=?",
+                     ("tracked", "complete/" + receipt["confirmation"]))
+    calls = list(cloud.calls)
+    for _ in range(2):
+        with pytest.raises(ValueError, match="registered completion"):
+            sync_once(store, "tracked", session=cloud)
+    assert before["completed_confirmation"] == receipt["confirmation"] and cloud.calls == calls
+
+
+def test_legacy_worker_checkpoint_recovers_its_digest_from_a_real_receipt(workspace):
+    store, api, cloud = workspace
+    store.request_domain("tracked", "Tracked", project=PROJECT, location=REGION)
+    receipt = publish(api, "tracked", 1)
+    sync_once(store, "tracked", session=cloud)
+    with store._transaction(write=True) as conn:
+        conn.execute("ALTER TABLE google_sync_checkpoints DROP COLUMN completed_confirmation")
+    calls = list(cloud.calls)
+    migrated = sync_once(DomainStore(store.path), "tracked", session=cloud)
+    assert migrated["state"] == "synchronized" and migrated["completed_confirmation"] == receipt["confirmation"]
+    assert cloud.calls == calls
+
+
+def test_late_worker_error_cannot_replace_another_clients_completed_checkpoint(workspace, monkeypatch):
+    from knowledge_catalog import domain_google_sync
+
+    store, _, cloud = workspace
+    other = DomainStore(store.path)
+    store.request_domain("tracked", "Tracked", project=PROJECT, location=REGION)
+    in_flight, published = Event(), Event()
+    original = domain_google_sync.import_google
+    def interleave(client, *args, **kwargs):
+        if client is other and kwargs.get("confirmation"):
+            in_flight.set()
+            assert published.wait(20)
+            raise RuntimeError("Interrupted client")
+        return original(client, *args, **kwargs)
+    monkeypatch.setattr(domain_google_sync, "import_google", interleave)
+    with ThreadPoolExecutor(1) as pool:
+        old = pool.submit(sync_once, other, "tracked", session=cloud)
+        try:
+            assert in_flight.wait(20)
+            finished = sync_once(store, "tracked", session=cloud)
+        finally:
+            published.set()
+        with pytest.raises(RuntimeError, match="Interrupted client"):
+            old.result(timeout=20)
+    with store._transaction() as conn:
+        persisted = dict(conn.execute("SELECT * FROM google_sync_checkpoints").fetchone())
+    assert persisted == finished and persisted["state"] == "synchronized" and persisted["last_error"] is None

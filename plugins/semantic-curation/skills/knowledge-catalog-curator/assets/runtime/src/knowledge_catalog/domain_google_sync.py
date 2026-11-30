@@ -8,12 +8,14 @@ import time
 
 from . import domain_home
 from .domain_google_import import import_google
+from .domain_google_proof import storage_evidence
+from .domain_google_query import _NoPublication, _receipt_for_domain
 from .domains import DomainStore, _id, domain_path
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS google_sync_checkpoints (
     domain_id TEXT NOT NULL REFERENCES domains(id), project TEXT NOT NULL, location TEXT NOT NULL,
     scope_mode TEXT NOT NULL, native_entries INTEGER NOT NULL, requested_revision INTEGER NOT NULL,
-    completed_revision INTEGER, state TEXT NOT NULL, last_error TEXT,
+    completed_revision INTEGER, state TEXT NOT NULL, last_error TEXT, completed_confirmation TEXT,
     PRIMARY KEY(domain_id,project,location,scope_mode,native_entries)
 )"""
 TRIGGER = """CREATE TRIGGER IF NOT EXISTS mark_google_sync_pending AFTER UPDATE OF revision ON domains
@@ -26,6 +28,19 @@ WHERE = "domain_id=? AND project=? AND location=? AND scope_mode=? AND native_en
 
 def current_state(conn, key):
     return dict(conn.execute("SELECT * FROM google_sync_checkpoints WHERE " + WHERE, key).fetchone())
+
+
+def _checkpoint_receipt(conn, store, key, revision, confirmation):
+    domain_id, project, location, mode, native = key
+    domain = store._summary(conn, domain_id)
+    try:
+        receipt = _receipt_for_domain(conn, domain, revision, expected_confirmation=confirmation)
+    except _NoPublication:
+        raise ValueError("The synchronized checkpoint has no matching registered completion for this domain and revision.") from None
+    storage_evidence(receipt, domain)
+    if (domain_home.receipt_home(receipt) != (project, location)
+            or receipt.get("scope_mode", "data_domain") != mode or bool(receipt.get("native_entries")) != bool(native)):
+        raise ValueError("The registered completion does not match the synchronization destination and options.")
 
 
 def sync_once(
@@ -51,6 +66,8 @@ def sync_once(
         key = (domain_id, project, location, scope_mode, int(native_entries))
         revision = domain["revision"]
         conn.execute(SCHEMA)
+        if "completed_confirmation" not in {row[1] for row in conn.execute("PRAGMA table_info(google_sync_checkpoints)")}:
+            conn.execute("ALTER TABLE google_sync_checkpoints ADD COLUMN completed_confirmation TEXT")
         conn.execute(TRIGGER)
         conn.execute(
             """INSERT OR IGNORE INTO google_sync_checkpoints
@@ -59,58 +76,39 @@ def sync_once(
             (*key, revision),
         )
         checkpoint = current_state(conn, key)
-        if checkpoint["completed_revision"] == revision and checkpoint["state"] == "synchronized":
-            return checkpoint
 
     options = dict(scope_mode=scope_mode, native_entries=native_entries, owner_name=owner_name)
     try:
-        preview = import_google(store, domain_id, project, location, **options)
-        revision = preview["revision"]
-        # Manual sync may already have verified this exact destination before this worker was enabled.
-        with store._transaction() as conn:
-            candidates = conn.execute(
-                """SELECT value FROM google_import_receipts
-                WHERE domain_id=? AND binding=? AND step LIKE 'complete/%'""",
-                (domain_id, preview["target"]),
+        completed = checkpoint["completed_revision"] == revision
+        confirmation = checkpoint["completed_confirmation"] if completed else None
+        if confirmation is None:
+            preview = import_google(store, domain_id, project, location, expected_revision=revision, **options)
+            confirmation = preview["confirmation"]
+            if not completed:
+                receipt = import_google(
+                    store, domain_id, project, location, session=session, expected_revision=revision,
+                    confirmation=confirmation, **options,
+                )
+                if receipt["revision"] != revision or receipt["resource"] != preview["resource"]:
+                    raise ValueError("The synchronized receipt differs from the planned domain revision.")
+        with store._transaction(write=True) as conn:
+            _checkpoint_receipt(conn, store, key, revision, confirmation)
+            conn.execute(
+                """UPDATE google_sync_checkpoints SET completed_revision=?,completed_confirmation=?,
+                state=CASE WHEN requested_revision=? THEN 'synchronized' ELSE 'pending' END,last_error=NULL
+                WHERE """ + WHERE + " AND (completed_revision IS NULL OR completed_revision<=?)",
+                (revision, confirmation, revision, *key, revision),
             )
-            existing = any(
-                r.get("revision") == revision
-                and r.get("resource") == preview["resource"]
-                and r.get("editorial_content_version") == "v1"
-                and (not native_entries or r.get("native_entries"))
-                for r in (json.loads(row[0]) for row in candidates)
-            )
-        if not existing:
-            receipt = import_google(
-                store,
-                domain_id,
-                project,
-                location,
-                session=session,
-                confirmation=preview["confirmation"],
-                **options,
-            )
-            if receipt["revision"] != revision or receipt["resource"] != preview["resource"]:
-                raise ValueError("The synchronized receipt differs from the planned domain revision.")
+            return current_state(conn, key)
     except Exception as exc:
         with store._transaction(write=True) as conn:
             conn.execute(
                 "UPDATE google_sync_checkpoints SET state='retry',last_error=? WHERE "
                 + WHERE
-                + " AND requested_revision=? AND (completed_revision IS NULL OR completed_revision<?)",
-                (str(exc)[:2048], *key, revision, revision),
+                + " AND requested_revision=? AND completed_revision IS ? AND completed_confirmation IS ?",
+                (str(exc)[:2048], *key, revision, checkpoint["completed_revision"], checkpoint["completed_confirmation"]),
             )
         raise
-    with store._transaction(write=True) as conn:
-        conn.execute(
-            """UPDATE google_sync_checkpoints SET completed_revision=?,
-            state=CASE WHEN requested_revision=? THEN 'synchronized' ELSE 'pending' END,last_error=NULL
-            WHERE """
-            + WHERE
-            + " AND (completed_revision IS NULL OR completed_revision<=?)",
-            (revision, revision, *key, revision),
-        )
-        return current_state(conn, key)
 
 
 def main(argv=None):
