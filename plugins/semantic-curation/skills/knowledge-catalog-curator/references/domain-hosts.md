@@ -118,17 +118,21 @@ To retain a local copy in a new directory, use
 
 Configure your OAuth provider for an authorization-code client with PKCE, the connector redirect URIs and the `catalog.workspace` scope. The issuer must publish authorization metadata and HTTPS JWKS and issue RS256 access tokens with `iss`, `sub`, `exp`, `aud`, `scope` and either `client_id` or `azp`. The audience must match the public `/mcp` URL exactly. [ChatGPT authentication](https://developers.openai.com/plugins/build/auth) · [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
 
+On the server, extract the released `knowledge-catalog-domains.mcpb` as a ZIP and enter the extracted directory containing `pyproject.toml` and `uv.lock`. The same command works from `plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime` in a checkout. Install `uv` and configure the service operator's Google identity there. The chat clients on the other machines only need the authorized connector. Replace the following example values with that deployment's values.
+
 ```sh
 export KC_HOME=/srv/knowledge-catalog/operator
 export KC_OAUTH_ISSUER=https://id.example.org/
 export KC_OAUTH_JWKS_URL=https://id.example.org/.well-known/jwks.json
 export KC_OAUTH_RESOURCE=https://catalog.example.org/mcp
 export KC_OAUTH_SUBJECT=operator-sub-from-your-issuer
-python -I -m knowledge_catalog.domain_server cloud --host 127.0.0.1 --port 8000
+uv run --locked --no-dev --python 3.12 --project . python -I -m knowledge_catalog.domain_server cloud --host 127.0.0.1 --port 8000
 ```
 
 Provide persistent storage for SQLite. Terminate HTTPS at a proxy that preserves the Host header and serves both `/mcp` and `/.well-known/oauth-protected-resource/mcp`. Configure a separate directory and authorized subject for each operator. Google reads and reviewed publications use the instance's configured identity and Google IAM. The connector's OAuth token authenticates its operator to this plugin.
 
 Create a custom connector using that HTTPS `/mcp` endpoint in Claude or ChatGPT. Choose OAuth, link the account and invoke `list_domains` in a chat with the connector enabled. Hosts with MCP Apps support render the widget in the chat. Editorial publication belongs to the selected instance. Connect multiple clients to the same endpoint and authorized operator to share a remote catalog. [Connect ChatGPT](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps)
+
+To diagnose a connection from another network, download [check_catalog_connector.py](https://github.com/gvillarroel/plugins/blob/main/tools/check_catalog_connector.py) and run `uv run --script check_catalog_connector.py https://catalog.example.org/mcp` with your actual URL. This checks TLS, routing and OAuth discovery. For a signed-in delivery check, supply a connector access token issued for that exact URL in the environment variable `KC_CONNECTOR_ACCESS_TOKEN` and add `--authenticated`. It retrieves the directory tool's UI resource and reports its HTML fingerprint. Open the map inside the chat to verify rendering in that client.
 
 Native MCP Apps render verified portable PDFs and ontology or glossary ZIPs directly from the Google result. The card matches the original export arguments, project, region, scope UID, publication confirmation and editorial ledger digest. It verifies the file size and SHA-256 before enabling download. If the host supplied metadata alone, choose **Prepare verified download** to regenerate the same edition from its receipt. This workflow leaves the current workspace selection and domain registrations intact.

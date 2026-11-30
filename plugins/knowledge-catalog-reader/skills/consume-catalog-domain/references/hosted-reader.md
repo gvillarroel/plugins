@@ -31,6 +31,8 @@ The process listens on `127.0.0.1` by default. Route the registered HTTPS hostna
 
 Fetching the metadata path should return your `resource`, `authorization_servers` and `scopes_supported`. An unauthenticated request to `/mcp` receives HTTP 401 with the metadata URL in `WWW-Authenticate`. A valid token missing `catalog.read` receives HTTP 403. An error from gcloud or a Google API after authentication relates to the host's Google profile.
 
+Run [check_catalog_connector.py](https://github.com/gvillarroel/plugins/blob/main/tools/check_catalog_connector.py) from another network using `uv run --script check_catalog_connector.py https://reader.example.org/mcp` with your public URL. For the authenticated MCP App delivery check, set `KC_CONNECTOR_ACCESS_TOKEN` to a connector token for this URL and add `--authenticated`. The check reads the directory tool and its packaged UI resource without querying catalog records. Use the chat client to verify its rendering.
+
 ## Connect the chat client
 
 - In ChatGPT, open **Plugins**, select **+ → Add custom MCP server**, name the plugin, and enter its public HTTPS `/mcp` address. Select OAuth using your provider's configured client registration method. Create the plugin, sign in, and verify that `find_catalog_domains` appears in its tools. Refresh the connection after tool or resource metadata changes. [Connect and test in ChatGPT](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [ChatGPT OAuth](https://developers.openai.com/plugins/build/auth)
