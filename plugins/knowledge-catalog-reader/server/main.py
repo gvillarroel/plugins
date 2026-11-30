@@ -81,10 +81,12 @@ def create_server(*, connector=None, **settings):
 
     @json_tool(server, title="List a domain's Google assets", annotations=read, meta={**CARD_META, **security})
     async def list_catalog_assets(reference: str, project: str | None = None, revision: int | None = None,
-                                  limit: int = 25, offset: int = 0, expected_publication: str | None = None) -> dict[str, Any]:
+                                  limit: int = 25, offset: int = 0, expected_publication: str | None = None,
+                                  expected_inventory: str | None = None) -> dict[str, Any]:
         """List verified BigQuery tables for one domain revision, with metadata URLs and approval semantics."""
         read_upstream = server.get_context().request_context.lifespan_context
-        return await catalog_assets(read_upstream, reference, project, revision, limit, offset, expected_publication)
+        return await catalog_assets(read_upstream, reference, project, revision, limit, offset, expected_publication,
+                                    expected_inventory)
 
     @json_tool(server, title="Read the domain ontology graph", annotations=read, meta={**CARD_META, **security})
     async def read_catalog_graph(reference: str, content_key: str, revision: int, status: str,

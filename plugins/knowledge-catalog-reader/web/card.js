@@ -120,7 +120,7 @@ function checkScope(data, args) {
   }
   const native = data?.state === "native_domain";
   if (data?.domain && !matchesPublication(data, args)) throw Error(error);
-  if (["ontology_graph","catalog_assets","catalog_counts"].includes(data?.state)) {
+  if (["ontology_graph","catalog_assets","asset_inventory_changed","catalog_counts"].includes(data?.state)) {
     if (!matchesDomain(data.domain, args, false) || !Number.isSafeInteger(data.revision) || data.revision < 1
         || (args.revision != null && data.revision !== args.revision)) throw Error(error);
     if (data.state === "ontology_graph") {
@@ -133,8 +133,13 @@ function checkScope(data, args) {
           || !/^[a-f0-9]{64}$/.test(data.storage?.sha256)) throw Error(error);
     } else if (data.state === "catalog_counts") {
       if (data.origin !== "google_bigquery_counts") throw Error(error);
-    } else if (data.origin !== "google_bigquery_metadata" || (args.offset ?? 0) !== data.offset
-        || (args.limit != null && args.limit !== data.limit)) throw Error(error);
+    } else {
+      if (data.origin !== "google_bigquery_metadata" || (args.offset ?? 0) !== data.offset
+          || (args.limit != null && args.limit !== data.limit)) throw Error(error);
+      if (args.expected_inventory !== undefined && (data.state==="asset_inventory_changed"
+          ? data.expected_inventory!==args.expected_inventory || data.inventory_fingerprint===args.expected_inventory
+          : data.inventory_fingerprint!==args.expected_inventory)) throw Error(error);
+    }
     return;
   }
   if (!native && data?.state !== "ready") return;
@@ -175,7 +180,8 @@ async function request(name, args, focus, fromDirectory, detailButton, expectedD
     checkScope(data, args);
     if (expectedDataset && data.targets?.bigquery?.resource !== expectedDataset + "/tables/editorial_content_v1")
       throw Error("This publication no longer points to the selected dataset.");
-    if ((name === graphTool && data.state !== "ontology_graph") || (name === assetsTool && data.state !== "catalog_assets")
+    if ((name === graphTool && data.state !== "ontology_graph")
+        || (name === assetsTool && !["catalog_assets","asset_inventory_changed"].includes(data.state))
         || (name === countsTool && data.state !== "catalog_counts") || (detailButton && name===read && data.state!=="ready"))
       throw Error(unavailable(data));
     if (fromDirectory && ["ready", "native_domain"].includes(data.state)) directoryReturn = {view, input, domain:fromDirectory};
@@ -268,6 +274,22 @@ function detailButton(title, name, route, args) {
   return btn;
 }
 
+function inventoryChanged(data) {
+  const args={...publicationScope(data.domain,data.revision),limit:data.limit,offset:0}, restart=data.restart_page;
+  if (!datasetMatches(data,data.dataset) || !/^[a-f0-9]{64}$/.test(data.inventory_fingerprint)
+      || !/^[a-f0-9]{64}$/.test(data.expected_inventory) || data.expected_inventory===data.inventory_fingerprint
+      || !Number.isSafeInteger(data.limit) || data.limit<1 || data.limit>100 || !restart?.arguments
+      || restart.tool!==assetsTool || restart.server!=="knowledge-catalog-reader"
+      || Object.keys(restart.arguments).length!==Object.keys(args).length
+      || Object.entries(args).some(([k,v])=>restart.arguments[k]!==v))
+    throw Error("The table inventory restart does not match the selected publication.");
+  directoryReturn=undefined;
+  detailReturn=undefined;
+  root.append(heading("Table inventory changed",[data.domain.title,data.domain.project,data.domain.location,"Revision "+data.revision].join(" · ")),
+    el("p","The visible tables or their metadata changed between pages. Reload the inventory to browse the current list."),
+    action("Reload from the first table",()=>request(assetsTool,args)));
+}
+
 function assetsView(data) {
   const {assets,offset,limit,total,next_offset:next} = data;
   if (!datasetMatches(data,data.dataset) || !Array.isArray(assets) || !Number.isSafeInteger(limit) || limit<=0
@@ -283,7 +305,10 @@ function assetsView(data) {
       throw Error("A table falls outside the snapshot dataset.");
     tableIds.add(row.table_id);
   }
-  const args={...publicationScope(data.domain,data.revision),limit};
+  if (data.inventory_fingerprint!=null && !/^[a-f0-9]{64}$/.test(data.inventory_fingerprint))
+    throw Error("The table inventory fingerprint is invalid.");
+  const args={...publicationScope(data.domain,data.revision),limit,
+    ...(data.inventory_fingerprint && {expected_inventory:data.inventory_fingerprint})};
   if (next!==null && (!data.next_page || data.next_page.tool!==assetsTool || data.next_page.arguments?.offset!==next
       || Object.entries(args).some(([k,v])=>data.next_page.arguments[k]!==v)))
     throw Error("The next asset page belongs to a different snapshot.");
@@ -1319,6 +1344,7 @@ function render(data) {
   root.setAttribute("aria-busy", "false");
   if (data.state === "catalog_counts") countsView(data);
   else if (data.state === "publication_unavailable") lostPublication(data);
+  else if (data.state === "asset_inventory_changed") inventoryChanged(data);
   else if (data.state === "ontology_graph") graphView(data);
   else if (data.state === "catalog_assets") assetsView(data);
   else if (data.state === "ready") ready(data);

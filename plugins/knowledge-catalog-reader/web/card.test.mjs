@@ -706,6 +706,32 @@ test("direct asset results refuse another project and an unscoped page continuat
   assert.equal(await frame.getByRole("button",{name:"Next"}).count(),0);
 });
 
+test("a changed table inventory restarts the same revision without presenting shifted rows",async t=>{
+  const original="a".repeat(64), current="b".repeat(64);
+  function inventory(fingerprint) {
+    const page=assetPage();
+    page.inventory_fingerprint=fingerprint;
+    page.next_page.arguments.expected_inventory=fingerprint;
+    return page;
+  }
+  const initial=inventory(original), initialArgs={...scope,limit:1,offset:0};
+  const {frame,requests}=await mount(t,initial,initialArgs,({arguments:a})=>{
+    if (a.offset===0) return inventory(current);
+    return {state:"asset_inventory_changed",origin:initial.origin,domain:home,revision:7,dataset:initial.dataset,
+      expected_inventory:a.expected_inventory,inventory_fingerprint:current,limit:1,offset:1,total:3,
+      restart_page:{server:"knowledge-catalog-reader",tool:"list_catalog_assets",arguments:initialArgs}};
+  });
+  await frame.getByRole("button",{name:"Next",exact:true}).click();
+  await frame.getByRole("heading",{name:"Table inventory changed"}).waitFor();
+  assert.equal(await frame.getByText("ontologies",{exact:true}).count(),0);
+  assert.equal(await frame.getByRole("button",{name:"Next",exact:true}).count(),0);
+  assert.deepEqual(requests[0].arguments,{...initialArgs,offset:1,expected_inventory:original});
+  await frame.getByRole("button",{name:"Reload from the first table"}).click();
+  await frame.getByRole("heading",{name:"Catalog assets"}).waitFor();
+  assert.deepEqual(requests[1].arguments,initialArgs);
+  assert.ok(await frame.getByText("ontologies",{exact:true}).isVisible());
+});
+
 test("catalog assets open flexible table names and verified numeric owners without double encoding",async t=>{
   const pageData=assetPage(), table="Résumé 2026–méthodes", number="100000000001";
   pageData.domain={...pageData.domain,project_number:number};

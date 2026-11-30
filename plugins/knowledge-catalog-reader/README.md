@@ -107,6 +107,8 @@ By default the reader uses the latest verified Google revision. A domain with no
 
 For a formal Google data domain, the Reader checks the metadata of a bound editorial dataset when it is absent from the project listing. A verified dataset contributes its revision to the domain history. If Google denies the read or its location or digest differs, the affected history shows partial coverage and identifies the unverified candidate revision.
 
+A table inventory includes a fingerprint of its visible table names, types and timestamps. Its next-page call carries that fingerprint and the publication identity. If the inventory changes between pages, follow `restart_page` to open the current list from the first table in the same revision. This check uses the table listing already retrieved by the Reader.
+
 To trace a record, follow its `read_citation` call. The citation index starts at zero. A page previews up to twelve references per record and reports the full count. Pass a later index to the same call to inspect another reference. The result identifies the origin of the recorded quotation and, separately, the captured document version, locator and character position of a verified match. A record can have a source URL without a quoted passage.
 
 Follow a Google record's `read_record` call to retrieve its definition, relationships or other stored value. A proposed deletion has `value_state="deleted"`. Older approved records with only a retained digest have `value_state="digest_only"`. For the original captured text, use the row's `read_document` call and follow its `next_page`. Each page rechecks the cited record and its approval state.

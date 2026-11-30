@@ -124,6 +124,7 @@ def test_asset_inventory_preserves_the_reference_revision_and_access_scope(catal
         assert limit == 1
         return {"domain_id": "research", "project": snapshot["project"], "location": snapshot["location"],
                 "revision": 2, "origin": "google_bigquery_metadata", "assets": [{"table_id": ["a", "b"][offset]}],
+                "inventory_fingerprint": "ab" * 32,
                 "total": 2, "limit": limit, "offset": offset, "next_offset": 1 if offset == 0 else None}
 
     async def run():
@@ -136,7 +137,8 @@ def test_asset_inventory_preserves_the_reference_revision_and_access_scope(catal
         tables.assert_not_awaited()
         first = await catalog_assets(catalog, HOME, revision=2, limit=1)
         assert first["state"] == "catalog_assets" and first["domain"]["reference"] == HOME
-        assert first["next_page"]["arguments"] == dict(reference=HOME, project="delta-project", revision=2, limit=1, offset=1)
+        assert first["next_page"]["arguments"] == dict(reference=HOME, project="delta-project", revision=2, limit=1,
+                                                      offset=1, expected_inventory="ab" * 32)
         second = await catalog_assets(catalog, **first["next_page"]["arguments"])
         assert second["assets"][0]["table_id"] == "b" and second["next_page"] is None
         local = AsyncMock(return_value={"domains": [SOUTH]})

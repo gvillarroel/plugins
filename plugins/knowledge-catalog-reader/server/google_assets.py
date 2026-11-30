@@ -1,5 +1,7 @@
 """Inventory the Google table metadata of one verified editorial snapshot."""
 
+import hashlib
+import json
 import unicodedata
 from urllib.parse import quote, urlencode
 
@@ -104,6 +106,14 @@ async def list_assets(api, snapshot, *, limit=25, offset=0):
     if total is not None and len(assets) != total:
         raise ValueError("BigQuery returned an incomplete table inventory. Retry the inventory.")
     keys = sorted(assets)
+    inventory = hashlib.sha256(json.dumps([snapshot[k] for k in ("project", "location", "id", "revision", "snapshot", "dataset")],
+                                          separators=(",", ":")).encode())
+    for key in keys:
+        row = assets[key]
+        # tables.list already returned this metadata. Reconcile the visible order and identity across requests.
+        inventory.update(json.dumps([key, row["table_type"], row.get("creation_time_ms"), row.get("expiration_time_ms")],
+                                    ensure_ascii=False, separators=(",", ":")).encode())
     return {**scope, "origin": "google_bigquery_metadata", "assets": [assets[k] for k in keys[offset:offset + limit]],
+            "inventory_fingerprint": inventory.hexdigest(),
             "total": len(keys), "limit": limit, "offset": offset,
             "next_offset": offset + limit if offset + limit < len(keys) else None}
