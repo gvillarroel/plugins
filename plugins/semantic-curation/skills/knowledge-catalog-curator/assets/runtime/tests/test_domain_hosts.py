@@ -58,6 +58,7 @@ async def check_protocol(reader, writer):
             "list_google_domains",
             "google_mcp_status",
             "google_mcp_entry",
+            "read_google_data_scans",
             "create_google_domain",
             "google_domain_creation_status",
             "build_domain_plugin",
@@ -110,6 +111,9 @@ async def check_protocol(reader, writer):
         assert "approval_filter" in tools["export_domain_report"].inputSchema["properties"]
         assert tools["google_mcp_status"].annotations.readOnlyHint is True
         assert tools["google_mcp_entry"].annotations.openWorldHint is True
+        scans = tools["read_google_data_scans"]
+        assert scans.annotations.readOnlyHint and scans.annotations.openWorldHint
+        assert set(scans.inputSchema["required"]) == {"domain_id", "expected_revision"}
         assert tools["read_google_published_ontology"].annotations.readOnlyHint is True
         assert tools["read_google_published_ontology"].annotations.openWorldHint is True
         assert tools["read_google_domain_content"].annotations.readOnlyHint

@@ -182,11 +182,13 @@ def restore_google(store, receipt, *, session=None):
     return _restore_google(store,receipt,session=session)
 
 
-def _restore_google(store, receipt, *, session=None, read_projection=False, read_content=False):
+def _restore_google(store, receipt, *, session=None, read_projection=False, read_content=False,
+                    editorial_table_only=False):
     from . import domain_google_editorial as editorial
     from . import domain_google_projection as projection
     from . import domain_home
 
+    read_content = read_content or editorial_table_only
     if not isinstance(receipt, dict):
         raise ValueError("Provide the JSON publication receipt.")
     domain_id = _id(receipt.get("domain_id"))
@@ -336,6 +338,9 @@ def _restore_google(store, receipt, *, session=None, read_projection=False, read
             != {"projectId": project, "datasetId": expected_set, "tableId": name}
         ):
             raise CatalogError("The BigQuery table does not match the receipt and schema.")
+        if editorial_table_only:
+            # The scan target is the live table itself; no editorial rows are needed for its identity.
+            return {"resource": resource + "/tables/" + name, "project": project, "location": location}
         wire = list(google_rows(get, url, count))
         if rows_digest(wire) != receipt.get("row_sha256", {}).get(name):
             raise CatalogError("The row digest differs from the published revision.")

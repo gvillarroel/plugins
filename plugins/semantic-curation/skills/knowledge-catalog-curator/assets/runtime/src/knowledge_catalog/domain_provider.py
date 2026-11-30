@@ -545,6 +545,10 @@ def capabilities() -> list[dict]:
         elif key in {"lineage", "lineage-mcp"}:
             row["read_api"] = {"service": "datalineage.googleapis.com",
                                "methods": ["projects.locations.searchLinks"]}
+        if key in {"knowledge-catalog-discovery", "knowledge-catalog-enrich", "structured-scans", "unstructured-profile"}:
+            api = row.setdefault("read_api", {"service": "dataplex.googleapis.com", "methods": []})
+            api["methods"].extend(["projects.locations.dataScans.list", "projects.locations.dataScans.get"])
+            row["scan_read_tool"] = "read_google_data_scans"
     return result
 
 
@@ -592,12 +596,16 @@ def skill_handoff(
             "Choose the scan type and verified entry. Check the cost and configuration, "
             "run the scan in Google if authorized and review the completed job."
         )
+    if "scan_read_tool" in capability:
+        instructions.append("Read existing scans for a selected BigQuery table with read_google_data_scans, "
+                            "using its local source ID and the domain revision.")
     return {
         "status": "prepared",
         "binding": binding,
         "capability_id": capability_id,
         **{key: capability[key] for key in ("title", "stage", "host", "url", "tools")},
         **({"read_api": capability["read_api"]} if "read_api" in capability else {}),
+        **({"scan_read_tool": capability["scan_read_tool"]} if "scan_read_tool" in capability else {}),
         "references": [row["reference"] for row in selected],
         "instructions": " ".join(instructions),
     }

@@ -14,6 +14,7 @@ from knowledge_catalog import domain_cli, domain_provider
 from knowledge_catalog.domain_google_import import import_google
 from knowledge_catalog.domain_google_query import domain_report_from_source, read_google_domain_content
 from knowledge_catalog.domain_google_restore import restore_google
+from knowledge_catalog.domain_scans import read_google_data_scans
 from knowledge_catalog.domain_server import domain_tools
 from knowledge_catalog.domains import DomainStore, domain_path
 from knowledge_catalog.gcp import CatalogError
@@ -41,6 +42,34 @@ def catalog(tmp_path, monkeypatch):
     store.domain_action("alpha", "edit", store.open_domain("alpha")["domain"]["revision"],
                         {**term, "description": "Local unpublished change."})
     return store, cloud, receipts
+
+
+def test_scan_of_published_table_uses_registered_scope_and_does_not_fetch_editorial_rows(catalog):
+    store, cloud, receipts = catalog
+    targets = []
+    class Records:
+        def request(self, method, url, **args):
+            assert method == "GET"
+            if url.endswith("/dataScans"):
+                targets.append(args["params"]["filter"])
+                return Reply({})
+            assert not url.endswith("/data")
+            return cloud.request(method, url, **args)
+
+    for domain in ("alpha", "beta"):
+        revision = receipts[domain]["revision"]
+        expected = receipts[domain]["resource"] + "/tables/editorial_content_v1"
+        page = read_google_data_scans(store, domain, revision, session=Records())
+        assert page["scans"] == [] and page["source_resource"] == expected and expected in targets[-1]
+        assert page["target_kind"] == "editorial_snapshot_table" and page["revision"] == revision
+    assert targets[0] != targets[1]
+    with pytest.raises(ValueError, match="No Google approval snapshot"):
+        read_google_data_scans(store, "alpha", 99, session=Records())
+    dataset = receipts["alpha"]["resource"].split("/")[-1]
+    cloud.datasets[dataset]["labels"]["kc_domain"] = "beta"
+    with pytest.raises(CatalogError, match="identity does not match"):
+        read_google_data_scans(store, "alpha", receipts["alpha"]["revision"], session=Records())
+    assert len(targets) == 2
 
 
 def test_google_queries_filter_domain_approval_and_both_sides_of_changes(catalog):

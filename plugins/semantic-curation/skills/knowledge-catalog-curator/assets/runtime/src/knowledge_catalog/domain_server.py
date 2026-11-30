@@ -287,6 +287,19 @@ def domain_tools(store, *, local_project_discovery=True):
         """Read current Google entry metadata after checking domain membership. Uses REST unless managed_mcp is selected."""
         return store.execute("google_mcp_entry", dict(domain_id=domain_id, source_id=source_id, transport=transport))
 
+    def read_google_data_scans(domain_id: str, expected_revision: StrictInt, source_id: str | None = None,
+                               scan_id: str | None = None, scan_project: str | None = None,
+                               scan_location: str | None = None, limit: StrictInt = 50, page_token: str = "") -> dict[str, Any]:
+        """Read existing Dataplex scans for one verified BigQuery table. Defaults to the domain's published editorial table.
+
+        Supply source_id for a synchronized BigQuery source at its workspace revision. Choose scan_project and
+        scan_location if the scan lives elsewhere. Follow next_page_token or select a scan_id for its latest result.
+        """
+        from .domain_scans import read_google_data_scans as read
+
+        return read(store, domain_id, expected_revision, source_id=source_id, scan_id=scan_id,
+                    scan_project=scan_project, scan_location=scan_location, limit=limit, page_token=page_token)
+
     def read_google_domain_content(domain_id: str, expected_revision: StrictInt | None = None, receipt: dict | None = None,
                                    status: Literal["all", "approved", "pending"] = "all", kind: str = "all",
                                    change: Literal["all", "added", "modified", "deleted"] = "all",
@@ -526,6 +539,7 @@ def domain_tools(store, *, local_project_discovery=True):
         list_google_domains,
         google_mcp_status,
         google_mcp_entry,
+        read_google_data_scans,
         read_google_domain_content,
         create_google_domain,
         google_domain_creation_status,
@@ -617,6 +631,7 @@ def make_mcp(store, **settings):
             "list_google_domains",
             "google_mcp_status",
             "google_mcp_entry",
+            "read_google_data_scans",
             "read_google_domain_content",
             "create_google_domain",
             "google_domain_creation_status",
