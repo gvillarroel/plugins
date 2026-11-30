@@ -10,12 +10,19 @@ import jwt
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import ConfigDict
 
 from main import create_server
 from upstream import connect
 
 
 SCOPE = "catalog.read"
+
+
+class HostedAuthSettings(AuthSettings):
+    """OAuth issuer identifiers distinguish an empty path from '/'."""
+
+    model_config = ConfigDict(url_preserve_empty_path=True)
 
 
 class OperatorVerifier:
@@ -60,8 +67,8 @@ def oauth_settings(env):
         raise ValueError("KC_OAUTH_RESOURCE must end in /mcp.")
     return {
         "stateless_http": True, "json_response": True,
-        "auth": AuthSettings(issuer_url=issuer, resource_server_url=resource, required_scopes=[SCOPE],
-                             validate_token_resource=True),
+        "auth": HostedAuthSettings(issuer_url=issuer, resource_server_url=resource, required_scopes=[SCOPE],
+                                   validate_token_resource=True),
         "token_verifier": OperatorVerifier(issuer, resource, subject, jwt.PyJWKClient(jwks, timeout=5)),
         "transport_security": TransportSecuritySettings(allowed_hosts=[endpoint.netloc],
                                                       allowed_origins=["https://" + endpoint.netloc]),

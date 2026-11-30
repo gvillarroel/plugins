@@ -41,8 +41,8 @@ def signed_token(monkeypatch):
 
 
 @contextmanager
-def loopback():
-    app = create_hosted_server(ENV).streamable_http_app()
+def loopback(env=None):
+    app = create_hosted_server(env or ENV).streamable_http_app()
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -90,6 +90,23 @@ def test_hosted_oauth_challenge_and_operator_scope(signed_token):
         asyncio.run(checks(address))
 
 
+@pytest.mark.parametrize("issuer", ["https://issuer.example.test", "https://issuer.example.test/",
+                                    "https://issuer.example.test/realms/reader"])
+def test_oauth_discovery_and_valid_token_use_identical_issuer(signed_token, issuer):
+    async def check(address):
+        headers = {"Host": "reader.example.test", "Authorization": "Bearer " + signed_token(iss=issuer)}
+        async with httpx.AsyncClient(headers=headers, trust_env=False) as http:
+            metadata = await http.get(address + "/.well-known/oauth-protected-resource/mcp")
+            assert metadata.json()["authorization_servers"] == [issuer]
+            async with streamable_http_client(address + "/mcp", http_client=http) as (r, w, _):
+                async with ClientSession(r, w) as session:
+                    await session.initialize()
+                    assert "find_catalog_domains" in {tool.name for tool in (await session.list_tools()).tools}
+
+    with loopback({**ENV, "KC_OAUTH_ISSUER": issuer}) as address:
+        asyncio.run(check(address))
+
+
 async def read_directory(address, token, project, location, published_id=None):
     headers = {"Host": "reader.example.test", "Authorization": "Bearer " + token}
     async with httpx.AsyncClient(headers=headers, trust_env=False, timeout=120) as http:
@@ -123,27 +140,39 @@ def test_chat_token_stays_at_reader_and_gcloud_profile_serves_the_catalog(monkey
     # Only the host's CLI and Google HTTPS responses are substituted. Exercise the actual HTTP
     # server, reader tools, catalog discovery and outgoing Google authorization headers.
     project, location, google_calls = "fixture-project", "us-central1", set()
+    restricted = "restricted-project"
     async def cli(*args):
         assert args == ("auth", "print-access-token")
         return "test-host-gcloud-credential"
 
     def google(request):
         google_calls.add((request.url.host, request.headers["Authorization"]))
+        if f"/projects/{restricted}" in request.url.path:
+            return httpx.Response(403, json={"error": {"status": "PERMISSION_DENIED", "message": "IAM denied."}})
         if request.url.host == "cloudresourcemanager.googleapis.com":
             return httpx.Response(200, json={"state": "ACTIVE", "projectId": project, "name": "projects/123456789"})
         assert request.url.host in ("bigquery.googleapis.com", "dataplex.googleapis.com")
+        if request.url.path.endswith("/dataDomains"):
+            name = f"projects/{project}/locations/{location}/dataDomains/research"
+            return httpx.Response(200, json={"dataDomains": [{"name": name, "uid": "research-uid", "displayName": "Research"}]})
         return httpx.Response(200, json={})
 
     async def run(address):
         original = GoogleAPIClient.__init__
         async with httpx.AsyncClient(transport=httpx.MockTransport(google)) as outgoing:
             monkeypatch.setattr(GoogleAPIClient, "__init__", lambda client, http: original(client, outgoing, cli=cli))
-            return await read_directory(address, signed_token(client_id=None, azp="fixture-chat"), project, location)
+            token = signed_token(client_id=None, azp="fixture-chat")
+            return await asyncio.gather(read_directory(address, token, project, location),
+                                        read_directory(address, token, restricted, location))
     monkeypatch.setenv("KC_READER_BACKEND", "catalog")
     monkeypatch.setenv("KC_READER_MCP_URL", "https://unused.example.test/mcp")
     with loopback() as address:
-        page = asyncio.run(run(address))
-    assert page["backend"] == "gcloud" and page["complete"] and page["domains"] == []
+        page, denied = asyncio.run(run(address))
+    assert page["backend"] == "gcloud" and page["complete"]
+    domain, = page["domains"]
+    assert (domain["project"], domain["location"], domain["id"]) == (project, location, "research")
+    assert denied["domains"] == [] and not denied["complete"] and denied["diagnostics"]
+    assert all(issue["project"] == restricted and issue["status"] == 403 for issue in denied["diagnostics"])
     assert google_calls == {(host, "Bearer test-host-gcloud-credential") for host in (
         "cloudresourcemanager.googleapis.com", "bigquery.googleapis.com", "dataplex.googleapis.com")}
 
