@@ -40,7 +40,49 @@ When you know the formal Google resource, pass `kc-domain://projects/PROJECT/loc
 
 If a project has an inactive service or a denied list operation, examine the per-project diagnostic. If a query job is denied, select a permitted job project. A catalog entry group, a source URL and a native binding each identify a different resource; only a verified editorial snapshot supplies approval-state rows.
 
+### Read two domains with the same ID
+
+Suppose two projects publish a domain named `research`. Run `find_catalog_domains` once per project and location. Use each returned `reference` in a separate `get_domain_consumption` call. In this example each home has its own verified revision.
+
+| Hosting project | Reader reference | Other arguments to `get_domain_consumption` |
+| --- | --- | --- |
+| `research-east` | `kc-domain://projects/research-east/locations/us-central1/domains/research` | `revision=7, origin="google", status="approved"` |
+| `research-west` | `kc-domain://projects/research-west/locations/europe-west1/domains/research` | `revision=4, origin="google", status="approved"` |
+
+Keep each result's project, location and revision with its records and continuation calls. For a comparison, pass each reference and its own revision separately to `get_catalog_counts`.
+
 ## IAM for reading and publishing
+
+### Read live lineage with the companion domain MCP
+
+In **Semantic Curation**, call `read_google_lineage` with the workspace `domain_id` and `expected_revision`. Include a synchronized BigQuery `source_id` to trace that table. Omitting it selects the registered Google publication for the specified revision and starts at its `editorial_content_v1` table. The curator authenticates with `KC_GOOGLE_AUTH=gcloud`. The service returns current lineage observations. A publication revision identifies the table being traced.
+
+| Lookup | Verification permissions for the gcloud principal |
+| --- | --- |
+| Either route | Grant `datalineage.locations.searchLinks` on the request parent and `datalineage.events.get` in the projects holding the lineage events. The request parent uses the selected table's project and location. Google can return links from several event projects. [Search links](https://docs.cloud.google.com/knowledge-catalog/docs/reference/data-lineage/rest/v1/projects.locations/searchLinks) |
+| Synchronized source | Grant `dataplex.dataDomains.get` on the bound DataDomain and `dataplex.projects.search` on its hosting project. The principal must be able to discover the selected table and each visible neighbor. The curator checks exact entries returned by a search scoped to that DataDomain against its synchronized sources. [Get a data domain](https://docs.cloud.google.com/knowledge-catalog/docs/reference/rest/v1/projects.locations.dataDomains/get) · [Search catalog entries](https://docs.cloud.google.com/knowledge-catalog/docs/reference/rest/v1/projects.locations/searchEntries) |
+| Registered publication, either scope | Grant `resourcemanager.projects.get` on the publication project, `bigquery.datasets.get` on the snapshot dataset and `bigquery.tables.get` on its editorial table and candidate neighbor tables. The curator verifies ownership and table metadata, then applies the scope check below. [Get a project](https://docs.cloud.google.com/resource-manager/reference/rest/v1/projects/get) · [Get a dataset](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/datasets/get) · [Get a table](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tables/get) |
+| Publication owned by an entry group | Also grant `dataplex.entryGroups.get` on the receipt's exact group. The curator verifies its UID and ownership labels. [Get an entry group](https://docs.cloud.google.com/knowledge-catalog/docs/reference/rest/v1/projects.locations.entryGroups/get) |
+| Publication assigned to a formal Google data domain | Also grant `dataplex.dataDomains.get` on the receipt's domain and `dataplex.dataDomainBindings.get` on its exact dataset binding. The curator verifies both UIDs and the assigned dataset. [Get a data domain](https://docs.cloud.google.com/knowledge-catalog/docs/reference/rest/v1/projects.locations.dataDomains/get) · [Get a binding](https://docs.cloud.google.com/knowledge-catalog/docs/reference/rest/v1/projects.locations.dataDomains.bindings/get) |
+
+Grant `serviceusage.services.use` on the quota project sent by the curator's gcloud session. The curator uses `GOOGLE_CLOUD_QUOTA_PROJECT` when configured and otherwise uses the project selected for each session. A cross-project lookup can open sessions for both the domain's project and the table's project. [Set a quota project](https://docs.cloud.google.com/docs/quotas/set-quota-project)
+
+For example, the curator workspace can bind `research` to the Google data domain in `research-east/us-central1` and synchronize a source for `bigquery:analytics-warehouse.papers.citations` in `analytics-warehouse/us-east1`. Open the workspace domain, check its Google binding, and copy the source ID and current revision. With the following example values, this call traces the table's inputs through the domain MCP.
+
+```json
+{
+  "name": "read_google_lineage",
+  "arguments": {
+    "domain_id": "research",
+    "expected_revision": 9,
+    "source_id": "gcp-1164d681a57d02795e20385fd1fb8940",
+    "direction": "upstream",
+    "limit": 25
+  }
+}
+```
+
+The response exposes both endpoints of each verified link. `omitted_links` counts withheld links on the current page. Continue with the returned `next_page_token` and the same arguments even when the current page has zero visible links. A `SERVICE_DISABLED` response identifies a service that could not answer the query.
 
 ### Share one physical publication with a reader
 
