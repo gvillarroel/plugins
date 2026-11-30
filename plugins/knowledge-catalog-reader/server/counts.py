@@ -4,7 +4,7 @@ from assets import snapshot_read
 from bigquery_target import TABLE
 from google_assets import verified_dataset
 from google_content import _parameters, _scope
-from reader import KINDS, _tool
+from reader import KINDS, _publication_args, _tool
 
 
 MEASURES = ("approved", "pending", "added", "modified", "deleted", "after_acceptance")
@@ -72,14 +72,15 @@ async def read_counts(api, snapshot):
             "categories": categories}
 
 
-async def catalog_counts(call, reference, project=None, revision=None):
-    data = await snapshot_read(call, reference, project, revision, "read_google_counts")
+async def catalog_counts(call, reference, project=None, revision=None, expected_publication=None):
+    data = await snapshot_read(call, reference, project, revision, "read_google_counts", expected_publication)
     if "state" in data:
         return data
     if data["origin"] != "google_bigquery_counts":
         raise ValueError("Google returned an unexpected origin for the editorial counts.")
     domain = data["domain"]
-    scope = {"reference": domain["reference"], "project": domain["project"], "revision": data["revision"], "origin": "google"}
+    scope = {"reference": domain["reference"], "project": domain["project"], "revision": data["revision"], "origin": "google",
+             **_publication_args(domain, data["revision"])}
     data["read_category"] = _tool("get_domain_consumption", {**scope, "kind": "all", "status": "approved"},
                                   server="knowledge-catalog-reader")
     return {**data, "state": "catalog_counts"}

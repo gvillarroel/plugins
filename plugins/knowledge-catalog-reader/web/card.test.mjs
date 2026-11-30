@@ -693,6 +693,49 @@ function countsFixture() {
 }
 const countsRead={tool:"get_catalog_counts",server:"knowledge-catalog-reader",arguments:scope};
 
+test("revision selection pins the chosen home, reports partial discovery and rejects a replacement",async t=>{
+  const guard=revision=>revision===10 ? "a".repeat(64) : "b".repeat(64);
+  const header=revision=>({...home,revision:10,available_revisions:[10,7],revision_discovery:"partial",
+    selected_publication:{revision,fingerprint:guard(revision)}});
+  const callScope=revision=>({reference:home.reference,project:home.project,revision,expected_publication:guard(revision)});
+  function counts(revision) {
+    const data=countsFixture();
+    return {...data,domain:header(revision),revision,table:data.table.replace("_r7_","_r"+revision+"_"),
+      read_category:{...data.read_category,arguments:{...callScope(revision),origin:"google",kind:"all",status:"approved"}}};
+  }
+  function ready(revision,status="approved",replaced=false) {
+    const d=header(revision);
+    if (replaced) d.selected_publication.fingerprint="c".repeat(64);
+    return {...approved,backend:"gcloud",domain:d,revision,filters:{kind:"all",status},read_counts:{
+      ...countsRead,arguments:callScope(revision)}};
+  }
+  const directory={backend:"gcloud",domains:[header(10)],total:1,limit:10,offset:0,next_offset:null};
+  const {frame,requests}=await mount(t,directory,{query:"research"},({name,arguments:a})=>
+    name==="get_catalog_counts" ? counts(a.revision) : ready(a.revision,a.status,a.status==="pending"));
+  await frame.getByRole("button",{name:/Select publication research/}).click();
+  const picker=frame.getByRole("combobox",{name:"Publication revision"});
+  await picker.waitFor();
+  assert.equal(await picker.inputValue(),"10");
+  assert.deepEqual(requests[0].arguments,callScope(10));
+  assert.ok(await frame.getByText(/Revision list incomplete.*latest visible revision is 10/).isVisible());
+  await picker.selectOption("7");
+  await frame.getByText("catalog-east · us-east1 · Revision 7",{exact:true}).waitFor();
+  assert.deepEqual(requests[1].arguments,{reference:home.reference,project:home.project,revision:7});
+  await frame.getByRole("button",{name:"Open domain",exact:true}).click();
+  await frame.getByRole("heading",{name:"Research",exact:true}).waitFor();
+  assert.deepEqual(requests[2].arguments,{...callScope(7),origin:"google"});
+  assert.equal(await picker.inputValue(),"7");
+  await picker.selectOption("10");
+  await frame.getByText(/Google Knowledge Catalog.*Revision 10/).waitFor();
+  assert.equal(requests[3].arguments.reference,home.reference);
+  assert.equal(requests[3].arguments.revision,10);
+  assert.equal(requests[3].arguments.expected_publication,undefined);
+  await frame.getByRole("combobox",{name:"Approval",exact:true}).selectOption("pending");
+  await frame.getByRole("status").getByText(/does not match/).waitFor();
+  assert.equal(requests[4].arguments.expected_publication,guard(10));
+  assert.equal(await frame.getByRole("combobox",{name:"Approval",exact:true}).inputValue(),"approved");
+});
+
 test("selecting either node in the domain map loads only that publication's counts",async t=>{
   const east={...home,revision:7,title:"Eastern research"}, west={...hosted("us-west1",false,"catalog-west"),revision:7,title:"Western research"};
   let finishEast;

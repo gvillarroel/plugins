@@ -49,7 +49,17 @@ function googleReference(value) {
   return qualified.test(value) || snapshotPattern.test(value);
 }
 
-function matchesPublication(data) {
+function publicationScope(domain, revision) {
+  const receipt = domain.selected_publication;
+  if (receipt && (!Number.isSafeInteger(receipt.revision) || receipt.revision < 1
+      || !/^[a-f0-9]{64}$/.test(receipt.fingerprint))) throw Error("The publication fingerprint is invalid.");
+  return {reference:domain.reference, ...(domain.project && {project:domain.project}), revision,
+    ...(receipt?.revision === revision && {expected_publication:receipt.fingerprint})};
+}
+
+function matchesPublication(data, args = {}) {
+  if (args.expected_publication != null && (data.domain?.selected_publication?.fingerprint !== args.expected_publication
+      || data.domain.selected_publication.revision !== data.revision)) return false;
   const reference = data.domain?.reference;
   const pinned = typeof reference === "string" && reference.startsWith(snapshotPrefix);
   if (!pinned && data.snapshot_reference == null) return true;
@@ -109,7 +119,7 @@ function checkScope(data, args) {
     return;
   }
   const native = data?.state === "native_domain";
-  if (data?.domain && !matchesPublication(data)) throw Error(error);
+  if (data?.domain && !matchesPublication(data, args)) throw Error(error);
   if (["ontology_graph","catalog_assets","catalog_counts"].includes(data?.state)) {
     if (!matchesDomain(data.domain, args, false) || !Number.isSafeInteger(data.revision) || data.revision < 1
         || (args.revision != null && data.revision !== args.revision)) throw Error(error);
@@ -241,7 +251,7 @@ function assetsView(data) {
         || row.resource!==data.dataset+"/tables/"+row.table_id) throw Error("A table falls outside the snapshot dataset.");
     tableIds.add(row.table_id);
   }
-  const args={reference:data.domain.reference,...(data.domain.project && {project:data.domain.project}),revision:data.revision,limit};
+  const args={...publicationScope(data.domain,data.revision),limit};
   if (next!==null && (!data.next_page || data.next_page.tool!==assetsTool || data.next_page.arguments?.offset!==next
       || Object.entries(args).some(([k,v])=>data.next_page.arguments[k]!==v)))
     throw Error("The next asset page belongs to a different snapshot.");
@@ -281,7 +291,7 @@ function checkedCounts(data) {
       || measures.some(k=>groups.reduce((sum,[,t])=>sum+t[k],0)!==totals[k] || data.definitions[k]>totals[k] || data.context[k]>totals[k])
       || totals.after_acceptance!==totals.approved+totals.added-totals.deleted)
     throw Error("The approval counts do not reconcile with the selected snapshot.");
-  const route=data.read_category, scope={reference:data.domain.reference,project:data.domain.project,revision:data.revision,origin:"google"};
+  const route=data.read_category, scope={...publicationScope(data.domain,data.revision),origin:"google"};
   const expected={...scope,kind:"all",status:"approved"};
   if (route?.tool!==read || route.server!=="knowledge-catalog-reader" || !route.arguments
       || Object.keys(route.arguments).length!==Object.keys(expected).length
@@ -379,9 +389,8 @@ function heading(title, line) {
 }
 
 function pinned(data, extra = {}) {
-  return {reference: data.domain.reference, revision: data.revision,
+  return {...publicationScope(data.domain,extra.revision ?? data.revision),
     origin: data.origin === "google_snapshot" ? "google" : "workspace",
-    ...(data.domain.project && {project: data.domain.project}),
     status: data.filters.status, kind: data.filters.kind, limit: data.limit, offset: 0, ...extra};
 }
 
@@ -402,6 +411,7 @@ function chosen(domain, ambiguous) {
   if (ambiguous) for (const k of ["origin", "status", "kind", "revision", "limit"]) {
     if (input[k] != null) args[k] = input[k];
   }
+  if (domain.selected_publication) Object.assign(args,publicationScope(domain,args.revision ?? domain.revision));
   return request(read, args, null, domain);
 }
 
@@ -469,34 +479,57 @@ function inventoryTable(current, baseline) {
   return table;
 }
 
+function revisionControl(parent, domain, current, choose) {
+  if (!Array.isArray(domain.available_revisions) || domain.revision_discovery === "pinned") return;
+  const versions=domain.available_revisions;
+  if (!versions.includes(current) || versions[0]!==domain.revision
+      || versions.some((v,i)=>!Number.isSafeInteger(v) || v<1 || (i && v>=versions[i-1])))
+    throw Error("The reported revisions do not match this domain.");
+  if (versions.length>1) {
+    const label=el("label","Publication revision"), select=el("select");
+    select.id="publication-revision";
+    for (const revision of versions) select.add(new Option("Revision "+revision+(revision===versions[0] ? " · latest visible" : ""),String(revision)));
+    select.value=String(current);
+    select.addEventListener("change",()=>choose(Number(select.value)));
+    label.append(select); parent.append(label);
+  }
+  if (domain.revision_discovery === "partial") parent.append(el("p",
+    "Revision list incomplete. Google could not return all publication metadata for "+domain.project+" / "+domain.location+
+    ". The latest visible revision is "+versions[0]+".","muted"));
+}
+
 function domainMap(rows) {
   const map = el("section",null,"domain-map"), groups = new Map(), buttons = [];
   const selection = el("div",null,"map-selection");
   selection.setAttribute("aria-live","polite");
   map.append(el("h2","Domain map"), el("p","Select a publication to view its approval counts.","muted"));
   let latest = 0, baseline;
-  function showInventory(domain, data, scope) {
-    const comparing = baseline && baseline.domain.reference !== domain.reference;
+  function showInventory(domain, data, button) {
+    const scope=publicationScope(domain,data.revision);
+    const comparing = baseline && (baseline.domain.reference !== domain.reference || baseline.revision!==data.revision);
     const open=action("Open domain",()=>request(read,{...scope,origin:"google"},null,null,open));
     const counts=action("Full approval counts",()=>request(countsTool,scope,null,null,counts));
     const controls=el("div",null,"controls"); controls.append(open,counts);
-    const note=el("p",[domain.project,domain.location,"Revision "+domain.revision].join(" · "),"muted");
-    selection.replaceChildren(el("h3",domain.title),note,inventoryTable(data,comparing ? baseline : null),controls);
-    if (buttons.length < 2) return;
+    const note=el("p",[domain.project,domain.location,"Revision "+data.revision].join(" · "),"muted");
+    selection.replaceChildren(el("h3",domain.title),note);
+    revisionControl(selection,domain,data.revision,revision=>select(domain,button,revision,data.revision));
+    selection.append(inventoryTable(data,comparing ? baseline : null),controls);
+    if (buttons.length < 2 && !(domain.available_revisions?.length>1)) return;
     const compare=action(baseline ? "End comparison" : "Compare with another publication",()=>{
       baseline = baseline ? undefined : data;
-      showInventory(domain,data,scope);
-      if (baseline) buttons.find(b=>b.dataset.mapDomain!==domainIdentity(domain))?.focus();
+      showInventory(domain,data,button);
+      if (baseline) (buttons.find(b=>b.dataset.mapDomain!==domainIdentity(domain)) || selection.querySelector("select"))?.focus();
       else selection.querySelector("[data-compare]")?.focus();
     });
     compare.dataset.compare=""; controls.append(compare);
-    if (baseline && !comparing) note.append(el("span","Select another publication on the map to compare with this revision.","comparison-scope"));
+    if (baseline && !comparing) note.append(el("span","Choose another publication to compare with this revision.","comparison-scope"));
   }
-  async function select(domain, button) {
+  async function select(domain, button, revision=domain.revision, previousRevision=null) {
     const serial = ++latest, viewTicket = ticket;
     const current = () => serial === latest && viewTicket === ticket && map.isConnected;
     for (const node of buttons) node.setAttribute("aria-pressed",String(node === button));
-    const scope = {reference:domain.reference,project:domain.project,revision:domain.revision};
+    const scope = publicationScope(domain,revision);
+    const previous = previousRevision ? [...selection.childNodes] : [];
     selection.replaceChildren(el("p","Reading " + domain.title + "…","muted"));
     try {
       const data = unwrap(await app.callServerTool({name:countsTool,arguments:scope}));
@@ -504,9 +537,15 @@ function domainMap(rows) {
       if (data.state !== "catalog_counts") throw Error(unavailable(data));
       checkScope(data, scope);
       checkedCounts(data);
-      showInventory(domain,data,scope);
+      showInventory(data.domain,data,button);
+      if (previousRevision) selection.querySelector("select")?.focus();
     } catch (err) {
-      if (current()) selection.replaceChildren(el("p",domain.title+" · "+String(err.message || err)));
+      if (current()) {
+        selection.replaceChildren(...previous,el("p",domain.title+" · "+String(err.message || err)));
+        const picker=selection.querySelector("select");
+        if (picker && previousRevision) picker.value=String(previousRevision);
+        if (previousRevision) (picker || button).focus();
+      }
     }
   }
   for (const domain of rows) {
@@ -624,13 +663,13 @@ function target(data) {
 }
 
 function recordArguments(data, record, index) {
-  return {reference: data.domain.reference, content_key: record.content_key, revision: data.revision,
+  return {...publicationScope(data.domain,data.revision), content_key: record.content_key,
     origin: data.origin === "google_snapshot" ? "google" : "workspace", status: record.approval_status,
-    ...(data.domain.project && {project: data.domain.project}), ...(index != null && {citation_index: index})};
+    ...(index != null && {citation_index: index})};
 }
 
 function sameRecord(result, data, args) {
-  return matchesPublication(result) && matchesDomain(result.domain, {...args, location:data.domain.location}, false)
+  return matchesPublication(result,args) && matchesDomain(result.domain, {...args, location:data.domain.location}, false)
     && domainIdentity(result.domain) === domainIdentity(data.domain) && result.revision === args.revision
     && result.origin === data.origin && result.content_key === args.content_key && result.approval_status === args.status
     && (args.citation_index == null || result.citation_index === args.citation_index);
@@ -1148,15 +1187,16 @@ function ready(data) {
   if (detailReturn) addBack(); else backToDirectory();
   root.append(heading(data.domain.title, [google ? "Google Knowledge Catalog" : "Local workspace",
     data.domain.project || "Project unassigned", data.domain.location, "Revision " + data.revision].filter(Boolean).join(" · ")));
+  if (google) revisionControl(root,data.domain,data.revision,revision=>request(read,pinned(data,{revision,offset:0}),"#publication-revision"));
   if (data.newer_local_revision) root.append(el("p", "Workspace revision " + data.domain.revision + " is newer.", "muted"));
   root.append(target(data));
   if (data.read_counts && detailReturn?.view.state!=="catalog_counts") {
     const counts=detailButton("View approval counts",countsTool,data.read_counts,
-      {reference:data.domain.reference,project:data.domain.project,revision:data.revision});
+      publicationScope(data.domain,data.revision));
     if (counts) root.append(counts);
   }
   if (data.read_assets) {
-    const args={reference:data.domain.reference,project:data.domain.project,revision:data.revision,
+    const args={...publicationScope(data.domain,data.revision),
       limit:data.read_assets.arguments?.limit ?? 25,offset:0};
     const browse=detailButton("Browse catalog assets",assetsTool,data.read_assets,args);
     if (browse) root.append(browse);

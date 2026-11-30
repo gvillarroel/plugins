@@ -29,7 +29,7 @@ class SelectedRecord:
                             items.get(self.identity["content_key"]), quote_limit=None, direct=self.direct)
 
 
-async def select_record(call, reference, content_key, revision, status, origin, project=None):
+async def select_record(call, reference, content_key, revision, status, origin, project=None, expected_publication=None):
     if (not isinstance(content_key, str) or len(content_key) > 1024
             or not re.fullmatch(r"(?:domain|record|topic)(?:/[A-Za-z0-9_%-][A-Za-z0-9_.%-]*)+", content_key)):
         raise ValueError("Use the exact content_key returned by the catalog reader.")
@@ -37,7 +37,8 @@ async def select_record(call, reference, content_key, revision, status, origin, 
         raise ValueError("Choose a positive record revision.")
     if status not in ("approved", "pending") or origin not in ("google", "workspace"):
         raise ValueError("Specify the record's approved or pending state and its google or workspace origin.")
-    directory = await _directory(call, project, reference, revision=revision, origin=origin)
+    directory = await _directory(call, project, reference, revision=revision, origin=origin,
+                                 expected_publication=expected_publication)
     matches = _resolve(reference, directory.domains)
     if len(matches) != 1:
         return SelectedRecord(directory.unresolved(matches))
@@ -99,11 +100,12 @@ def _at_pointer(value, tokens):
     return "resolved", value
 
 
-async def read_catalog_value(call, reference, content_key, revision, status, origin="google", project=None, value_path=None):
+async def read_catalog_value(call, reference, content_key, revision, status, origin="google", project=None, value_path=None,
+                             expected_publication=None):
     if origin != "google":
         raise ValueError("The complete published record is available with origin='google'.")
     tokens = _pointer_tokens(value_path)
-    selected = await select_record(call, reference, content_key, revision, status, origin, project)
+    selected = await select_record(call, reference, content_key, revision, status, origin, project, expected_publication)
     if selected.row is None:
         return selected.identity
     row = selected.row

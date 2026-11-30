@@ -44,55 +44,63 @@ def create_server(*, connector=None, **settings):
     @json_tool(server, title="Get domain consumption sources", annotations=read, meta={**CARD_META, **security})
     async def get_domain_consumption(reference: str, project: str | None = None, revision: int | None = None,
                                      status: str = "approved", kind: str | None = None,
-                                     limit: int = 25, offset: int = 0, origin: str = "auto") -> dict[str, Any]:
+                                     limit: int = 25, offset: int = 0, origin: str = "auto",
+                                     expected_publication: str | None = None) -> dict[str, Any]:
         """Locate consumption resources and evidence. Choose auto, google or workspace for the read origin."""
         read_upstream = server.get_context().request_context.lifespan_context
         return await consumption(read_upstream, reference=reference, project=project, revision=revision,
-                                 status=status, kind=kind, limit=limit, offset=offset, origin=origin)
+                                 status=status, kind=kind, limit=limit, offset=offset, origin=origin,
+                                 expected_publication=expected_publication)
 
     @json_tool(server, title="Read a catalog citation", annotations=read, meta=security)
     async def read_catalog_citation(reference: str, content_key: str, citation_index: int, revision: int,
-                                    status: str, origin: str, project: str | None = None) -> dict[str, Any]:
+                                    status: str, origin: str, project: str | None = None,
+                                    expected_publication: str | None = None) -> dict[str, Any]:
         """Read one zero-based citation of an approved or pending record at an exact google or workspace revision."""
         read_upstream = server.get_context().request_context.lifespan_context
-        return await read_citation(read_upstream, reference, content_key, citation_index, revision, status, origin, project)
+        return await read_citation(read_upstream, reference, content_key, citation_index, revision, status, origin, project,
+                                   expected_publication)
 
     @json_tool(server, title="Read a published catalog record", annotations=read, meta=security)
     async def read_catalog_record(reference: str, content_key: str, revision: int, status: str,
                                   origin: str = "google", project: str | None = None,
-                                  value_path: str | None = None) -> dict[str, Any]:
+                                  value_path: str | None = None, expected_publication: str | None = None) -> dict[str, Any]:
         """Read a published record or select a field with an RFC 6901 JSON Pointer. The digest covers the full record."""
         read_upstream = server.get_context().request_context.lifespan_context
-        return await read_catalog_value(read_upstream, reference, content_key, revision, status, origin, project, value_path)
+        return await read_catalog_value(read_upstream, reference, content_key, revision, status, origin, project, value_path,
+                                        expected_publication)
 
     @json_tool(server, title="Read a captured source document", annotations=read, meta=security)
     async def read_catalog_document(reference: str, content_key: str, citation_index: int, revision: int,
                                     status: str, origin: str, project: str | None = None, offset: int = 0,
-                                    limit: int = 4000) -> dict[str, Any]:
+                                    limit: int = 4000, expected_publication: str | None = None) -> dict[str, Any]:
         """Read a character page of the captured document cited by an exact record version."""
         read_upstream = server.get_context().request_context.lifespan_context
         return await read_record_document(read_upstream, reference, content_key, citation_index, revision,
-                                          status, origin, project, offset, limit)
+                                          status, origin, project, offset, limit, expected_publication)
 
     @json_tool(server, title="List a domain's Google assets", annotations=read, meta={**CARD_META, **security})
     async def list_catalog_assets(reference: str, project: str | None = None, revision: int | None = None,
-                                  limit: int = 25, offset: int = 0) -> dict[str, Any]:
+                                  limit: int = 25, offset: int = 0, expected_publication: str | None = None) -> dict[str, Any]:
         """List verified BigQuery tables for one domain revision, with metadata URLs and approval semantics."""
         read_upstream = server.get_context().request_context.lifespan_context
-        return await catalog_assets(read_upstream, reference, project, revision, limit, offset)
+        return await catalog_assets(read_upstream, reference, project, revision, limit, offset, expected_publication)
 
     @json_tool(server, title="Read the domain ontology graph", annotations=read, meta={**CARD_META, **security})
     async def read_catalog_graph(reference: str, content_key: str, revision: int, status: str,
-                                 origin: str = "google", project: str | None = None) -> dict[str, Any]:
+                                 origin: str = "google", project: str | None = None,
+                                 expected_publication: str | None = None) -> dict[str, Any]:
         """Follow an analysis record's read_graph to view its connected, witnessed RDF schema and review state."""
         read_upstream = server.get_context().request_context.lifespan_context
-        return await project_analysis(read_upstream, reference, content_key, revision, status, origin, project)
+        return await project_analysis(read_upstream, reference, content_key, revision, status, origin, project,
+                                      expected_publication)
 
     @json_tool(server, title="Count a domain's editorial records", annotations=read, meta={**CARD_META, **security})
-    async def get_catalog_counts(reference: str, project: str | None = None, revision: int | None = None) -> dict[str, Any]:
+    async def get_catalog_counts(reference: str, project: str | None = None, revision: int | None = None,
+                                 expected_publication: str | None = None) -> dict[str, Any]:
         """Count approved and pending records by category and show the projected totals if the changes are accepted."""
         read_upstream = server.get_context().request_context.lifespan_context
-        return await catalog_counts(read_upstream, reference, project, revision)
+        return await catalog_counts(read_upstream, reference, project, revision, expected_publication)
 
     register_mentions(server, find_catalog_domains, security)
     register_card(server)

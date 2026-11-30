@@ -82,10 +82,11 @@ async def _document_match(call, pin):
     return {**scope, "state": "quotation_mismatch" if saw_locator else "locator_missing"}
 
 
-async def select_citation(call, reference, content_key, citation_index, revision, status, origin, project=None):
+async def select_citation(call, reference, content_key, citation_index, revision, status, origin, project=None,
+                          expected_publication=None):
     if type(citation_index) is not int or citation_index < 0:
         raise ValueError("Choose a nonnegative citation index.")
-    selected = await select_record(call, reference, content_key, revision, status, origin, project)
+    selected = await select_record(call, reference, content_key, revision, status, origin, project, expected_publication)
     record = selected.identity
     if selected.row is None:
         return record, None, None
@@ -96,9 +97,10 @@ async def select_citation(call, reference, content_key, citation_index, revision
     return record, selected.call, pins[citation_index]
 
 
-async def read_citation(call, reference, content_key, citation_index, revision, status, origin, project=None):
+async def read_citation(call, reference, content_key, citation_index, revision, status, origin, project=None,
+                        expected_publication=None):
     record, scoped_read, pin = await select_citation(call, reference, content_key, citation_index,
-                                                     revision, status, origin, project)
+                                                     revision, status, origin, project, expected_publication)
     if pin is None:
         return record
     embedded = {k: v for k, v in pin.items() if k not in ("workspace_document", "google_document")}

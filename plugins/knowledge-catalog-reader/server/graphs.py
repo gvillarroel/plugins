@@ -106,12 +106,13 @@ def _project(bundle):
     return {"state": "ontology_graph", "graph": graph, "schema_review": summary}
 
 
-async def read_catalog_graph(call, reference, content_key, revision, status, origin="google", project=None):
+async def read_catalog_graph(call, reference, content_key, revision, status, origin="google", project=None, expected_publication=None):
     """Read one SHA-256-verified analysis and project its witnessed, reviewed schema graph."""
     match = re.fullmatch(r"topic/([a-z][a-z0-9-]{0,62})/analysis", content_key) if isinstance(content_key, str) else None
     if not match:
         raise ValueError("Select the exact topic/<topic-id>/analysis content key.")
-    row = await read_catalog_value(call, reference, content_key, revision, status, origin, project)
+    row = await read_catalog_value(call, reference, content_key, revision, status, origin, project,
+                                   expected_publication=expected_publication)
     if row["state"] != "ready":
         return row
     if row.get("category") != "analysis":

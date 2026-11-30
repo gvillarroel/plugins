@@ -43,6 +43,7 @@ class Directory:
     summary: dict
     publications: dict | None
     native: dict
+    expected_publication: str | None = None
 
     def unresolved(self, matches):
         state = "ambiguous" if matches else "discovery_incomplete" if self.summary.get("complete") is False else "not_found"
@@ -51,6 +52,8 @@ class Directory:
     def native_result(self, domain):
         if domain.get("state") != "native_domain":
             return None
+        if self.expected_publication:
+            raise ValueError("A native data domain is not the selected editorial publication.")
         resource = self.native.get((domain["project"], domain["location"], domain["id"]))
         if resource is None:
             return None
@@ -72,6 +75,8 @@ class Directory:
                 raise ValueError(f"Could not verify revision {selected} in {domain['project']}/{domain['location']}. "
                                  f"Google publication discovery was incomplete ({failures}).")
             raise ValueError(f"This Google identity can see no published snapshot of this domain at revision {selected}.")
+        if self.expected_publication and _publication_identity(snapshot) != self.expected_publication:
+            raise ValueError("This Google publication changed since selection. Reopen the domain to choose its current publication.")
 
         async def read(name, args):
             return await call(name, {**args, "_google_snapshot": snapshot, "expected_revision": selected})
@@ -79,7 +84,23 @@ class Directory:
         return read
 
 
-async def _directory(call, project, reference=None, location=None, *, revision=None, origin=None):
+def _publication_identity(snapshot):
+    mode = snapshot.get("scope_mode")
+    if mode not in ("entry_group", "data_domain"):
+        return None
+    keys = ("entry_group", "entry_group_uid") if mode == "entry_group" else ("binding", "uid", "assignment", "assignment_uid")
+    fields = ("project", "location", "id", "revision", "snapshot", "dataset", "scope_mode", *keys)
+    return hashlib.sha256(json.dumps([snapshot[k] for k in fields], separators=(",", ":")).encode()).hexdigest()
+
+
+def _publication_args(domain, revision):
+    receipt = domain.get("selected_publication")
+    return {"expected_publication": receipt["fingerprint"]} if receipt and receipt["revision"] == revision else {}
+
+
+async def _directory(call, project, reference=None, location=None, *, revision=None, origin=None, expected_publication=None):
+    if expected_publication is not None and (not isinstance(expected_publication, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_publication)):
+        raise ValueError("Use the complete publication fingerprint from the selected Reader response.")
     scoped = SCOPED_REF.fullmatch(reference.strip()) if isinstance(reference, str) else None
     publication = parse_reference(reference)
     if publication and origin == "workspace":
@@ -107,6 +128,8 @@ async def _directory(call, project, reference=None, location=None, *, revision=N
         args["_reader_native"] = scoped[4]
     result = await call("list_domains", args)
     publications = result.get("_google_publications")
+    if expected_publication and publications is None:
+        raise ValueError("The publication fingerprint requires the Reader's direct Google connection.")
     if publication and publications is None:
         raise ValueError("A pinned Google publication requires the Reader's gcloud connection.")
     domains = []
@@ -129,12 +152,19 @@ async def _directory(call, project, reference=None, location=None, *, revision=N
             if native or (domain_id, domain["revision"]) != (publication.domain_id, publication.revision):
                 raise ValueError("The Google directory returned a different pinned publication.")
             ref = reference.strip()
+        receipt = {}
+        if publications is not None and not native:
+            selected = domain["revision"] if revision is None else revision
+            snapshot = publications.get(key[:3], {}).get(selected)
+            fingerprint = _publication_identity(snapshot) if snapshot else None
+            if fingerprint:
+                receipt["selected_publication"] = {"revision": selected, "fingerprint": fingerprint}
         domains.append({**{k: domain[k] for k in ("id", "title", "project", "location", "revision")},
                         **{k: domain[k] for k in ("state", "editorial_status", "project_number", "available_revisions",
                                                   "revision_discovery", "revision_diagnostics") if k in domain},
-                        "reference": ref})
+                        **receipt, "reference": ref})
     return Directory(domains, {k: result[k] for k in ("backend", "diagnostics", "complete", "native_coverage") if k in result},
-                     publications, result.get("_native_domains", {}))
+                     publications, result.get("_native_domains", {}), expected_publication)
 
 
 async def find_domains(call, query="", project=None, limit=30, offset=0, location=None):
@@ -345,7 +375,7 @@ def _checked_identity(row, cloud, args, revision):
 
 
 async def consumption(call, reference, project=None, revision=None, status="approved", kind=None, limit=25, offset=0,
-                      origin="auto"):
+                      origin="auto", expected_publication=None):
     """Locate an exact domain's data, approval-filtered records and source references."""
     _paging(limit, offset)
     kind = "all" if kind is None else kind
@@ -355,7 +385,7 @@ async def consumption(call, reference, project=None, revision=None, status="appr
         raise ValueError("Choose auto, google or workspace as the consumption origin.")
     if revision is not None and (type(revision) is not int or revision < 1):
         raise ValueError("Choose a positive integer snapshot revision.")
-    directory = await _directory(call, project, reference, revision=revision, origin=origin)
+    directory = await _directory(call, project, reference, revision=revision, origin=origin, expected_publication=expected_publication)
     matches = _resolve(reference, directory.domains)
     if len(matches) != 1:
         return directory.unresolved(matches)
@@ -400,7 +430,7 @@ async def consumption(call, reference, project=None, revision=None, status="appr
                   "change": row.get("change"), "source_references": pins[:REFERENCE_LIMIT],
                   "source_reference_count": len(pins), "next_reference_offset": next_ref}
         scope = {"reference": domain["reference"], "revision": page_revision, "status": state,
-                 "origin": "google" if cloud else "workspace", "content_key": key}
+                 "origin": "google" if cloud else "workspace", "content_key": key, **_publication_args(domain, page_revision)}
         if domain.get("project"):
             scope["project"] = domain["project"]
         if cloud:
@@ -445,18 +475,20 @@ async def consumption(call, reference, project=None, revision=None, status="appr
             pin = publication_reference(snapshot, records[0].get("catalog_entry"))
             if pin:
                 result["snapshot_reference"] = pin
-        home = {"reference": domain["reference"], "project": domain["project"], "revision": page_revision}
+        home = {"reference": domain["reference"], "project": domain["project"], "revision": page_revision,
+                **_publication_args(domain, page_revision)}
         result["read_assets"] = _tool("list_catalog_assets", home, server="knowledge-catalog-reader")
         result["read_counts"] = _tool("get_catalog_counts", home, server="knowledge-catalog-reader")
         if directory.summary.get("complete") is False:
             result.update(directory.summary)
         result.pop("newer_local_revision")
-        targets["mcp"] = _tool("get_domain_consumption", {"reference": domain["reference"], "revision": page_revision,
+        targets["mcp"] = _tool("get_domain_consumption", {**home,
                               "status": status, "kind": kind, "limit": limit, "offset": offset, "origin": "google"},
                               server="knowledge-catalog-reader")
     if result["next_offset"] is not None:
         continuation = {"reference": domain["reference"], "revision": page_revision, "origin": "google" if cloud else "workspace",
-                        "kind": kind, "status": status, "limit": limit, "offset": result["next_offset"]}
+                        "kind": kind, "status": status, "limit": limit, "offset": result["next_offset"],
+                        **_publication_args(domain, page_revision)}
         if domain["project"]:
             continuation["project"] = domain["project"]
         result["next_page"] = _tool("get_domain_consumption", continuation, server="knowledge-catalog-reader")

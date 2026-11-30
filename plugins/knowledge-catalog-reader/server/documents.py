@@ -3,7 +3,7 @@
 import hashlib
 
 from citations import DOCUMENT_PAGE, _fragments, select_citation
-from reader import _tool
+from reader import _publication_args, _tool
 
 
 def _page_text(passages, start, end, length):
@@ -24,13 +24,13 @@ def _page_text(passages, start, end, length):
 
 
 async def read_record_document(call, reference, content_key, citation_index, revision, status, origin,
-                               project=None, offset=0, limit=4000):
+                               project=None, offset=0, limit=4000, expected_publication=None):
     """Resolve a record citation on every page. A URL, path or standalone source ID cannot authorize a read."""
     if (type(limit) is not int or not 1 <= limit <= DOCUMENT_PAGE or type(offset) is not int
             or not 0 <= offset <= 2**63 - 1 - limit):
         raise ValueError(f"Use a nonnegative character offset and a page size between 1 and {DOCUMENT_PAGE}.")
     record, scoped_read, pin = await select_citation(call, reference, content_key, citation_index,
-                                                     revision, status, origin, project)
+                                                     revision, status, origin, project, expected_publication)
     if pin is None:
         return record
     direct = "google_document" in pin
@@ -79,7 +79,8 @@ async def read_record_document(call, reference, content_key, citation_index, rev
     next_page = None
     if next_offset is not None:
         continuation = dict(reference=domain["reference"], content_key=content_key, citation_index=citation_index,
-                            revision=revision, status=status, origin=origin, limit=limit, offset=next_offset)
+                            revision=revision, status=status, origin=origin, limit=limit, offset=next_offset,
+                            **_publication_args(domain, revision))
         if domain.get("project"):
             continuation["project"] = domain["project"]
         next_page = _tool("read_catalog_document", continuation, server="knowledge-catalog-reader")

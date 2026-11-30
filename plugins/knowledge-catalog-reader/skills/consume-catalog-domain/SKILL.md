@@ -16,6 +16,8 @@ Use the full reference returned by discovery to distinguish identically named do
 
 An example request is “Where can I consume the approved context of `@knowledge-catalog`, and which sources support it?” Present the consumption route first, followed by source references relevant to the question.
 
+For a question about the newest Google publication, read `available_revisions` from the chosen home. Report the latest visible revision and any `partial` coverage. The native card's **Publication revision** selector opens a historical revision in the same project and region. Follow the returned action arguments, including `expected_publication`, when paging, changing approval filters or opening a record. If the publication changed, read the domain again before selecting its replacement.
+
 When sharing one physical Google publication with a reader who has access only to that entry group and dataset, include the returned `snapshot_reference`. Pass it unchanged as `reference` on subsequent gcloud reads. It fixes the domain, project, location and revision. The recipient can request approved or pending content using their own Google credentials.
 
 For a third-party client, return the verified table, location and typed `query_parameters` from the BigQuery target. The [BigQuery examples](references/query-bigquery.md) show how to run that exact page with the CLI, Python or REST.
