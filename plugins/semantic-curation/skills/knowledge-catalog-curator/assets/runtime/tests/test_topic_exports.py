@@ -122,16 +122,20 @@ def test_export_qualified_assertions_and_domain_first_pdf(catalog):
                for link in definitions["/Annots"])
     pdf = PdfReader(BytesIO(build_domain_report(approved_fixture(snapshot), include_specimens=True)))
     pages = [" ".join(page.extract_text().split()) for page in pdf.pages]
-    first = pages[0]
-    assert pdf.outline[0].title == "Ontology schema" and all(w in first for w in ("Tools", "Worker", "Task", "executes"))
-    assert "Domain map" in pages[1] and "Execution" in pages[1]
-    assert "Graph omissions" in pages[1] and "Gateway" in pages[1]
+    assert pdf.outline[0].title == "Domain context" and "Task runtimes in the assigned product guides." in pages[0]
+    sections = {entry.title: pdf.get_destination_page_number(entry) for entry in flat_outline(pdf)}
+    graph_page, map_page = sections["Ontology schema"], sections["Domain map"]
+    assert 0 < graph_page < map_page
+    first = pages[graph_page]
+    assert all(w in first for w in ("Worker", "Task", "executes"))
+    assert "Domain map" in pages[map_page] and "Execution" in pages[map_page]
+    assert "Graph omissions" in pages[map_page] and "Gateway" in pages[map_page]
     assert "How work reaches an agent." not in first
     assert "Canonical worker." not in first and "The definition has the same scope." not in first
-    assert "Open ontology schema" in pages[1]
+    assert "Open ontology schema" in pages[map_page]
     assert "Gateway" not in first
     graph_destinations = {
-        annot.get_object()["/Dest"][0].idnum for annot in pdf.pages[0].get("/Annots", [])
+        annot.get_object()["/Dest"][0].idnum for annot in pdf.pages[graph_page].get("/Annots", [])
     }
     register = next(i for i, content in enumerate(pages) if "Schema relationships" in content)
     assert pdf.pages[register].indirect_reference.idnum in graph_destinations

@@ -312,6 +312,8 @@ def _item(story, row, index, sources, detailed):
     heading.section_key = key
     heading.outline_level = 1
     story.append(heading)
+    if row["key"] in sources.taxonomy_ids:
+        story.append(_reader_field("Hierarchy", _internal("delta-taxonomy", f"Taxonomy change {sources.taxonomy_ids[row['key']]}"), "small"))
     placement = {"context": "Domain context", "glossary": "Glossary", "source": "Sources",
                  "ontology": "Glossary", "concept": "Glossary", "category": "Glossary"}
     destination = placement.get(row["category"])
@@ -349,6 +351,7 @@ def _item(story, row, index, sources, detailed):
 def build_change_report(snapshot, *, detailed=False, google_table=None, google_location=None):
     from .domain_approval import snapshot_approval_delta
     from .domain_report_delta_graph import LABELS, add_change_graphs, change_graphs
+    from .domain_report_delta_taxonomy import add_taxonomy_changes, taxonomy_changes
 
     review = content_review(snapshot)
     delta = snapshot_approval_delta(snapshot)
@@ -370,6 +373,9 @@ def build_change_report(snapshot, *, detailed=False, google_table=None, google_l
     _register_fonts()
     sources = _Sources(snapshot, rows)
     graphs = change_graphs(snapshot, rows)
+    hierarchy = taxonomy_changes(snapshot, rows)
+    keys = dict.fromkeys(link["key"] for link in hierarchy)
+    sources.taxonomy_ids = {key: f"T{i}" for i, key in enumerate(keys, 1)}
     stream = BytesIO()
     doc = _Report(stream, leftMargin=LEFT, rightMargin=LEFT, topMargin=52, bottomMargin=52,
                   pagesize=(PAGE_W, PAGE_H), invariant=True, lang="en", author="Knowledge Catalog",
@@ -397,7 +403,7 @@ def build_change_report(snapshot, *, detailed=False, google_table=None, google_l
     baseline = delta["baseline_revision"]
     version = f"APPROVED BASELINE r{baseline}" if baseline is not None else "NO APPROVED BASELINE"
     story = [_p(f"{domain['title']}   /   {version}   /   REVISION {domain['revision']}", "eyebrow")]
-    heading = _p("Domain context" if graphs or any(r["category"] == "context" for r in rows) else "Pending changes", "hero")
+    heading = _p("Domain context" if graphs or hierarchy or any(r["category"] == "context" for r in rows) else "Pending changes", "hero")
     heading.section_key = "delta-summary"
     story.append(heading)
     n = len(rows)
@@ -430,12 +436,13 @@ def build_change_report(snapshot, *, detailed=False, google_table=None, google_l
             label = "pending relationship" if undrawn == 1 else "pending relationships"
             story.append(_p(f"The change details list {undrawn} additional {label}. Drawing an arrow requires a "
                             "reviewed schema triple and a matching source passage.", "small"))
-        if graphs:
+        if graphs or hierarchy:
             if rows[0]["key"] == "domain/description" or rows[0]["key"].endswith("/scope"):
                 _item(story, rows[0], 0, sources, detailed)
                 first_detail = 1
             elif domain.get("description") and review["entries"].get("domain/description", {}).get("status") == "approved":
                 story.append(_reader_field("Approved domain context", _markup(domain["description"])))
+        if graphs:
             story.append(_p("Ontology changes", "title"))
             for index, group in enumerate(graphs):
                 graph = group["graph"]
@@ -457,7 +464,13 @@ def build_change_report(snapshot, *, detailed=False, google_table=None, google_l
             if specimens:
                 story.append(_p(f"Validation specimens with pending changes · {len(specimens)}. "
                                 "The graph shows reusable concepts and their evidenced relationships.", "small"))
+        if hierarchy:
+            n = len(hierarchy)
+            story.append(_reader_field("Taxonomy changes", _internal("delta-taxonomy", f"{n} affected broader {'link' if n == 1 else 'links'}")))
+        if graphs or hierarchy:
             add_change_graphs(story, graphs, sources)
+            if hierarchy:
+                add_taxonomy_changes(story, hierarchy, sources)
             story.append(PageBreak())
             detail_heading = _p("Change details", "section")
             detail_heading.section_key = "delta-details"

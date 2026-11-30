@@ -7,6 +7,18 @@ description: "Generate and visually verify a Knowledge Catalog domain report, it
 
 ### Reader edition
 
+Use `approval_filter="all"` for the full current draft. It includes unchanged approved entries
+and the current wording of pending entries. A proposed deletion disappears from this draft and
+remains visible in the changes-only edition. In every full edition, including the specimen review,
+verify that the first bookmark opens the domain context before the ontology schema.
+
+In a changes-only edition, follow the ontology atlas with a taxonomy hierarchy when a recorded
+`broader` link changes. Read each side from its own editorial version. Verify the exact source,
+document hash, locator and quotation. Show additions with a solid burgundy branch and a plus sign.
+Show removals with a dashed gray branch and a minus sign. For a move, use the same linked change
+ID under its previous and proposed parent. Keep specimens and comparison records in the details.
+An edit to a description or quotation alone leaves the hierarchy unchanged.
+
 Pin the domain revision for the entire export. Use `approval_filter="approved"` for the general report and `approval_filter="pending_changes"` for a review of proposed changes. Compare each pending item with its last approved version in this domain. Show its location and what accepting it would do. Mark added and removed text with different colors and explicit text or typographic cues. For edits, show enough surrounding wording to read the result. Use the recorded source version and locator. Identify an unavailable historical value explicitly. Check additions, edits, deletions, reapproval and an empty queue. Ensure the review PDF contains only affected items and their supporting context. In the approved report, check that a proposed edit or removal preserves the last available approved wording. Compare the pending definition count on every page of both PDFs with `review_domain_content`.
 
 Open a pending ontology review with the selected domain’s context, its approval state and the number of definitions awaiting approval. Use the reviewed topic’s first applicable map focus for the opening graph. Trace each displayed subject, predicate and object to both an affected ledger entry and its pinned source passage. Link predicates to the change and its evidence. Partition large graphs at shared concepts, with labeled arrows and links to adjoining sheets. Draw a deletion from the archived approved schema when its recorded triple and source passage can be verified. Keep named validation specimens in the supporting details. For a fully pending domain, compare the union of the diagrammed triples with the evidenced, connected schema, then check that each panel fits the page.

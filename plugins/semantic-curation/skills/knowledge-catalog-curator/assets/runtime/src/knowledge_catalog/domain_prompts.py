@@ -73,5 +73,6 @@ def register_domain_prompts(mcp):
             "When the user requests approval, preview their chosen record keys at this revision with "
             "preview_domain_approval, then use apply_domain_approval for that exact proposal. "
             "Export approved content by default. For a review of pending changes, export_domain_report "
-            "accepts approval_filter='pending_changes' to show only the affected items."
+            "accepts approval_filter='pending_changes' to show only the affected items. Use approval_filter='all' "
+            "for a full draft with approved and pending content."
         )

@@ -196,6 +196,13 @@ def test_native_entry_group_and_dataset_verify_together_after_restore(tmp_path):
     pdf, info = domain_report_from_source(restored, "alpha", approval_filter="pending_changes", source="google", session=session)
     assert info["google_snapshot"]["catalog_index"] == page["catalog_index"]
     assert "Definition for alpha." in " ".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
+    draft, draft_info = domain_report_from_source(restored, "alpha", approval_filter="all", source="google", session=session)
+    assert draft != pdf and draft_info["approval_filter"] == "all" and not draft_info["approval_filtered"]
+    assert draft_info["google_snapshot"]["catalog_index"] == page["catalog_index"]
+    reader = PdfReader(io.BytesIO(draft))
+    text = "\n".join(p.extract_text() for p in reader.pages)
+    assert reader.outline[0].title == "Domain context" and "Includes pending" in text and "Definition for alpha." in text
+    assert "Google BigQuery editorial ledger" in text and "Definition for beta." not in text
     # The other domain remains readable when an entry in this group is modified independently.
     catalog.resources[entry]["entrySource"]["displayName"] = "Incorrect native data"
     with pytest.raises(CatalogError, match="differs"):

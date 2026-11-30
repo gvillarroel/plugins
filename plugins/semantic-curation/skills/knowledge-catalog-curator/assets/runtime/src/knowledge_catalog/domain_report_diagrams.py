@@ -50,6 +50,7 @@ class _Label:
 
     def __init__(self, value, width, *, size=9.3, bold=False, ink=BLACK, lines=12):
         self.anchor = value.get("anchor") if isinstance(value, dict) else None
+        self.change = value.get("change") if isinstance(value, dict) else None
         leading = size + 2.3
         style = ParagraphStyle(
             "Node",
@@ -128,15 +129,19 @@ def _box(canvas, label, x, center, width, fill, padding):
     label.draw(canvas, x + 6, center + label.height / 2, width - 12)
 
 
-def _fork(canvas, start, midpoint, end, source_y, targets):
+def _fork(canvas, start, midpoint, end, source_y, targets, change=None):
     if not targets:
         return
-    canvas.setStrokeColor(colors.HexColor(GRAY))
+    canvas.saveState()
+    canvas.setStrokeColor(colors.HexColor(BURGUNDY if change == "added" else GRAY))
+    if change == "deleted":
+        canvas.setDash(4, 3)
     canvas.setLineWidth(0.8)
     canvas.line(start, source_y, midpoint, source_y)
     canvas.line(midpoint, min(source_y, min(targets)), midpoint, max(source_y, max(targets)))
     for target in targets:
         canvas.line(midpoint, target, end, target)
+    canvas.restoreState()
 
 
 class _Structure(_PageDiagram):
@@ -145,21 +150,29 @@ class _Structure(_PageDiagram):
         root, self.headings = self.context
         self.has_leaves = any(value is not None for _, _, value in self.rows)
         gap = min(22, width * 0.05)
-        if self.has_leaves:
+        if root is None:
+            self.bx = 0
+            self.b = (width - gap) * 0.38
+        elif self.has_leaves:
             available = width - 2 * gap
             self.a, self.b = available * 0.23, available * 0.29
+            self.bx = self.a + gap
         else:
             available = width - gap
             self.a, self.b = available * 0.38, available * 0.62
-        self.bx = self.a + gap
+            self.bx = self.a + gap
         self.cx = self.bx + self.b + gap
         self.c = width - self.cx
-        self.root = _Label(root, self.a - 12, size=11.5, bold=True, ink=WHITE, lines=None)
+        self.root = _Label(root, self.a - 12, size=11.5, bold=True, ink=WHITE, lines=None) if root is not None else None
         measured = []
         for _, same in groupby(self.rows, key=lambda row: row[0]):
             members = list(same)
             branch = _Label(members[0][1], self.b - 12, size=11, bold=True, ink=WHITE, lines=None)
-            leaves = [_Label(value, self.c - 12, size=10.5, lines=None) for _, _, value in members if value is not None]
+            leaves = []
+            for _, _, value in members:
+                if value is not None:
+                    marked = isinstance(value, dict) and value.get("change") in {"added", "deleted"}
+                    leaves.append(_Label(value, self.c - 12, size=10.5, bold=marked, ink=WHITE if marked else BLACK, lines=None))
             measured.append((branch, leaves))
         self._space(measured, NODE_PADDING, LEAF_GAP, BRANCH_GAP)
         if self.height > height:
@@ -174,7 +187,7 @@ class _Structure(_PageDiagram):
         for branch, leaves in groups:
             leaf_height = sum(leaf.height + padding for leaf in leaves) + max(0, len(leaves) - 1) * leaf_gap
             self.groups.append((branch, leaves, max(branch.height + padding, leaf_height), leaf_height))
-        self.content_height = max(self.root.height + padding,
+        self.content_height = max(self.root.height + padding if self.root else 0,
                                   sum(g[2] for g in self.groups) + max(0, len(self.groups) - 1) * branch_gap)
         self.height = 25 + self.content_height
 
@@ -199,6 +212,8 @@ class _Structure(_PageDiagram):
         c.setFont(_font(True), 10.5)
         c.setFillColor(colors.HexColor(CHARCOAL))
         starts = (0, self.bx, self.cx) if self.has_leaves else (0, self.bx)
+        if not self.root:
+            starts = (self.bx, self.cx)
         for x, title in zip(starts, self.headings):
             c.drawString(x + 5, self.height - 12, title)
         top = (self.content_height + sum(g[2] for g in self.groups) + self.branch_gap * (len(self.groups) - 1)) / 2
@@ -211,19 +226,21 @@ class _Structure(_PageDiagram):
             for leaf in leaves:
                 y = leaf_top - (leaf.height + self.padding) / 2
                 child_centers.append(y)
-                _box(c, leaf, self.cx, y, self.c, LEAF, self.padding)
+                fill = {"added": BURGUNDY, "deleted": GRAY}.get(leaf.change, LEAF)
+                _box(c, leaf, self.cx, y, self.c, fill, self.padding)
                 leaf_top -= leaf.height + self.padding + self.leaf_gap
             right = self.bx + self.b
-            _fork(c, right, (right + self.cx) / 2, self.cx, center, child_centers)
+            _fork(c, right, (right + self.cx) / 2, self.cx, center, child_centers, branch.change)
             _box(c, branch, self.bx, center, self.b, CHARCOAL, self.padding)
             top -= band + self.branch_gap
-        center = self.content_height / 2
-        _fork(c, self.a, (self.a + self.bx) / 2, self.bx, center, centers)
-        _box(c, self.root, 0, center, self.a, BURGUNDY, self.padding)
+        if self.root:
+            center = self.content_height / 2
+            _fork(c, self.a, (self.a + self.bx) / 2, self.bx, center, centers)
+            _box(c, self.root, 0, center, self.a, BURGUNDY, self.padding)
 
 
 def structure_diagrams(domain_title, branches, headings=("Domain", "Category", "Concept")):
-    """Yield a domain → category → concept tree. A label can be text or {label, anchor}."""
+    """Yield a tree, or a two-column forest when domain_title is None. Labels may include an anchor."""
 
     context = domain_title, headings
     pending = []

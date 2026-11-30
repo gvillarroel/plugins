@@ -79,8 +79,8 @@ def arguments(commands):
     report.add_argument("--output", type=Path, required=True, help="New report file")
     report.add_argument("--format", choices=("pdf", "pdf_with_specimens", "glossary_zip"), default="pdf")
     report.add_argument("--approval-filter", choices=("approved", "pending_changes", "all"),
-                        help="PDF content: approved (default) or pending_changes for additions, edits and removals. "
-                             "The older all selector also exports pending changes only.")
+                        help="Use approved for the approved report, all for the full draft including pending content, "
+                             "or pending_changes for proposed additions, edits and removals.")
     report.add_argument("--expected-revision", type=int, help="Export only if the domain is at this revision")
     for command in (report, ontology_export):
         command.add_argument("--source", choices=("workspace", "google"), default="workspace",

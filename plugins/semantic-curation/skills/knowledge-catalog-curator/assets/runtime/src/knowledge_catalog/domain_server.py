@@ -698,7 +698,7 @@ def make_mcp(store, **settings):
             "preview_domain_approval with their keys, then apply_domain_approval at that revision. "
             "Use export_domain_report for an approved-only PDF. Set approval_filter='pending_changes' "
             "to review only proposed additions, edits and removals against the last approved content. "
-            "Both PDFs state the domain's pending definition count. "
+            "Use approval_filter='all' for the full current draft. Every PDF states the pending definition count. "
             "Follow the confirmation controls of the host."
         ),
         **settings,
@@ -791,8 +791,8 @@ def make_mcp(store, **settings):
         """Export one domain as a PDF. Read the context, domain map, taxonomy and directed graph first.
 
         PDFs default to approved content. Choose pending_changes to review just the affected items with
-        additions and removals marked against their last approved text. The legacy selector all also
-        produces the changes-only PDF. Both editions state the pending definition count at this revision.
+        additions and removals marked against their last approved text. Choose all for the full current
+        draft with approved and pending content. Every PDF states the pending definition count at this revision.
         The reader edition groups definitions in one glossary. Its final validation questions link answers to expected sources.
         Choose pdf_with_specimens for detailed source alignments, predicate readings and individual specimen cases.
         Choose glossary_zip without an approval filter for the full evidence archive, including pending entries.

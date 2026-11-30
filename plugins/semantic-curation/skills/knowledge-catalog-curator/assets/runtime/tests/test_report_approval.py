@@ -41,10 +41,8 @@ def test_both_editions_preserve_the_pending_count_and_protect_citations_and_dest
               "A private quoted sentence.", "Confidential page", url]
     assert not any(text in contents(approved) for text in hidden)
     assert "Published subtype" in contents(approved) and "Published definition." in contents(approved)
-    assert "Unreleased competency" in contents(combined) and "Pending changes" in contents(combined)
-    assert "Published subtype" not in contents(combined) and "Published definition." not in contents(combined)
-    # This quotation belongs to the unchanged, previously approved ontology record.
-    assert "A private quoted sentence." not in contents(combined)
+    assert "Unreleased competency" in contents(combined) and "Includes pending" in contents(combined)
+    assert "Published subtype" in contents(combined) and "Published definition." in contents(combined)
     assert all(a.get_object().get("/A", {}).get("/URI") != url for p in approved.pages for a in p.get("/Annots", []))
     assert project_edition(data, "approved")[0]["catalog_class_witnesses"] == {}
 
@@ -104,7 +102,11 @@ def test_pending_changes_preserve_two_versions_and_deletions_until_approval(tmp_
     store.domain_action("lending", "add", 7, dict(kind="glossary", id="renewal", title="Renewal",
                                                   description="A borrower extends an active loan."))
     blob, metadata = export_report(store, "lending", 8, format=format, approval_filter="pending_changes")
-    assert export_report(store, "lending", 8, format=format, approval_filter="all") == (blob, metadata)
+    draft, info = export_report(store, "lending", 8, format=format, approval_filter="all")
+    assert draft != blob and info["approval_filter"] == "all" and info["filename"].endswith("-including-pending.pdf")
+    combined = contents(PdfReader(BytesIO(draft)))
+    assert "Proof of membership." in combined and "twenty-one calendar days" in combined and "Renewal" in combined
+    assert "fourteen calendar days" not in combined and "Late fee" not in combined
     assert metadata["approval_filter"] == "pending_changes"
     assert metadata["changes"] == {"added": 1, "modified": 1, "deleted": 1}
     assert metadata["filename"].endswith("-pending-changes.pdf")

@@ -442,6 +442,7 @@ def report_snapshot(store, domain_id, expected_revision=None):
     from .domain_approval import attach_approval_delta
     from .domain_glossary_export import glossary_entries
     from .domain_ontology import _corpus_changes, _inventory, current_ontology_models
+    from .domain_report_delta_taxonomy import attach_taxonomy_witnesses
     from .domains import _revision
 
     with store._transaction() as conn:
@@ -460,6 +461,7 @@ def report_snapshot(store, domain_id, expected_revision=None):
             bundle["corpus_changed"] = bool(changes)
             bundle["corpus_changes"] = changes
         attach_approval_delta(conn, store, snapshot)
+        attach_taxonomy_witnesses(conn, snapshot)
         return snapshot
 
 
@@ -1517,8 +1519,6 @@ def export_report(store, domain_id, expected_revision=None, *, format="pdf", app
         edition = {"content_scope": "evidence_archive", "approval_filtered": False}
     elif format in {"pdf", "pdf_with_specimens"}:
         approval_filter = "approved" if approval_filter is None else approval_filter
-        if approval_filter == "all":
-            approval_filter = "pending_changes"
         snapshot = report_snapshot(store, domain_id, expected_revision)
         detailed = format == "pdf_with_specimens"
         revision = snapshot["domain"]["revision"]
@@ -1527,7 +1527,9 @@ def export_report(store, domain_id, expected_revision=None, *, format="pdf", app
         suffix, media_type = ("specimen-review.pdf" if detailed else "report.pdf"), "application/pdf"
         if approval_filter == "pending_changes":
             suffix = suffix.removesuffix(".pdf") + "-pending-changes.pdf"
-        edition = {"approval_filter": approval_filter, "approval_filtered": True,
+        elif approval_filter == "all":
+            suffix = suffix.removesuffix(".pdf") + "-including-pending.pdf"
+        edition = {"approval_filter": approval_filter, "approval_filtered": approval_filter != "all",
                    "context_review": snapshot["content_review"]["context"],
                    "pending_definitions": snapshot["content_review"]["definitions"]["pending"]}
         if approval_filter == "pending_changes":
@@ -1647,13 +1649,13 @@ def _taxonomy_map(story, domain, topics, roots, tax, tax_anchors, *, technical):
 def build_domain_report(snapshot: dict, *, include_specimens=False, approval_filter="approved",
                         google_table=None, google_location=None) -> bytes:
     """Serialize one already-read snapshot. All diagrams use only local, explicitly stored edges."""
-    if approval_filter in ("pending_changes", "all"):
+    if approval_filter == "pending_changes":
         from .domain_report_delta import build_change_report
 
         return build_change_report(snapshot, detailed=include_specimens, google_table=google_table,
                                    google_location=google_location)
-    if approval_filter != "approved":
-        raise ValueError("Choose approved or pending_changes as the PDF approval filter.")
+    if approval_filter not in {"approved", "all"}:
+        raise ValueError("Choose approved, all or pending_changes as the PDF approval filter.")
     snapshot, approval = project_edition(snapshot, approval_filter)
     domain = snapshot["domain"]
     domain_id = domain["id"]
@@ -1777,20 +1779,18 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
             if (supported := [c for c in children if (c["id"], parent["id"]) in subtype_ids])
         ]
     populated_atlases = [atlas for atlas in atlases if atlas.panels]
-    # Historical topics without a schema review can include named specimens.
-    # A current schema or stored class hierarchy can introduce the domain directly.
+    # Open the specimen edition's graph section with a reviewed schema or the stored class hierarchy.
     opening = next((atlas for atlas in populated_atlases if atlas.schema or atlas.catalog), None) if include_specimens else None
+    has_context = _domain_context(story, domain, groups, topics, models, sources, record_anchors, approval,
+                                  context_state, report_source)
+    if not include_specimens and any(models[t["id"]]["model"].get("questions") for t in topics):
+        story.append(Paragraph(_internal("section-validation-context", "Read the evidence behind the validation questions"),
+                               STYLES["small"]))
+    if opening or (has_context and (any(groups.values()) or topics)):
+        story.append(PageBreak())
     if opening:
         opening.draw(story, opening.panels[0], opening=True)
         story.append(PageBreak())
-    if not include_specimens:
-        has_context = _domain_context(story, domain, groups, topics, models, sources, record_anchors, approval,
-                                      context_state, report_source)
-        if any(models[t["id"]]["model"].get("questions") for t in topics):
-            story.append(Paragraph(_internal("section-validation-context", "Read the evidence behind the validation questions"),
-                                   STYLES["small"]))
-        if has_context and (any(groups.values()) or topics):
-            story.append(PageBreak())
     headings = ("Domain", "Category", "Concept")
     if len(topics) == 1:
         if topics[0]["schema_reviewed"]:
@@ -2017,9 +2017,6 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
                 )
     if include_specimens:
         _section(story, "Domain overview", "overview")
-        description = domain.get("description")
-        if description and not (has_comparisons and _comparison_guide(description)):
-            story.append(_p(description, "lead"))
         hierarchy = snapshot.get("hierarchy") or {}
         parent = hierarchy.get("parent") or {}
         parent_name = parent.get("title") or domain.get("parent_id") or domain.get("parent_binding")
@@ -2107,7 +2104,7 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
         from .domain_report_vocabulary import draw_reader_glossary
         draw_reader_glossary(story, snapshot, groups, sources, class_anchors, record_anchors,
                              topic_readers=list(reader_definitions.values()))
-    for kind in (("glossary", "context", "evaluation", "operator") if include_specimens else ("evaluation", "operator")):
+    for kind in (("glossary", "evaluation", "operator") if include_specimens else ("evaluation", "operator")):
         if groups[kind]:
             if kind == "glossary" and reviewed_topics:
                 _section(

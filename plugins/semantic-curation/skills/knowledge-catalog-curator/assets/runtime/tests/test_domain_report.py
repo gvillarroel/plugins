@@ -174,18 +174,19 @@ def test_technical_class_graph_opens_the_report_and_links_to_map_definitions_and
     data = snapshot(items)
     data["catalog_class_witnesses"] = {"managed": dict(items[3]["evidence"])}
     pdf = PdfReader(BytesIO(build_domain_report(approved_fixture(data), include_specimens=True)))
-    front = " ".join(pdf.pages[0].extract_text().split())
+    assert [entry.title for entry in pdf.outline[:3]] == ["Domain context", "Ontology connections", "Domain map"]
+    graph = pdf.pages[pdf.get_destination_page_number(pdf.outline[1])]
+    domain_map = pdf.pages[pdf.get_destination_page_number(pdf.outline[2])]
+    front = " ".join(graph.extract_text().split())
     text = " ".join(" ".join(page.extract_text().split()) for page in pdf.pages)
-    assert pdf.outline[0].title == "Ontology connections"
     assert pdf.get_destination_page_number(pdf.outline[0]) == 0
-    assert "Tools <&>" in front and "Domain map" in front
-    assert pdf.outline[1].title == "Domain map"
+    assert "Tools <&>" in pdf.pages[0].extract_text() and "Domain map" in front
     assert pdf.get_destination_page_number(pdf.outline[1]) == 1
     for detailed in ("The vendor operates the compute.", "The customer operates the compute."):
         assert detailed not in front and detailed in text
     for named_class in ("Worker", "Managed worker", "Customer worker"):
         assert named_class in text
-    front_destinations = [ref.get_object()["/Dest"][0].idnum for ref in pdf.pages[0].get("/Annots", [])
+    front_destinations = [ref.get_object()["/Dest"][0].idnum for ref in graph.get("/Annots", [])
                           if "/Dest" in ref.get_object()]
     assert front_destinations
     actual_pages = {page.indirect_reference.idnum for page in pdf.pages}
@@ -193,12 +194,11 @@ def test_technical_class_graph_opens_the_report_and_links_to_map_definitions_and
     assert text.index("Domain map") < text.index("Class definitions") < text.index("Source register")
     assert "Reference works" in text and "Source register" in text
     assert "#managed" in text and "Vendor runs the worker." in text
-    graph = pdf.pages[0]
     graph_text = " ".join(graph.extract_text().split())
     assert "Catalog classes" in graph_text and "Ontology connections" in graph_text
-    assert graph_text.count("is a") == 1 and "Open RDF graph" in pdf.pages[1].extract_text()
+    assert graph_text.count("is a") == 1 and "Open RDF graph" in domain_map.extract_text()
     assert "Customer worker" not in graph_text
-    assert "Graph omissions" in pdf.pages[1].extract_text() and "Customer worker" in pdf.pages[1].extract_text()
+    assert "Graph omissions" in domain_map.extract_text() and "Customer worker" in domain_map.extract_text()
     reader = PdfReader(BytesIO(build_domain_report(approved_fixture(data))))
     omissions = next(d for d in flat_outline(reader) if d.title == "Orphan concepts")
     page = reader.pages[reader.get_destination_page_number(omissions)]
@@ -208,7 +208,7 @@ def test_technical_class_graph_opens_the_report_and_links_to_map_definitions_and
     assert target.indirect_reference.idnum in {a.get_object()["/Dest"][0].idnum
         for a in page.get("/Annots", []) if "/Dest" in a.get_object()}
     assert "A graph connection requires" not in page.extract_text()
-    assert pdf.pages[1].indirect_reference.idnum in front_destinations
+    assert domain_map.indirect_reference.idnum in front_destinations
     assert any(
         ref.get_object()["/Dest"][0].idnum == page.indirect_reference.idnum
         for page in pdf.pages if "Class definitions" in page.extract_text()
@@ -217,8 +217,8 @@ def test_technical_class_graph_opens_the_report_and_links_to_map_definitions_and
     data["items"] = items[:-1]
     one_edge = PdfReader(BytesIO(build_domain_report(approved_fixture(data), include_specimens=True)))
     assert all(s.title != "Connected groups in the ontology" for s in flat_outline(one_edge))
-    assert "2 visible classes · 1 sourced relationship" in one_edge.pages[1].extract_text().splitlines()
-    assert "2 visible concepts · 1 directed relationship across this graph" in one_edge.pages[0].extract_text().splitlines()
+    assert "2 visible classes · 1 sourced relationship" in one_edge.pages[one_edge.get_destination_page_number(one_edge.outline[2])].extract_text().splitlines()
+    assert "2 visible concepts · 1 directed relationship across this graph" in one_edge.pages[one_edge.get_destination_page_number(one_edge.outline[1])].extract_text().splitlines()
 
 
 def test_taxonomy_perspectives_require_the_reviewed_topic_and_its_recorded_families():

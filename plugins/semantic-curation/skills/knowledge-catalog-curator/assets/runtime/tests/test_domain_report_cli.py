@@ -31,7 +31,7 @@ def test_report_cli_uses_only_requested_domain_and_preserves_existing_files(tmp_
     completed = subprocess.run([*command, "--approval-filter", "all"], check=True, capture_output=True, text=True)
     result = json.loads(completed.stdout)
     assert result["revision"] == 2 and result["domain_id"] == "alpha"
-    assert result["approval_filter"] == "pending_changes"
+    assert result["approval_filter"] == "all"
     original = output.read_bytes()
     assert result["size_bytes"] == len(original)
     report_text = "\n".join(page.extract_text() for page in PdfReader(output).pages).casefold()
