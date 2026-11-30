@@ -422,13 +422,31 @@ test("a pending document read cannot replace a newer selection, even when the re
   assert.equal(await frame.getByText("Obsolete title",{exact:true}).count(),0);
 });
 
+test("the record reader uses the definition flag of the selected version instead of guessing from its category",async t=>{
+  const term={...entry,content_key:"record/taxonomy/field",label:"Field note",category:"taxonomy",is_definition:false,is_context:true};
+  const category={...first,domain:home,filters:{kind:"taxonomy",status:"pending"},records:[term]};
+  const {frame,page}=await mount(t,category,{reference:home.reference},()=>({
+    state:"ready",domain:home,revision:7,origin:"google_snapshot",approval_status:"pending",content_key:term.content_key,
+    label:term.label,category:"taxonomy",description:"Wrong version flags",is_definition:true,is_context:false
+  }));
+  await frame.getByText(term.label,{exact:true}).click();
+  await frame.getByRole("button",{name:"Read record",exact:true}).click();
+  await frame.getByRole("status").getByText("The response does not match the selected record.").waitFor();
+  assert.equal(await frame.getByText("Wrong version flags").count(),0);
+  assert.equal(await frame.getByRole("button",{name:"Read definition"}).count(),0);
+  const legacy={...term};delete legacy.is_definition;delete legacy.is_context;
+  await page.evaluate(([args,data])=>window.update(args,data),[{reference:home.reference},{...category,records:[legacy]}]);
+  await frame.getByText(term.label,{exact:true}).click();
+  await frame.getByRole("button",{name:"Read record",exact:true}).waitFor();
+});
+
 test("read a Google definition in its row with the approval and project that produced it", async t=>{
-  const definition = {...entry,content_key:"topic/research/concept/observation",label:"Observation",category:"concept"};
+  const definition = {...entry,content_key:"topic/research/concept/observation",label:"Observation",category:"concept",is_definition:true};
   let calls=0;
   const {frame,requests}=await mount(t,{...first,domain:home,records:[definition]},{reference:home.reference},({name,arguments:a})=>{
     assert.equal(name,"read_catalog_record");
     return {state:"ready",domain:home,revision:7,origin:"google_snapshot",approval_status:"pending",content_key:a.content_key,
-      label:definition.label,category:calls++===0 ? "wrong" : "concept",description:"An event recorded at its source.",
+      label:definition.label,category:calls++===0 ? "wrong" : "concept",is_definition:true,description:"An event recorded at its source.",
       value:{scope:"Field research"}};
   });
   await frame.getByText(definition.label,{exact:true}).click();
@@ -1026,7 +1044,7 @@ test("approval counts show projection and navigate the selected pending category
   assert.ok(await frame.getByText("2 additions · 2 edits · 1 removals",{exact:true}).isVisible());
   const sourceRow=frame.getByRole("row",{name:/^Source /});
   assert.equal(await sourceRow.getByRole("cell").last().innerText(),"1");
-  const chose=frame.getByRole("button",{name:"Read 3 pending records in Source"});
+  const chose=frame.getByRole("button",{name:"Read 3 pending records in Source records"});
   await chose.click();
   await frame.getByLabel("Approval").waitFor();
   assert.equal(await frame.getByLabel("Approval").inputValue(),"pending");

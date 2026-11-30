@@ -76,6 +76,19 @@ def consume(catalog, ref="alpha", **args):
     return asyncio.run(consumption(catalog, ref, **args))
 
 
+def test_review_flags_are_version_specific_and_missing_historical_flags_remain_unknown():
+    base = {**book(), "is_definition": True, "is_context": False}
+    pending = {**book("pending", change="modified"), "is_definition": False, "is_context": True}
+    out = consume(Catalog(cloud(base, pending)), kind="all", status="all")
+    assert [(r["approval_status"], r["is_definition"], r["is_context"]) for r in out["records"]] == [
+        ("approved", True, False), ("pending", False, True)]
+    historical = {k: v for k, v in base.items() if k not in ("is_definition", "is_context")}
+    old = consume(Catalog(cloud(historical)))["records"][0]
+    assert "is_definition" not in old and "is_context" not in old
+    with pytest.raises(ValueError, match="filter"):
+        consume(Catalog(cloud({**base, "is_definition": "false"})), kind="definition")
+
+
 def test_taxonomy_uses_its_reviewed_value_and_keeps_absent_parents_and_legacy_values_explicit():
     def classification(key, evidence, state="pending", change="added"):
         item = dict(domain_id="alpha", kind="taxonomy", id=key, title=key, subtype="Research focus", evidence=evidence)

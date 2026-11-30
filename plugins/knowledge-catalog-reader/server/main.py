@@ -100,7 +100,11 @@ def create_server(*, connector=None, **settings):
     @json_tool(server, title="Count a domain's editorial records", annotations=read, meta={**CARD_META, **security})
     async def get_catalog_counts(reference: str, project: str | None = None, revision: int | None = None,
                                  expected_publication: str | None = None) -> dict[str, Any]:
-        """Count approved and pending records by category and show the projected totals if the changes are accepted."""
+        """Count approved, pending and projected editorial records. Definitions use each version's is_definition flag.
+
+        taxonomy counts classifications, category counts topic groups, and concept/relation count individual topic
+        records. Read an analysis for its connected ontology graph or open taxonomy records for their broader links.
+        """
         read_upstream = server.get_context().request_context.lifespan_context
         return await catalog_counts(read_upstream, reference, project, revision, expected_publication)
 

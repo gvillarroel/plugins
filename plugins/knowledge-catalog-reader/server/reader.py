@@ -422,7 +422,7 @@ def _checked_identity(row, cloud, args, revision):
     state = row["approval_status"] if cloud else row["status"]
     category = row["category"]
     if (state not in ("pending", "approved") or args["status"] not in ("all", state)
-            or not (args["kind"] in ("all", category) or args["kind"] == "definition" and row["is_definition"])):
+            or not (args["kind"] in ("all", category) or args["kind"] == "definition" and row.get("is_definition") is True)):
         raise ValueError("A returned record does not match the requested approval or category filter.")
     return state, category, row["content_key"] if cloud else row["key"]
 
@@ -511,6 +511,9 @@ async def consumption(call, reference, project=None, revision=None, status="appr
         record = {"content_key": key, "label": row["label"], "category": category, "approval_status": state,
                   "change": row.get("change"), "source_references": pins[:REFERENCE_LIMIT],
                   "source_reference_count": len(pins), "next_reference_offset": next_ref}
+        for flag in ("is_definition", "is_context"):
+            if type(row.get(flag)) is bool:
+                record[flag] = row[flag]
         scope = {"reference": domain["reference"], "revision": page_revision, "status": state,
                  "origin": "google" if cloud else "workspace", "content_key": key, **_publication_args(domain, page_revision)}
         if domain.get("project"):

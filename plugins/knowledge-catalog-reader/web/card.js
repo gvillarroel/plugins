@@ -408,7 +408,7 @@ function countsView(data) {
     }
     tr.append(el("td",format(counts.after_acceptance))); section.append(tr);
   }
-  for (const [key,tally] of groups.sort(([a],[b])=>a.localeCompare(b))) row(key[0].toUpperCase()+key.slice(1),key,tally,body);
+  for (const [key,tally] of groups.sort(([a],[b])=>a.localeCompare(b))) row(inventoryLabel(key),key,tally,body);
   const foot=el("tfoot"); row("All records","all",totals,foot); table.append(foot);
   const projection=el("section",null,"counts-explanation");
   projection.append(el("h2","If all pending changes are accepted"),
@@ -527,6 +527,10 @@ const inventoryKinds = [
   ["Topic concepts","concept"],["Topic relations","relation"],["Topic groups","category"],["Topic analyses","analysis"],
   ["Evaluation records","evaluation"],["Operator records","operator"]
 ];
+
+function inventoryLabel(kind) {
+  return inventoryKinds.find(([,key])=>key===kind)?.[0] || "Records";
+}
 
 function inventoryTable(current, baseline) {
   const table=el("table",null,"count-table"), head=el("thead"), titles=el("tr"), body=el("tbody");
@@ -936,9 +940,9 @@ function documentControl(record, index, ref) {
 }
 
 function recordControl(record) {
-  const definition = ["concept","relation","category","ontology","taxonomy","glossary","definition"].includes(record.category);
-  return inlineRead(record, null, recordTool, definition ? "Read definition" : "Read record", result => {
-    if (result.state !== "ready" || result.label !== record.label || result.category !== record.category)
+  return inlineRead(record, null, recordTool, record.is_definition===true ? "Read definition" : "Read record", result => {
+    if (result.state !== "ready" || result.label !== record.label || result.category !== record.category
+        || ["is_definition","is_context"].some(k=>typeof record[k]==="boolean" && result[k]!==record[k]))
       throw Error("The response does not match the selected record.");
     const children = [el("h3", result.label)];
     if (result.description) children.push(el("p", result.description));
@@ -1457,8 +1461,7 @@ function ready(data) {
   }
   const section = el("section"), bar = el("div", null, "controls");
   const graphList = google && data.filters.kind === "analysis";
-  const kind = graphList ? "Ontology analyses" : data.filters.kind === "all" ? "Records"
-    : data.filters.kind[0].toUpperCase() + data.filters.kind.slice(1) + " records";
+  const kind = graphList ? "Ontology analyses" : data.filters.kind === "all" ? "Records" : inventoryLabel(data.filters.kind);
   bar.append(el("h2", kind));
   const label = el("label", "Approval"), filter = el("select");
   filter.id = "approval";
