@@ -2,7 +2,7 @@
   "schema_version": 1,
   "version": "0.57.0",
   "files": {
-    ".claude-plugin/marketplace.json": "912f0cd0523a63bc880806e84495893e7d010594bc21447c40a0e8e2def586c6",
+    ".claude-plugin/marketplace.json": "40693ace82396b749fc939f4d62f5b8cd167ac8e2bba062556912919ce6d98e2",
     "desktop/manifest.json": "7c76be2691d82c5ff96184e0b99f65468a4dc2231d97fbd385ceebd856ce355a",
     "desktop/run-server.cjs": "54c5bd7b128e871035418a446f2ef921981d69ef03ed76deca233ebaa1849035",
     "examples/harnesses-competency-cases.json": "24d493f76f15383e9206c3485a7ee29dc651a33970bf17ba9094787098f37558",
@@ -14,7 +14,7 @@
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "ontology/domain.ttl": "6316ffa16106eeb18d5748a865d6678f5740bf7efda989dbd0407a5a84e50ffb",
     "ontology/shapes.ttl": "eed4c8b661d1cd87136e7c8db984461d6ff49fafa953f4bfff314dc95f80a845",
-    "plugin/.claude-plugin/plugin.json": "116b7a35a5bfc43f0c314edbb97b4aa9cd321065f62cba5356f7bed390dac15b",
+    "plugin/.claude-plugin/plugin.json": "8262228b175cca1e28e58668cb6becf6f557e9c2d15a296abb63d4045af40550",
     "plugin/commands/analyze.md": "98cc9efff917e0d4a3a76563b484cb67fd07ce3820eb23a13c835180bc1eede9",
     "plugin/commands/demo.md": "0ab34c90c2e9f6106640802135cdf06cdfce659269ea5bbf9ab722d34fc49daa",
     "plugin/commands/explore.md": "234bb630482bf2220edfd853a86b00d8e249f326a78cc7a3eecb3a0f293fc685",
@@ -239,5 +239,5 @@
     "web/qa-server.mjs": "68204503856711e8a2d5594945ce34a156534f981dd0c2cd9697d814e313bbb3",
     "web/test-domain-chat.mjs": "961bdcdefb6a331d772bb9ed9818174e74424a79f117fbf42b70a38fc31b4235"
   },
-  "sha256": "99060d59a4d26f9fdaffaffb88828c9fb5f2be44df5a9cb8ce6d3e81c4f946a5"
+  "sha256": "9caef83c077a60f4e30d25fb0f7aced7f8bab267a870d99988ba64f4c746aaf3"
 }
