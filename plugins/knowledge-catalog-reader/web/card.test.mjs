@@ -706,6 +706,27 @@ test("direct asset results refuse another project and an unscoped page continuat
   assert.equal(await frame.getByRole("button",{name:"Next"}).count(),0);
 });
 
+test("catalog assets open flexible table names and verified numeric owners without double encoding",async t=>{
+  const pageData=assetPage(), table="Résumé 2026–méthodes", number="100000000001";
+  pageData.domain={...pageData.domain,project_number:number};
+  const asset=pageData.assets[0], dataset=pageData.dataset.split("/").at(-1);
+  asset.table_id=table;
+  asset.table_reference={projectId:number,datasetId:dataset,tableId:table};
+  asset.resource=pageData.dataset.replace(home.project,number)+"/tables/"+encodeURIComponent(table);
+  const {frame,urls,page}=await mount(t,pageData,{...scope,limit:1,offset:0},()=>null);
+  assert.equal(await frame.getByRole("heading",{level:1}).innerText(),"Catalog assets");
+  await frame.getByText(table,{exact:true}).click();
+  await frame.getByRole("button",{name:"Open table in BigQuery"}).click();
+  await t.waitFor(()=>assert.equal(urls.length,1),{interval:20,timeout:2000});
+  const query=new URL(urls[0]).searchParams;
+  assert.deepEqual(["project","p","d","t"].map(k=>query.get(k)),[home.project,number,dataset,table]);
+  const wrong=structuredClone(pageData);
+  wrong.assets[0].table_reference.projectId="100000000002";
+  await page.evaluate(([a,r])=>window.update(a,r),[{...scope,limit:1,offset:0},wrong]);
+  await frame.getByRole("heading",{name:"Catalog read unavailable"}).waitFor();
+  assert.equal(await frame.getByRole("button",{name:"Open table in BigQuery"}).count(),0);
+});
+
 function tally(approved,added,modified,deleted,after_acceptance) {
   return {approved,pending:added+modified+deleted,added,modified,deleted,after_acceptance};
 }

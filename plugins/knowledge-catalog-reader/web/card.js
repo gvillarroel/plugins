@@ -276,8 +276,11 @@ function assetsView(data) {
     throw Error("The asset inventory does not match the selected snapshot dataset.");
   const tableIds = new Set();
   for (const row of assets) {
-    if (!row || typeof row.table_id!=="string" || !row.table_id || row.table_id.includes("/") || tableIds.has(row.table_id)
-        || row.resource!==data.dataset+"/tables/"+row.table_id) throw Error("A table falls outside the snapshot dataset.");
+    const target=tableResource(row?.resource);
+    if (!target || ![data.domain.project,data.domain.project_number].includes(target.projectId)
+        || target.datasetId!==data.dataset.split("/").at(-1) || target.tableId!==row.table_id || tableIds.has(row.table_id)
+        || (row.table_reference && Object.keys(target).some(key=>row.table_reference[key]!==target[key])))
+      throw Error("A table falls outside the snapshot dataset.");
     tableIds.add(row.table_id);
   }
   const args={...publicationScope(data.domain,data.revision),limit};
@@ -295,7 +298,7 @@ function assetsView(data) {
     li.append(detail,el("p",[row.table_type,english(row.classification)].filter(Boolean).join(" · "),"muted"));
     if (row.description) detail.append(el("p",row.description));
     detail.append(el("p",meanings[row.approval_semantics] || english(row.approval_semantics),"muted"),el("code",row.resource));
-    const link=openLink(tableLink(row),"Open table in BigQuery");
+    const link=openLink(tableLink(row,data.domain.project),"Open table in BigQuery");
     if (link) detail.append(link);
     list.append(li);
   }
@@ -639,12 +642,21 @@ function directory(data) {
   discovery(data);
 }
 
-function tableLink(bq) {
-  const match = /^\/\/bigquery\.googleapis\.com\/projects\/([^/]+)\/datasets\/([^/]+)\/tables\/([^/]+)$/.exec(bq.resource);
+function tableResource(resource) {
+  const match = /^\/\/bigquery\.googleapis\.com\/projects\/([^/]+)\/datasets\/([^/]+)\/tables\/([^/]+)$/.exec(resource);
   if (!match) return null;
-  const [, project, dataset, table] = match;
+  let tableId;
+  try { tableId=decodeURIComponent(match[3]); } catch { return null; }
+  if (!tableId || tableId==="." || tableId===".." || /[/\\?#%]|\p{C}/u.test(tableId)) return null;
+  return {projectId:match[1],datasetId:match[2],tableId};
+}
+
+function tableLink(bq, consoleProject) {
+  const ref=tableResource(bq.resource);
+  if (!ref) return null;
   const url = new URL("https://console.cloud.google.com/bigquery");
-  url.search = new URLSearchParams({project, p: project, d: dataset, t: table, page: "table"});
+  url.search = new URLSearchParams({project:consoleProject || ref.projectId, p:ref.projectId, d:ref.datasetId,
+    t:ref.tableId, page:"table"});
   return url.href;
 }
 
