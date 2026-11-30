@@ -553,6 +553,7 @@ def capabilities() -> list[dict]:
         elif key in {"lineage", "lineage-mcp"}:
             row["read_api"] = {"service": "datalineage.googleapis.com",
                                "methods": ["projects.locations.searchLinks"]}
+            row["lineage_read_tool"] = "read_google_lineage"
         if key in {"knowledge-catalog-discovery", "knowledge-catalog-enrich", "structured-scans", "unstructured-profile"}:
             api = row.setdefault("read_api", {"service": "dataplex.googleapis.com", "methods": []})
             api["methods"].extend(["projects.locations.dataScans.list", "projects.locations.dataScans.get"])
@@ -607,6 +608,9 @@ def skill_handoff(
     if "scan_read_tool" in capability:
         instructions.append("Read existing scans for a selected BigQuery table with read_google_data_scans, "
                             "using its local source ID and the domain revision.")
+    if "lineage_read_tool" in capability:
+        instructions.append("Call read_google_lineage with a domain revision and a synchronized BigQuery source ID, "
+                            "or omit the source ID to trace the verified publication's editorial table.")
     return {
         "status": "prepared",
         "binding": binding,
@@ -614,6 +618,7 @@ def skill_handoff(
         **{key: capability[key] for key in ("title", "stage", "host", "url", "tools")},
         **({"read_api": capability["read_api"]} if "read_api" in capability else {}),
         **({"scan_read_tool": capability["scan_read_tool"]} if "scan_read_tool" in capability else {}),
+        **({"lineage_read_tool": capability["lineage_read_tool"]} if "lineage_read_tool" in capability else {}),
         **({"managed_read_tool": capability["managed_read_tool"]} if "managed_read_tool" in capability else {}),
         "references": [row["reference"] for row in selected],
         "instructions": " ".join(instructions),

@@ -301,6 +301,20 @@ def domain_tools(store, *, local_project_discovery=True):
         return read(store, domain_id, expected_revision, source_id=source_id, scan_id=scan_id,
                     scan_project=scan_project, scan_location=scan_location, limit=limit, page_token=page_token)
 
+    def read_google_lineage(domain_id: str, expected_revision: StrictInt, source_id: str | None = None,
+                            direction: Literal["upstream", "downstream"] = "upstream",
+                            limit: StrictInt = 50, page_token: str = "") -> dict[str, Any]:
+        """Read live Google lineage between domain-owned BigQuery tables via REST.
+
+        Choose a synchronized source at its current revision or omit source_id for a verified publication's
+        editorial table. Follow next_page_token with identical arguments until it is null. omitted_links
+        counts other endpoints withheld on this page. The domain revision pins membership, not event time.
+        """
+        from .domain_lineage import read_google_lineage as read
+
+        return read(store, domain_id, expected_revision, source_id=source_id, direction=direction,
+                    limit=limit, page_token=page_token)
+
     def read_google_glossary(domain_id: str, expected_revision: StrictInt, source_id: str,
                              view: Literal["glossary", "terms", "categories"] = "glossary", item_id: str | None = None,
                              limit: StrictInt = 50, page_token: str = "", expected_uid: str | None = None) -> dict[str, Any]:
@@ -566,6 +580,7 @@ def domain_tools(store, *, local_project_discovery=True):
         google_mcp_status,
         google_mcp_entry,
         read_google_data_scans,
+        read_google_lineage,
         read_google_glossary,
         read_google_data_product,
         read_google_domain_content,
@@ -660,6 +675,7 @@ def make_mcp(store, **settings):
             "google_mcp_status",
             "google_mcp_entry",
             "read_google_data_scans",
+            "read_google_lineage",
             "read_google_glossary",
             "read_google_data_product",
             "read_google_domain_content",

@@ -59,6 +59,7 @@ async def check_protocol(reader, writer):
             "google_mcp_status",
             "google_mcp_entry",
             "read_google_data_scans",
+            "read_google_lineage",
             "read_google_glossary",
             "read_google_data_product",
             "create_google_domain",
@@ -116,6 +117,11 @@ async def check_protocol(reader, writer):
         scans = tools["read_google_data_scans"]
         assert scans.annotations.readOnlyHint and scans.annotations.openWorldHint
         assert set(scans.inputSchema["required"]) == {"domain_id", "expected_revision"}
+        lineage = tools["read_google_lineage"]
+        assert lineage.annotations.readOnlyHint and lineage.annotations.openWorldHint
+        assert set(lineage.inputSchema["required"]) == {"domain_id", "expected_revision"}
+        assert lineage.inputSchema["properties"]["direction"]["enum"] == ["upstream", "downstream"]
+        assert (await session.call_tool("read_google_lineage", {"domain_id": "unknown", "expected_revision": 1})).isError
         for name in ("read_google_glossary", "read_google_data_product"):
             assert tools[name].annotations.readOnlyHint and tools[name].annotations.openWorldHint
             assert set(tools[name].inputSchema["required"]) == {"domain_id", "expected_revision", "source_id"}

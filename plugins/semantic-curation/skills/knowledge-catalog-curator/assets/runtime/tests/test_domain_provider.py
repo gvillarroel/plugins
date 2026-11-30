@@ -177,6 +177,9 @@ def test_handoffs_bind_verified_assets_and_do_not_start_jobs():
             assert result["references"] == [ENTRY] and result["status"] == "prepared"
             assert result["binding"] == SALES and SALES in result["instructions"]
             assert result.get("read_api") == capability.get("read_api")
+            if capability["id"] in {"lineage", "lineage-mcp"}:
+                assert result["lineage_read_tool"] == "read_google_lineage"
+                assert result["lineage_read_tool"] in result["instructions"]
             if capability["id"] in {"structured-scans", "unstructured-profile", "knowledge-catalog-discovery", "knowledge-catalog-enrich"}:
                 assert result["scan_read_tool"] == "read_google_data_scans"
                 assert "projects.locations.dataScans.get" in result["read_api"]["methods"]

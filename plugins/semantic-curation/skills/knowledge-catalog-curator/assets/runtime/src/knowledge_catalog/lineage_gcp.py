@@ -394,6 +394,30 @@ def catalog_metadata(graph: dict) -> dict:
     return metadata
 
 
+def _disabled_consumer(response, project):
+    if response.status_code != 403:
+        return None
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    error = payload.get("error") if isinstance(payload, dict) else None
+    details = error.get("details") if isinstance(error, dict) else None
+    for detail in details if isinstance(details, list) else ():
+        if (not isinstance(detail, dict) or detail.get("@type") != "type.googleapis.com/google.rpc.ErrorInfo"
+                or detail.get("reason") != "SERVICE_DISABLED"):
+            continue
+        metadata = detail.get("metadata")
+        if isinstance(metadata, dict) and metadata.get("service") == "datalineage.googleapis.com":
+            consumer = metadata.get("consumer")
+            if consumer == f"projects/{project}":
+                return consumer
+            if isinstance(consumer, str) and re.fullmatch(r"projects/[0-9]+", consumer):
+                return f"{consumer} (requested project {project})"
+            return f"the API consumer (requested project {project})"
+    return None
+
+
 class LineageClient:
     """Read-only Data Lineage REST client. POST is allowed only for searchLinks."""
 
@@ -422,6 +446,10 @@ class LineageClient:
         except RequestException:
             raise CatalogError("Data Lineage read transport failed") from None
         if not 200 <= response.status_code < 300:
+            consumer = _disabled_consumer(response, self.project)
+            if consumer:
+                raise CatalogError(f"Data Lineage HTTP 403 (SERVICE_DISABLED). "
+                                   f"datalineage.googleapis.com is disabled for {consumer}.")
             raise CatalogError(f"Data Lineage HTTP {response.status_code}: read failed")
         try:
             result = response.json()

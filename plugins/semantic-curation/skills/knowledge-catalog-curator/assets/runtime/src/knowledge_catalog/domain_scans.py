@@ -17,6 +17,17 @@ HEADER = "name,uid,type,state,updateTime,data(resource),executionStatus(latestJo
 RESULT = "dataQualityResult(passed,score,rowCount),dataProfileResult(rowCount)"
 
 
+def bound_table(store, domain_id, expected_revision, source_id):
+    domain, references, _ = store._bound(domain_id, [source_id])
+    _revision(domain, expected_revision)
+    reference, = references
+    parts = domain_provider._entry_parts(reference)
+    table = TABLE.fullmatch(parts[4]) if parts[3] == "@bigquery" else None
+    if table is None:
+        raise ValueError("Choose a synchronized Google BigQuery table.")
+    return domain, reference, parts[4], table[1], parts[2]
+
+
 def _scan_header(row, client, target, expected_id, project_aliases):
     source = row.get("data") if isinstance(row, dict) else None
     if not isinstance(source, dict) or source.get("resource") != target:
@@ -89,14 +100,7 @@ def read_google_data_scans(store, domain_id, expected_revision, *, source_id=Non
         receipt, _ = _published_receipt(store, domain_id, expected_revision, None)
         project, location = domain_home.receipt_home(receipt)
     else:
-        domain, references, _ = store._bound(domain_id, [source_id])
-        _revision(domain, expected_revision)
-        reference, = references
-        parts = domain_provider._entry_parts(reference)
-        table = TABLE.fullmatch(parts[4]) if parts[3] == "@bigquery" else None
-        if table is None:
-            raise ValueError("Choose a synchronized Google BigQuery table for the scan lookup.")
-        project, location = table[1], parts[2]
+        domain, reference, table_resource, project, location = bound_table(store, domain_id, expected_revision, source_id)
     project = project if scan_project is None else scan_project
     location = location if scan_location is None else scan_location
     with (domain_provider.google_session(project) if session is None else nullcontext(session)) as authorized:
@@ -106,7 +110,7 @@ def read_google_data_scans(store, domain_id, expected_revision, *, source_id=Non
             target = checked["resource"]
         else:
             domain_provider._members(domain["binding"], [reference], authorized)
-            target = "//" + parts[4]
+            target = "//" + table_resource
         result = _read_scans(client, target, scan_id, limit, page_token)
     return {**result, "domain_id": domain_id, "revision": expected_revision, "source_id": source_id,
             "target_kind": "synchronized_source" if source_id is not None else "editorial_snapshot_table"}
