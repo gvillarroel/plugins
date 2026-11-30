@@ -104,7 +104,8 @@ async def read_directory(address, token, project, location, published_id=None):
                 assert card.mimeType == "text/html;profile=mcp-app"
                 content, = (await session.read_resource(card.uri)).contents
                 assert "<script>" in content.text
-                result = await session.call_tool("find_catalog_domains", {"project": project, "location": location})
+                result = await session.call_tool("find_catalog_domains", {
+                    "project": project, "location": location, "query": published_id or ""})
                 assert not result.isError, result.content
                 page = result.structuredContent
                 if published_id:
@@ -121,13 +122,13 @@ async def read_directory(address, token, project, location, published_id=None):
 def test_chat_token_stays_at_reader_and_gcloud_profile_serves_the_catalog(monkeypatch, signed_token):
     # Only the host's CLI and Google HTTPS responses are substituted. Exercise the actual HTTP
     # server, reader tools, catalog discovery and outgoing Google authorization headers.
-    project, location, google_headers = "fixture-project", "us-central1", []
+    project, location, google_calls = "fixture-project", "us-central1", set()
     async def cli(*args):
         assert args == ("auth", "print-access-token")
         return "test-host-gcloud-credential"
 
     def google(request):
-        google_headers.append(request.headers["Authorization"])
+        google_calls.add((request.url.host, request.headers["Authorization"]))
         if request.url.host == "cloudresourcemanager.googleapis.com":
             return httpx.Response(200, json={"state": "ACTIVE", "projectId": project, "name": "projects/123456789"})
         assert request.url.host in ("bigquery.googleapis.com", "dataplex.googleapis.com")
@@ -143,7 +144,8 @@ def test_chat_token_stays_at_reader_and_gcloud_profile_serves_the_catalog(monkey
     with loopback() as address:
         page = asyncio.run(run(address))
     assert page["backend"] == "gcloud" and page["complete"] and page["domains"] == []
-    assert len(google_headers) >= 3 and set(google_headers) == {"Bearer test-host-gcloud-credential"}
+    assert google_calls == {(host, "Bearer test-host-gcloud-credential") for host in (
+        "cloudresourcemanager.googleapis.com", "bigquery.googleapis.com", "dataplex.googleapis.com")}
 
 
 @pytest.mark.skipif(not os.getenv("KC_READER_LIVE_GOOGLE_TEST_PROJECT"), reason="Requires an operator's Google profile.")
