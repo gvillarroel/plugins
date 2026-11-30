@@ -318,17 +318,25 @@ def _check_quotes(conn, domain_id, graph):
     if not graph.sha256:
         return
     doc = conn.execute(
-        "SELECT passages FROM domain_documents WHERE domain_id=? AND source_id=? AND sha256=?",
+        "SELECT url,passage_count,passages FROM domain_documents WHERE domain_id=? AND source_id=? AND sha256=?",
         (domain_id, graph.source_id, graph.sha256),
     ).fetchone()
     if not doc:
         raise ValueError("This domain does not contain the pinned source document.")
-    passages = {p["locator"]: p["text"] for p in json.loads(doc[0])}
+    try:
+        captured = [{"locator": p["locator"], "text": p["text"]} for p in json.loads(doc["passages"])]
+        passages = {p["locator"]: p["text"] for p in captured if isinstance(p["locator"], str) and p["locator"]}
+        digest = hashlib.sha256("\n\n".join(p["text"] for p in captured).encode()).hexdigest()
+    except (TypeError, KeyError, ValueError) as exc:
+        raise ValueError(f"Invalid captured passages for {domain_id}/{graph.source_id}.") from exc
+    if len(passages) != len(captured) or doc["passage_count"] != len(captured) or digest != graph.sha256:
+        raise ValueError(f"Passages, locators or SHA-256 differ from the pinned document for {domain_id}/{graph.source_id}.")
     for item in [*graph.concepts, *graph.relations, *graph.observations]:
         if item.quote not in passages.get(item.locator, ""):
             raise ValueError(
                 f"Evidence for {graph.source_id} must occur verbatim at {item.locator} in the pinned version."
             )
+    return doc, captured
 
 
 def stage_source_ontology(store, domain_id, topic_id, expected_revision, source, expected_stage_id=None):
@@ -910,16 +918,12 @@ def restore_ontology_models(conn, domain_id, bundles):
             graph = SourceGraph.model_validate({k: record[k] for k in SourceGraph.model_fields})
             if graph.source_id in inventory:
                 raise ValueError("Duplicate source in the pinned corpus.")
-            _check_quotes(conn, domain_id, graph)
+            capture = _check_quotes(conn, domain_id, graph)
             header = {k: record[k] for k in ("source_id", "title", "url", "passage_count", "sha256")}
             if not graph.sha256 and "metadata_sha256" in record:
                 header["metadata_sha256"] = record["metadata_sha256"]
             if graph.sha256:
-                doc = conn.execute(
-                    """SELECT url,passage_count FROM domain_documents
-                                     WHERE domain_id=? AND source_id=? AND sha256=?""",
-                    (domain_id, graph.source_id, graph.sha256),
-                ).fetchone()
+                doc, _ = capture
                 if header["url"] != doc["url"] or header["passage_count"] != doc["passage_count"]:
                     raise ValueError("The pinned ontology source metadata differs from its document.")
             elif header["passage_count"] != 0 or graph.source_id not in assigned_sources:

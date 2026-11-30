@@ -199,6 +199,26 @@ def test_source_pages_count_cited_statements_and_distinct_passages_by_source_ver
         read(**{**args, "domain_id": "elsewhere"}, revision=second_revision)
 
 
+@pytest.mark.parametrize("damage", ["bytes", "locator", "count"])
+def test_staging_validates_the_capture_even_when_the_quoted_sentence_survives(store, damage):
+    doc = documents()[0]
+    with store._transaction(write=True) as conn:
+        if damage == "count":
+            conn.execute("UPDATE domain_documents SET passage_count=2 WHERE domain_id='tools' AND source_id=?",
+                         (doc["id"],))
+        else:
+            import json
+            passages = [dict(p) for p in doc["passages"]]
+            if damage == "bytes":
+                passages[0]["text"] += " A later edit."
+            else:
+                passages.append(dict(passages[0]))
+            conn.execute("UPDATE domain_documents SET passages=? WHERE domain_id='tools' AND source_id=?",
+                         (json.dumps(passages), doc["id"]))
+    with pytest.raises(ValueError, match="SHA-256"):
+        ontology.stage_source_ontology(store, "tools", "task-runtimes", revision(store), graph(doc))
+
+
 def test_source_passages_find_uncited_text_in_the_pinned_document(store):
     from knowledge_catalog.domain_ontology_tools import ontology_tools
 

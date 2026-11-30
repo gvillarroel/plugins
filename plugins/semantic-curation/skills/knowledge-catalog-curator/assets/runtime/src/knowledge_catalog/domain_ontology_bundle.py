@@ -12,7 +12,10 @@ from rdflib.compare import to_canonical_graph
 from rdflib.namespace import OWL, PROV, RDFS, SKOS
 
 from . import domains
-from .domain_ontology import _corpus_changes, _inventory, _pattern_detail, current_ontology_models
+from .domain_ontology import (
+    SourceGraph, _check_quotes, _corpus_changes, _inventory, _pattern_detail, _source_citation_counts,
+    current_ontology_models,
+)
 from .domain_predicate_notes import predicate_graph
 from .domain_rdf_graph import rdf_iri
 from .domain_schema_review import (
@@ -211,28 +214,24 @@ def _table(columns, rows):
     return stream.getvalue().encode("utf-8")
 
 
-def _pinned_documents(conn, domain_id, sources):
-    documents = []
+def _verified_sources(conn, domain_id, sources, include_documents):
+    coverage, documents = [], []
     for source in sources:
-        if source["status"] not in {"analyzed", "no_evidence"}:
-            continue
-        sid, digest = source["source_id"], source["sha256"]
-        row = conn.execute(
-            "SELECT passages, passage_count FROM domain_documents WHERE domain_id=? AND source_id=? AND sha256=?",
-            (domain_id, sid, digest),
-        ).fetchone()
-        if row is None:
-            raise ValueError(f"Missing pinned document for {domain_id}/{sid} at SHA-256 {digest}.")
-        try:
-            passages = [{"locator": p["locator"], "text": p["text"]} for p in json.loads(row[0])]
-            text = "\n\n".join(p["text"] for p in passages)
-            locators = {p["locator"] for p in passages if isinstance(p["locator"], str) and p["locator"]}
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError(f"Invalid captured passages for {domain_id}/{sid} at SHA-256 {digest}.") from exc
-        if len(locators) != len(passages) or row[1] != len(passages) or hashlib.sha256(text.encode()).hexdigest() != digest:
-            raise ValueError(f"Passages, locators or SHA-256 differ from the pinned document for {domain_id}/{sid} at {digest}.")
-        documents.append({"domain_id": domain_id, "source_id": sid, "sha256": digest, "passages": passages})
-    return documents
+        graph = SourceGraph.model_validate({key: source[key] for key in SourceGraph.model_fields if key in source})
+        record = {key: source[key] for key in ("source_id", "title", "status", "note", "sha256")}
+        record.update(passage_count=None, cited_passage_count=None, citations_by_kind=None)
+        if graph.sha256:
+            doc, passages = _check_quotes(conn, domain_id, graph)
+            if (source["url"], source["passage_count"]) != (doc["url"], len(passages)):
+                raise ValueError("The pinned ontology source metadata differs from its document.")
+            record["passage_count"] = len(passages)
+            if graph.status in {"analyzed", "no_evidence"}:
+                record.update(_source_citation_counts(source))
+                if include_documents:
+                    documents.append({"domain_id": domain_id, "source_id": graph.source_id,
+                                      "sha256": graph.sha256, "passages": passages})
+        coverage.append(record)
+    return coverage, documents
 
 
 def build_ontology_bundle(store, domain_id, topic_id, expected_revision, include_documents=False):
@@ -250,8 +249,11 @@ def export_ontology_bundle(store, domain_id, topic_id, expected_revision, includ
         if not study:
             raise ValueError("Apply a reviewed ontology for this domain and topic before exporting it.")
         changes = _corpus_changes(study["sources"], _inventory(conn, domain_id))
-        captures = _pinned_documents(conn, domain_id, study["sources"]) if include_documents else None
+        coverage, captures = _verified_sources(conn, domain_id, study["sources"], include_documents)
     files = {"analysis.json": _json(study), "domain-model.json": _json(study["model"])}
+    files["source-coverage.json"] = _json({"domain_id": domain_id, "topic_id": topic_id,
+                                          "domain_revision": expected_revision, "analysis_revision": study["analysis_revision"],
+                                          "sources": coverage})
     annotation_files = ()
     if study["model"].get("predicate_registry"):
         notes = predicate_graph(study)
@@ -383,6 +385,10 @@ def export_ontology_bundle(store, domain_id, topic_id, expected_revision, includ
         f"At domain revision {expected_revision}, {len(changes)} source records have changed since analysis. "
         "The evidence refers to the pinned source versions.\n\n"
         "Each file in sources/ contains one source-local ontology or its recorded disposition. "
+        "source-coverage.json lists every assigned source from this analysis. It identifies the captured "
+        "version and counts its distinct passages cited by local concepts, relations and observations. "
+        "The exporter verifies the document digest and each quotation at its locator, including in the compact ZIP. "
+        "Null counts indicate an unassessed source. Uncited passages may warrant further review. "
         "Open the matching file in source-rdf/ to query that document's graph independently with RDF tools. "
         "Use evidence.csv to locate the original passage and version. domain-model.json includes competency "
         "questions, concept definitions, directed relations and the rationale for each alignment.\n\n"

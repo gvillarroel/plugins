@@ -37,6 +37,31 @@ def catalog(tmp_path):
     return store
 
 
+@pytest.mark.parametrize("include_documents", [False, True])
+def test_export_checks_each_saved_citation_and_lists_source_dispositions(catalog, include_documents):
+    topic, rev = "task-runtimes", revision(catalog)
+    def build():
+        return build_ontology_bundle(catalog, "tools", topic, rev, include_documents)
+    with ZipFile(BytesIO(build())) as archive:
+        coverage = json.loads(archive.read("source-coverage.json"))
+        assert (coverage["domain_id"], coverage["topic_id"], coverage["domain_revision"]) == ("tools", topic, rev)
+        rows = {r["source_id"]: r for r in coverage["sources"]}
+        assert len(rows) == 4 and rows["private-manual"]["cited_passage_count"] is None
+        entry = rows["alpha-reference"]
+        assert entry["cited_passage_count"] == entry["passage_count"] == 1
+        assert entry["citations_by_kind"] == {"concepts": 2, "observations": 1, "relations": 1}
+        assert ("captured-documents.json" in archive.namelist()) == include_documents
+    with catalog._transaction(write=True) as conn:
+        raw = conn.execute("SELECT bundle FROM ontology_analyses WHERE domain_id=? AND topic_id=?", ("tools", topic)).fetchone()[0]
+        study = json.loads(raw)
+        graph = next(s for s in study["sources"] if s["source_id"] == "alpha-reference")
+        graph["relations"][0]["quote"] = "This sentence is missing from the cited passage."
+        conn.execute("UPDATE ontology_analyses SET bundle=? WHERE domain_id=? AND topic_id=?",
+                     (json.dumps(study), "tools", topic))
+    with pytest.raises(ValueError, match="verbatim"):
+        build()
+
+
 def test_export_qualified_assertions_and_domain_first_pdf(catalog):
     rev = revision(catalog)
     raw = build_ontology_bundle(catalog, "tools", "task-runtimes", rev)
