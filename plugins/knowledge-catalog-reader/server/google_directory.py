@@ -17,10 +17,14 @@ DOMAIN = re.compile(r"[a-z][a-z0-9-]{0,62}")
 STAMP = re.compile(r"[0-9a-f]{24}")
 
 
-def _choices(explicit, variable, pattern):
+def _choices(explicit, setting, pattern):
+    variable = f"KC_READER_{setting}"
     if explicit is not None:
         choices = [explicit]
     else:
+        desktop_variable = f"KC_READER_DESKTOP_{setting}"
+        if os.environ.get(desktop_variable, "").strip():
+            variable = desktop_variable
         value = os.environ.get(variable, "").strip()
         choices = [v.strip() for v in value.split(",")] if value else []
     if any(not isinstance(v, str) or not pattern.fullmatch(v) for v in choices):
@@ -85,8 +89,8 @@ def _assignment(row, binding, project, number):
 
 async def discover(api, *, project=None, location=None):
     """Return individual revisions; failed/inaccessible scopes are explicit in diagnostics."""
-    projects = _choices(project, "KC_READER_PROJECTS", PROJECT)
-    locations = _choices(location, "KC_READER_LOCATIONS", LOCATION)
+    projects = _choices(project, "PROJECTS", PROJECT)
+    locations = _choices(location, "LOCATIONS", LOCATION)
     diagnostics = []
     native_domains, native_coverage = [], []
     throttle = asyncio.Semaphore(8)

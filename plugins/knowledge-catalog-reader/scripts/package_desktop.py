@@ -18,8 +18,26 @@ def package(output):
     manifest = {
         "manifest_version": "0.4", "name": plugin["name"], "display_name": "Knowledge Catalog Reader",
         "version": plugin["version"], "description": plugin["description"], "author": plugin["author"],
+        "user_config": {
+            "use_google_cloud": {
+                "type": "boolean", "title": "Use Google Cloud APIs directly", "default": False,
+                "description": "Use the signed-in gcloud account to read published domains. Leave unchecked to use the configured connection.",
+            },
+            "google_projects": {
+                "type": "string", "title": "Google projects", "default": "",
+                "description": "Comma-separated project IDs or project numbers for Google discovery. Leave empty to use existing discovery settings.",
+            },
+            "google_locations": {
+                "type": "string", "title": "Google locations", "default": "",
+                "description": "Comma-separated Google Cloud locations, such as us-central1, europe-west1. Leave empty to use existing discovery settings.",
+            },
+        },
         "server": {"type": "uv", "entry_point": "main.py",
-                   "mcp_config": {"command": launch["command"], "args": args}},
+                   "mcp_config": {"command": launch["command"], "args": args, "env": {
+                       "KC_READER_DESKTOP_GCLOUD": "${user_config.use_google_cloud}",
+                       "KC_READER_DESKTOP_PROJECTS": "${user_config.google_projects}",
+                       "KC_READER_DESKTOP_LOCATIONS": "${user_config.google_locations}",
+                   }}},
         "tools_generated": True,
     }
     payload = {"manifest.json": json.dumps(manifest, indent=2).encode(), "README.md": (ROOT / "README.md").read_bytes()}

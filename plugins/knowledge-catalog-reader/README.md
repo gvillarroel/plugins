@@ -39,6 +39,8 @@ claude plugin install knowledge-catalog-reader@gvillarroel-plugins
 
 Download the `knowledge-catalog-reader-mcpb` artifact from a successful main-branch Reader workflow, extract it and open `reader.mcpb` in Claude Desktop. [Reader builds](https://github.com/gvillarroel/plugins/actions/workflows/knowledge-catalog-reader.yml?query=branch%3Amain)
 
+In the extension settings, select **Use Google Cloud APIs directly** to read published domains with your signed-in gcloud account. Leave it unchecked to use your existing connection settings. **Google projects** accepts project IDs or numbers and **Google locations** accepts regions. Separate multiple entries with commas. Blank fields preserve your existing discovery settings. A project or location specified in an individual request takes precedence over the corresponding field.
+
 To build the extension from a checkout, run this command from the repository root.
 
 ```sh

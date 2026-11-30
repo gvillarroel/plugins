@@ -209,7 +209,9 @@ async def call_read(session, name, args):
 @asynccontextmanager
 async def connect(mode=None):
     """Select one connection for the lifetime of this reader session."""
-    mode = mode or os.environ.get("KC_READER_BACKEND", "auto")
+    if mode is None:
+        desktop_google = os.environ.get("KC_READER_DESKTOP_GCLOUD") == "true"
+        mode = "gcloud" if desktop_google else os.environ.get("KC_READER_BACKEND", "auto")
     if mode not in ("auto", "gcloud", "catalog"):
         raise ConfigurationError("Choose auto, gcloud or catalog for KC_READER_BACKEND.")
     remote = hosted_settings() if mode != "gcloud" else None

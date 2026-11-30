@@ -147,3 +147,31 @@ def test_gcloud_never_starts_a_curator_and_auto_respects_explicit_configuration(
                 async with upstream.connect():
                     pass
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(("mode", "checkbox", "operator", "direct"), [
+    (None, "true", "catalog", True),
+    (None, "false", "catalog", False),
+    (None, "false", "gcloud", True),
+    ("gcloud", "false", "catalog", True),
+    ("catalog", "true", "gcloud", False),
+    ("auto", "true", "gcloud", False),
+])
+def test_desktop_backend_only_overrides_operator_when_checked(monkeypatch, mode, checkbox, operator, direct):
+    monkeypatch.setenv("KC_READER_BACKEND", operator)
+    monkeypatch.setenv("KC_READER_DESKTOP_GCLOUD", checkbox)
+    monkeypatch.setenv("KC_READER_PLUGIN_ROOT", "/explicit-curator")
+    monkeypatch.delenv("KC_READER_MCP_URL", raising=False)
+    monkeypatch.delenv("KC_READER_MCP_TOKEN", raising=False)
+    with patch.object(upstream, "local_parameters", side_effect=upstream.LocalCatalogMissing("test curator")) as local:
+        async def run():
+            if direct:
+                async with upstream.connect(mode=mode) as connected:
+                    assert isinstance(connected, GoogleCatalog)
+                local.assert_not_called()
+            else:
+                with pytest.raises(upstream.LocalCatalogMissing, match="test curator"):
+                    async with upstream.connect(mode=mode):
+                        pytest.fail("The explicitly selected curator was missing")
+                local.assert_called_once()
+        asyncio.run(run())

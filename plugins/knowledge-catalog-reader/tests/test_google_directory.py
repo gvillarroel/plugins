@@ -35,7 +35,7 @@ class API:
 
 @pytest.fixture(autouse=True)
 def clear_environment(monkeypatch):
-    for key in ["KC_READER_PROJECTS", "KC_READER_LOCATIONS"]:
+    for key in ["KC_READER_PROJECTS", "KC_READER_LOCATIONS", "KC_READER_DESKTOP_PROJECTS", "KC_READER_DESKTOP_LOCATIONS"]:
         monkeypatch.delenv(key, raising=False)
 
 
@@ -302,4 +302,26 @@ def test_explicit_scope_overrides_environment_and_forbids_path_expressions(monke
     for args in [{"project": "alpha/../other"}, {"location": "-"}, {"location": "us-east1,us-west1"}]:
         with pytest.raises(ValueError, match="identifier"):
             run(api, **args)
+    assert api.calls == []
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_desktop_scope_default_and_request_precedence(monkeypatch, blank):
+    monkeypatch.setenv("KC_READER_PROJECTS", SECOND)
+    monkeypatch.setenv("KC_READER_LOCATIONS", WEST)
+    monkeypatch.setenv("KC_READER_DESKTOP_PROJECTS", blank)
+    monkeypatch.setenv("KC_READER_DESKTOP_LOCATIONS", blank)
+    assert run(scoped(SECOND, WEST))["snapshots"][0]["project"] == SECOND
+    monkeypatch.setenv("KC_READER_DESKTOP_PROJECTS", f" {FIRST}, {FIRST} ")
+    monkeypatch.setenv("KC_READER_DESKTOP_LOCATIONS", f" {EAST} ")
+    assert run(scoped())["snapshots"][0]["project"] == FIRST
+    assert run(scoped(SECOND, EAST), project=SECOND)["snapshots"][0]["project"] == SECOND
+    assert run(scoped(FIRST, WEST), location=WEST)["snapshots"][0]["location"] == WEST
+
+
+def test_malformed_desktop_scope_identifies_field_before_google_request(monkeypatch):
+    monkeypatch.setenv("KC_READER_DESKTOP_PROJECTS", "alpha-project,../other")
+    api = API()
+    with pytest.raises(ValueError, match="KC_READER_DESKTOP_PROJECTS"):
+        run(api)
     assert api.calls == []

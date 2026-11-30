@@ -124,7 +124,8 @@ class ClientBehavior(unittest.IsolatedAsyncioTestCase):
             await app(scope, receive, send)
 
         client = httpx.AsyncClient
-        with patch.dict(os.environ, {"KC_READER_MCP_URL": "https://catalog.example/mcp", "KC_READER_MCP_TOKEN": "test-token"}):
+        with patch.dict(os.environ, {"KC_READER_MCP_URL": "https://catalog.example/mcp", "KC_READER_MCP_TOKEN": "test-token",
+                                     "KC_READER_DESKTOP_GCLOUD": "false"}):
             with patch.object(upstream.httpx, "AsyncClient", side_effect=lambda **kw: client(
                 **kw, transport=httpx.ASGITransport(app=guarded)
             )):
