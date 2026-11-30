@@ -335,6 +335,9 @@ def package_domain_chat(output: Path) -> dict:
             "entry_point": "server.py",
             "mcp_config": {
                 "command": "uv",
+                # uv builds the project before the server's isolated Python starts.
+                # A GUI host may itself be running under a different Python prefix.
+                "env": {"PYTHONHOME": "", "PYTHONPATH": ""},
                 "args": [
                     "run",
                     "--locked",

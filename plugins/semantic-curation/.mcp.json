@@ -3,6 +3,7 @@
     "catalog-domains": {
       "type": "stdio",
       "command": "uv",
+      "env": { "PYTHONHOME": "", "PYTHONPATH": "" },
       "args": [
         "run", "--locked", "--isolated", "--python", "3.12", "--no-dev",
         "--project", "${CLAUDE_PLUGIN_ROOT}/skills/knowledge-catalog-curator/assets/runtime",

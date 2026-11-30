@@ -114,6 +114,9 @@ class InstallerTests(unittest.TestCase):
         with ZipFile(path) as archive:
             members = archive.infolist()
             self.assertEqual([m.filename for m in members[:2]], ["manifest.json", "server.py"])
+            launcher = json.loads(archive.read("manifest.json"))["server"]["mcp_config"]
+            self.assertEqual(launcher["env"]["PYTHONHOME"], "")
+            self.assertEqual(launcher["env"]["PYTHONPATH"], "")
             names = [m.filename for m in members[2:]]
             self.assertEqual(names, sorted(set(names)))
             for member in members:

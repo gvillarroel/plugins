@@ -4,6 +4,7 @@
     "catalog-domains": {
       "type": "stdio",
       "command": "uv",
+      "env": { "PYTHONHOME": "", "PYTHONPATH": "" },
       "cwd": "./",
       "args": [
         "run", "--locked", "--isolated", "--python", "3.12", "--no-dev",
