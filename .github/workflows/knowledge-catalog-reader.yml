@@ -1,0 +1,33 @@
+name: Verify Knowledge Catalog Reader
+on:
+  push:
+    paths:
+      - 'plugins/knowledge-catalog-reader/**'
+      - 'plugins/semantic-curation/plugin.json'
+      - 'plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime/**'
+      - '.github/workflows/knowledge-catalog-reader.yml'
+  pull_request:
+    paths:
+      - 'plugins/knowledge-catalog-reader/**'
+      - 'plugins/semantic-curation/plugin.json'
+      - 'plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime/**'
+      - '.github/workflows/knowledge-catalog-reader.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Test reader and extracted MCPB with a fresh profile
+        run: uv run --locked --isolated --python 3.12 --project plugins/knowledge-catalog-reader/server python -m pytest -q plugins/knowledge-catalog-reader/tests
+      - name: Validate the desktop manifest with the official MCPB tool
+        if: runner.os == 'Linux'
+        run: |
+          python3 plugins/knowledge-catalog-reader/scripts/package_desktop.py "$RUNNER_TEMP/reader.mcpb"
+          python3 -m zipfile -e "$RUNNER_TEMP/reader.mcpb" "$RUNNER_TEMP/reader"
+          npm exec --yes --package=@anthropic-ai/mcpb@2.1.2 -- mcpb validate "$RUNNER_TEMP/reader/manifest.json"

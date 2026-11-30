@@ -9,7 +9,7 @@ Ask “Where can I consume the approved context of `@knowledge-catalog`?” in a
 
 ## Install
 
-Install `uv` on the machine running the reader. For a local catalog, install Semantic Curation 1.37.0 or later and use the same Google credentials and workspace as the curator. A configured remote catalog can also supply the reader's data.
+Install `uv` on the machine running the reader. On first launch it downloads the locked runtime dependencies and Python 3.12 if needed. For a local catalog, install Semantic Curation 1.37.0 or later and use the same Google credentials and workspace as the curator. For a hosted catalog, set `KC_READER_MCP_URL` to its HTTPS MCP endpoint and supply the operator's access token if required.
 
 ### Codex and ChatGPT Desktop Work
 
@@ -31,13 +31,13 @@ claude plugin install knowledge-catalog-reader@gvillarroel-plugins
 
 ### Claude Desktop
 
-From the repository root, build the extension and open the resulting `.mcpb` file in Claude Desktop.
+Open the distributed `.mcpb` file in Claude Desktop. To build the same extension from a checkout, run this command from the repository root.
 
 ```sh
 python plugins/knowledge-catalog-reader/scripts/package_desktop.py ./knowledge-catalog-reader.mcpb
 ```
 
-For a manual installation, add the following member to `mcpServers` in Claude Desktop's configuration. Replace the example paths with the absolute paths to the installed reader. Use the full path to `uv` if the desktop app has a different PATH. Reload Claude Desktop after saving.
+For a manual installation, add the following member to `mcpServers` in Claude Desktop's configuration. Replace the example paths with the absolute paths to the installed reader. On Windows, a path such as `C:/Catalog Tools/knowledge-catalog-reader/server` works inside the JSON argument. Use the full path to `uv` if the desktop app has a different PATH. Reload Claude Desktop after saving.
 
 ```json
 {
@@ -53,6 +53,8 @@ For a manual installation, add the following member to `mcpServers` in Claude De
 ```
 
 ## Choose the upstream catalog
+
+The reader looks for Semantic Curation under the user's Codex and Claude Code plugin caches. On a fresh machine you can also clone the marketplace and point `KC_READER_PLUGIN_ROOT` at the absolute `plugins/semantic-curation` directory. For manual Claude Desktop configuration, use the connector's `env` object to pass these settings to its process.
 
 | Setting | Use |
 | --- | --- |
@@ -80,3 +82,11 @@ Use a stable reference such as `knowledge-catalog`, `@knowledge-catalog` or `kc-
 For a verified cloud snapshot, use the Google catalog resource and BigQuery table in `targets`. The parameterized query scopes reads to the domain ID, revision and approval state. Use `kind="source"` to list original sources. When another page is available, repeat the reader call in `next_page`. It preserves the domain, origin, revision and filters.
 
 By default the reader uses the latest verified Google revision. A domain with no registered Google snapshot can return a labeled workspace result. Use `origin="google"` to require a verified cloud snapshot or `origin="workspace"` to read the editorial workspace at its current revision. A request for an unavailable cloud revision or a failed cloud verification returns an error. An empty approved page may coexist with pending proposals. Request those separately with `status="pending"`.
+
+## Run the reader tests
+
+From the repository root, run the locked suite. It also extracts the desktop extension into a path with spaces and queries the local catalog from a fresh client profile and a temporary workspace.
+
+```sh
+uv run --locked --isolated --python 3.12 --project plugins/knowledge-catalog-reader/server python -m pytest -q plugins/knowledge-catalog-reader/tests
+```
