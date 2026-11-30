@@ -52,7 +52,11 @@ class Directory:
         state = "ambiguous" if matches else "discovery_incomplete" if self.summary.get("complete") is False else "not_found"
         return {"state": state, "choices": matches[:30], "total": len(matches), **self.summary}
 
-    def native_result(self, domain):
+    def selection_result(self, domain):
+        if domain.get("publication_variants") and not self.expected_publication:
+            variants = domain["publication_variants"]
+            return {"state": "ambiguous_publication", "domain": {k:v for k,v in domain.items() if k != "publication_variants"},
+                    "revision": variants[0]["revision"], "origin":"google_snapshot", "publications":variants}
         if domain.get("state") != "native_domain":
             return None
         if self.expected_publication:
@@ -60,25 +64,40 @@ class Directory:
         resource = self.native.get((domain["project"], domain["location"], domain["id"]))
         if resource is None:
             return None
-        return {"state": "native_domain", "backend": "gcloud", "domain": domain,
+        result = {"state": "native_domain", "backend": "gcloud", "domain": domain,
                 **{k: resource[k] for k in ("editorial_status", "binding", "uid", "bindings", "bindings_complete",
                                            "bindings_url", "publications", "publications_complete") if k in resource},
                 **({k: self.summary[k] for k in ("complete", "diagnostics") if k in self.summary}
                    if self.summary.get("complete") is False else {})}
+        if self.publications is not None and result.get("publications"):
+            pinned = []
+            for row in result["publications"]:
+                key = row["project"], row["location"], row["id"]
+                options = _snapshot_options(self.publications, key, row["revision"])
+                exact = next((s for s in options if s.get("dataset") == row["dataset"]), None)
+                fingerprint = _publication_identity(exact) if exact else None
+                pinned.append({**row, **({"expected_publication": fingerprint} if fingerprint else {}),
+                               **({"completion_receipt": exact["completion_receipt"]} if exact and "completion_receipt" in exact else {})})
+            result["publications"] = pinned
+        return result
 
     def reader(self, call, domain, revision):
         if self.publications is None:
             return call
         selected = revision if revision is not None else domain["revision"]
-        snapshot = self.publications[(domain["project"], domain["location"], domain["id"])].get(selected)
-        if snapshot is None:
+        key = domain["project"], domain["location"], domain["id"]
+        options = _snapshot_options(self.publications, key, selected)
+        if not options:
             if domain.get("revision_discovery") == "partial":
                 failures = ", ".join(sorted({issue["operation"] + " " + str(issue["reason"])
                                              for issue in domain["revision_diagnostics"]}))
                 raise ValueError(f"Could not verify revision {selected} in {domain['project']}/{domain['location']}. "
                                  f"Google publication discovery was incomplete ({failures}).")
             raise ValueError(f"This Google identity can see no published snapshot of this domain at revision {selected}.")
-        if self.expected_publication and _publication_identity(snapshot) != self.expected_publication:
+        snapshot = _selected_snapshot(options, self.expected_publication)
+        if snapshot is None:
+            if not self.expected_publication:
+                raise ValueError("Select a physical publication of this domain revision.")
             raise ValueError("This Google publication changed since selection. Reopen the domain to choose its current publication.")
 
         async def read(name, args):
@@ -97,6 +116,29 @@ def _publication_identity(snapshot):
     if snapshot.get("completion_receipt"):
         values.append(snapshot["completion_receipt"]["sha256"])
     return hashlib.sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest()
+
+
+def _snapshot_options(publications, key, revision):
+    value = publications.get(key, {}).get(revision)
+    return value if isinstance(value, list) else [value] if value else []
+
+
+def _selected_snapshot(options, expected):
+    if expected:
+        return next((s for s in options if _publication_identity(s) == expected), None)
+    return options[0] if len(options) == 1 else None
+
+
+def _variant(snapshot, reference):
+    fingerprint = _publication_identity(snapshot)
+    if not fingerprint:
+        raise ValueError("An ambiguous publication has no verified physical identity.")
+    fields = ("project", "location", "revision", "dataset", "scope_mode", "entry_group", "entry_group_uid",
+              "binding", "uid", "assignment", "assignment_uid", "completion_receipt")
+    scope = {"reference":reference, "project":snapshot["project"], "revision":snapshot["revision"],
+             "origin":"google", "expected_publication":fingerprint}
+    return {**{k:snapshot[k] for k in fields if k in snapshot}, "fingerprint":fingerprint,
+            "read":_tool("get_domain_consumption", scope, server="knowledge-catalog-reader")}
 
 
 def _publication_args(domain, revision):
@@ -161,7 +203,10 @@ async def _directory(call, project, reference=None, location=None, *, revision=N
         receipt = {}
         if publications is not None and not native:
             selected = domain["revision"] if revision is None else revision
-            snapshot = publications.get(key[:3], {}).get(selected)
+            options = _snapshot_options(publications, key[:3], selected)
+            snapshot = _selected_snapshot(options, expected_publication)
+            if len(options) > 1:
+                receipt["publication_variants"] = [_variant(option, ref) for option in options]
             fingerprint = _publication_identity(snapshot) if snapshot else None
             if fingerprint:
                 receipt["selected_publication"] = {"revision": selected, "fingerprint": fingerprint}
@@ -401,8 +446,8 @@ async def consumption(call, reference, project=None, revision=None, status="appr
     direct = directory.publications is not None
     if direct and origin == "workspace":
         raise ValueError("This connection reads Google publications. Use origin='google' or connect an editorial workspace.")
-    if native := directory.native_result(domain):
-        return native
+    if selection := directory.selection_result(domain):
+        return selection
     call = directory.reader(call, domain, revision)
     domain_id = domain["id"]
     args = {"domain_id": domain_id, "status": status, "kind": kind, "limit": limit, "offset": offset}
@@ -479,7 +524,8 @@ async def consumption(call, reference, project=None, revision=None, status="appr
         if parse_reference(domain["reference"]):
             result["snapshot_reference"] = domain["reference"]
         elif records:
-            snapshot = directory.publications[(domain["project"], domain["location"], domain_id)][page_revision]
+            key = domain["project"], domain["location"], domain_id
+            snapshot = _selected_snapshot(_snapshot_options(directory.publications, key, page_revision), expected_publication)
             pin = publication_reference(snapshot, records[0].get("catalog_entry"))
             if pin:
                 result["snapshot_reference"] = pin

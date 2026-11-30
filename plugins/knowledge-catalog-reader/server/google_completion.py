@@ -129,4 +129,4 @@ async def verified_completion(api, snapshot):
     if snapshot["scope_mode"] == "data_domain" and not manifest.get("native_entries"):
         snapshot = {k: v for k, v in snapshot.items() if k not in ("entry_group", "entry_group_uid")}
     return {**snapshot, "completion_receipt": {"table": "//bigquery.googleapis.com/" + path, "sha256": digest.hexdigest(),
-                                              "confirmation": manifest["confirmation"]}}
+                                              "confirmation": manifest["confirmation"], "tables": sorted(manifest["counts"])}}

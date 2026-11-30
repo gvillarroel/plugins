@@ -380,18 +380,22 @@ async def discover(api, *, project=None, location=None, native_id=None):
         for dataset, snap in eligible.items():
             regional.setdefault(snap["location"], {})[dataset] = snap
         domains = await asyncio.gather(*(formal(pid, number, loc, data, dataset_failures) for loc, data in regional.items()))
+        formal_snapshots = {}
+        merged_groups = set()
         for page in domains:
             for snap in page:
                 key = (snap["location"], snap["id"], snap["revision"])
-                existing = found.get(key)
-                if existing:
-                    conflicting_binding = (existing.get("binding") and
-                                           any(existing[k] != snap[k] for k in ("binding", "uid", "assignment_uid")))
-                    if existing["snapshot"] != snap["snapshot"] or conflicting_binding:
-                        raise ValueError("Multiple Google scopes claim the same regional domain revision.")
-                    snap = {**existing, **snap, **merge_completion(existing, snap)}
-                found[key] = snap
-        return list(found.values())
+                stamp_key = (*key, snap["snapshot"])
+                group = found.get(key)
+                if group and group["snapshot"] == snap["snapshot"]:
+                    snap = {**group, **snap, **merge_completion(group, snap)}
+                    merged_groups.add(key)
+                existing = formal_snapshots.get(stamp_key)
+                if existing and existing != snap:
+                    raise ValueError("Multiple native bindings claim the same physical Google publication.")
+                formal_snapshots[stamp_key] = snap
+        # A native data domain may bind multiple publication datasets for the same editorial revision.
+        return [group for key, group in found.items() if key not in merged_groups] + list(formal_snapshots.values())
 
     if projects:
         identities = await asyncio.gather(*(describe_project(pid) for pid in projects))
@@ -437,12 +441,13 @@ async def discover(api, *, project=None, location=None, native_id=None):
 
     validated = await asyncio.gather(*(committed(snap) for page in pages for snap in page))
     snapshots = sorted((snap for snap in validated if snap is not None),
-                       key=lambda s: (s["project"], s["location"], s["id"], -s["revision"]))
-    verified = {(s["project"], s["location"], s["id"], s["revision"], s.get("binding")) for s in snapshots}
+                       key=lambda s: (s["project"], s["location"], s["id"], -s["revision"], s["dataset"]))
+    verified = {(s["project"], s["location"], s["id"], s["revision"], s["dataset"], s.get("binding")) for s in snapshots}
     kept_native = []
     for domain in native_domains:
         candidates = domain.get("publications", [])
-        available = [row for row in candidates if (row["project"], row["location"], row["id"], row["revision"], domain["binding"]) in verified]
+        available = [row for row in candidates if (row["project"], row["location"], row["id"], row["revision"],
+                                                    row["dataset"], domain["binding"]) in verified]
         if available:
             domain["publications"] = available
             if not native_id:

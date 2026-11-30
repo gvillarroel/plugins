@@ -46,12 +46,14 @@ class GoogleCatalog:
                 key = snapshot["project"], snapshot["location"], snapshot["id"]
                 revisions = homes.setdefault(key, {})
                 revision = snapshot["revision"]
-                if revision in revisions and revisions[revision] != snapshot:
-                    raise ValueError("Google returned conflicting publications for one domain revision.")
-                revisions[revision] = snapshot
+                group = revisions.setdefault(revision, [])
+                if snapshot not in group:
+                    if any(s.get("dataset") == snapshot.get("dataset") for s in group):
+                        raise ValueError("Google returned conflicting identities for one physical publication.")
+                    group.append(snapshot)
             domains = []
             for revisions in homes.values():
-                latest = revisions[max(revisions)]
+                latest = revisions[max(revisions)][0]
                 domain = {k: latest[k] for k in ("id", "title", "project", "location", "revision", "project_number")
                           if k in latest}
                 issues = _revision_issues(result.get("diagnostics", ()), latest)

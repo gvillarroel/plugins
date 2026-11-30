@@ -13,8 +13,8 @@ async def snapshot_read(call, reference, project, revision, operation, expected_
     if len(matches) != 1:
         return directory.unresolved(matches)
     domain = matches[0]
-    if native := directory.native_result(domain):
-        return native
+    if selection := directory.selection_result(domain):
+        return selection
     if directory.publications is None:
         return {"state": "google_connection_required", "domain": domain,
                 "message": "Open this domain with the Reader's gcloud backend."}

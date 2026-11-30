@@ -732,6 +732,68 @@ test("a changed table inventory restarts the same revision without presenting sh
   assert.ok(await frame.getByText("ontologies",{exact:true}).isVisible());
 });
 
+test("the native card chooses one dataset of an ambiguous revision and preserves its filters and next-page guard",async t=>{
+  const variants=["1","2"].map((v,i)=>{
+    const fingerprint=v.repeat(64), dataset="kc_research_r7_"+v.repeat(12);
+    return {dataset,scope_mode:"data_domain",project:home.project,location:home.location,revision:7,fingerprint,
+      completion_receipt:{confirmation:v.repeat(64),tables:i ? ["items","published_ontology_v1"] : ["items"]},
+      read:{server:"knowledge-catalog-reader",tool:"get_domain_consumption",
+        arguments:{...scope,origin:"google",expected_publication:fingerprint}}};
+  });
+  const choices={state:"ambiguous_publication",origin:"google_snapshot",domain:home,revision:7,publications:variants};
+  const args={...scope,status:"pending",kind:"source",origin:"google",limit:1};
+  const selected={...home,selected_publication:{revision:7,fingerprint:variants[1].fingerprint}};
+  const {frame,requests}=await mount(t,choices,args,({arguments:a})=>({...first,domain:selected,offset:a.offset || 0,
+    records:[{...first.records[0],label:a.offset ? "Second chosen source" : "Chosen source"}]}));
+  assert.ok(await frame.getByRole("heading",{name:"Choose a publication"}).isVisible());
+  assert.ok(await frame.getByText("2 published tables · Includes the published ontology table").isVisible());
+  assert.equal(requests.length,0);
+  await frame.getByRole("button",{name:"Open "+variants[1].dataset}).click();
+  await frame.getByText("Chosen source",{exact:true}).waitFor();
+  assert.deepEqual(requests[0].arguments,{...args,expected_publication:variants[1].fingerprint});
+  await frame.getByRole("button",{name:"Next",exact:true}).click();
+  await frame.getByText("Second chosen source",{exact:true}).waitFor();
+  assert.deepEqual(requests[1].arguments,{...args,offset:1,expected_publication:variants[1].fingerprint});
+});
+
+test("selecting a domain map node with two publications requires a choice before displaying counts",async t=>{
+  const header={...home,revision:7}, counts=countsFixture();
+  const variants=["a","b"].map(v=>({project:home.project,location:home.location,revision:7,scope_mode:"data_domain",
+    fingerprint:v.repeat(64),dataset:"kc_research_r7_"+v.repeat(12),read:{server:"knowledge-catalog-reader",tool:"get_domain_consumption",
+      arguments:{...scope,expected_publication:v.repeat(64),origin:"google"}}}));
+  const {frame,requests}=await mount(t,{backend:"gcloud",domains:[header],limit:10,total:1,offset:0,next_offset:null},
+    {query:"research"},({arguments:a})=>a.expected_publication ? {...counts,
+      domain:{...header,publication_variants:variants,selected_publication:{revision:7,fingerprint:a.expected_publication}},
+      table:counts.table.replace("bac012345678",a.expected_publication.slice(0,12)),
+      read_category:{...counts.read_category,arguments:{...counts.read_category.arguments,expected_publication:a.expected_publication}}}
+      : {state:"ambiguous_publication",domain:header,revision:7,origin:"google_snapshot",publications:variants});
+  await frame.getByRole("button",{name:/Select publication research/}).click();
+  await frame.getByRole("heading",{name:"Choose a publication for revision 7"}).waitFor();
+  assert.equal(await frame.getByRole("row",{name:/Definitions/}).count(),0);
+  await frame.getByRole("button",{name:"Open "+variants[0].dataset}).click();
+  await frame.getByRole("button",{name:"Full approval counts"}).waitFor();
+  assert.deepEqual(requests[1].arguments,{...scope,expected_publication:variants[0].fingerprint});
+  await frame.getByRole("button",{name:"Compare with another publication"}).click();
+  await frame.getByText("Publications of this revision",{exact:true}).click();
+  await frame.getByRole("button",{name:"Open "+variants[1].dataset}).click();
+  await frame.getByRole("table",{name:"Approved / pending by publication"}).waitFor();
+  assert.deepEqual(requests[2].arguments,{...scope,expected_publication:variants[1].fingerprint});
+  assert.ok(await frame.getByRole("columnheader").filter({hasText:variants[0].dataset}).isVisible());
+  assert.ok(await frame.getByRole("columnheader").filter({hasText:variants[1].dataset}).isVisible());
+});
+
+test("a valid variant fingerprint cannot display the sibling dataset's ledger",async t=>{
+  const args={...scope,expected_publication:"a".repeat(64)};
+  const result=countsFixture();
+  result.domain={...home,selected_publication:{revision:7,fingerprint:args.expected_publication},
+    publication_variants:[{revision:7,fingerprint:args.expected_publication,dataset:"kc_research_r7_aaaaaaaaaaaa"},
+      {revision:7,fingerprint:"b".repeat(64),dataset:"kc_research_r7_bac012345678"}]};
+  result.read_category.arguments.expected_publication=args.expected_publication;
+  const {frame}=await mount(t,result,args,()=>null);
+  assert.ok(await frame.getByRole("heading",{name:"Catalog read unavailable"}).isVisible());
+  assert.equal(await frame.getByRole("table").count(),0);
+});
+
 test("catalog assets open flexible table names and verified numeric owners without double encoding",async t=>{
   const pageData=assetPage(), table="Résumé 2026–méthodes", number="100000000001";
   pageData.domain={...pageData.domain,project_number:number};
@@ -794,6 +856,7 @@ test("revision selection pins the chosen home, reports partial discovery and rej
   assert.ok(await frame.getByText("Revision 12 has no completion receipt yet.").isVisible());
   await picker.selectOption("7");
   await frame.getByText("catalog-east · us-east1 · Revision 7",{exact:true}).waitFor();
+  assert.ok(await frame.getByRole("button",{name:/Select publication research/}).getByText("Revision 7 selected · Latest visible 10").isVisible());
   assert.deepEqual(requests[1].arguments,{reference:home.reference,project:home.project,revision:7});
   await frame.getByRole("button",{name:"Open domain",exact:true}).click();
   await frame.getByRole("heading",{name:"Research",exact:true}).waitFor();

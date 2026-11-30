@@ -43,8 +43,8 @@ async def select_record(call, reference, content_key, revision, status, origin, 
     if len(matches) != 1:
         return SelectedRecord(directory.unresolved(matches))
     domain = matches[0]
-    if native := directory.native_result(domain):
-        return SelectedRecord(native)
+    if selection := directory.selection_result(domain):
+        return SelectedRecord(selection)
 
     cloud = origin == "google"
     if not cloud and domain["revision"] != revision:
