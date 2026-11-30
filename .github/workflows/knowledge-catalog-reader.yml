@@ -188,7 +188,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/desktop-extensions"
           for bundle in reader.mcpb knowledge-catalog-domains.mcpb; do
-            uv run --python 3.12 "$GITHUB_WORKSPACE/tools/check_catalog_desktop.py" "$bundle" --sha256 "$(cut -d' ' -f1 "$bundle.sha256")"
+            uv run --python 3.13 "$GITHUB_WORKSPACE/tools/check_catalog_desktop.py" "$bundle" --sha256 "$(cut -d' ' -f1 "$bundle.sha256")" --emit-fixture "$RUNNER_TEMP/${bundle%.mcpb}.json"
           done
       - name: Open both marketplace plugins with their declared stdio commands
         shell: bash
@@ -197,3 +197,23 @@ jobs:
           for plugin in knowledge-catalog-reader semantic-curation; do
             uv run --python 3.13 "$GITHUB_WORKSPACE/tools/check_catalog_desktop.py" "$GITHUB_WORKSPACE/plugins/$plugin"
           done
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
+        with:
+          node-version: 24
+      - name: Render and interact with both downloaded cards
+        if: runner.os == 'Linux'
+        working-directory: plugins/knowledge-catalog-reader/web
+        run: |
+          npm ci
+          npx --no-install playwright install --with-deps chromium
+          mkdir -p "$RUNNER_TEMP/catalog-screens"
+          for package in reader knowledge-catalog-domains; do
+            node released-card.test.mjs "$RUNNER_TEMP/$package.json" "$RUNNER_TEMP/catalog-screens/$package.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: catalog-first-screens
+          path: ${{ runner.temp }}/catalog-screens/*.png
+          if-no-files-found: error

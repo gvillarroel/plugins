@@ -2,6 +2,19 @@
 
 Choose **Knowledge Catalog Reader** to browse a Google publication. Choose **Semantic Curation** to manage an editorial workspace. A new computer starts with its own local workspace. The Reader can open a Google domain using its project and location without copying the original computer's database.
 
+## Commands
+
+| Where to type | Open the UI | Change the browsing project |
+| --- | --- | --- |
+| Codex local chat, Reader skill | `$catalog-open` | `$catalog-project example-project us-central1` |
+| Codex local chat, Curator skill | `$domains-open` | `$domains-project example-project us-central1` |
+| MCP prompt picker, on the selected connector | `catalog-open` | `catalog-project` with `project` and optional `location` |
+| Curator's command bar inside the card | `/open` | `/project example-project us-central1`, or `/project` for the selector |
+
+In a chat that does not display an MCP prompt picker, ask **“Call open_catalog_reader with project example-project and location us-central1 and show its card.”** For the editorial workspace, use **“Call list_domains with project example-project and location us-central1 and show its map.”** Replace the example with the actual publishing project. Switching updates the view in this conversation. Each domain retains its registered hosting project and Google Cloud CLI keeps its active configuration.
+
+In Curator, `/help` opens the command list. `/domain DOMAIN_ID` selects a domain in the active view, `/sources` opens its sources, and `/glossary` opens its terms. `/project all` returns to the cross-project directory.
+
 ## Claude Desktop Chat
 
 1. Download the [Reader desktop extension](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-desktop-2026-11-30/knowledge-catalog-reader.mcpb). For editorial tools, download the [Domains desktop extension](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-desktop-2026-11-30/knowledge-catalog-domains.mcpb).
