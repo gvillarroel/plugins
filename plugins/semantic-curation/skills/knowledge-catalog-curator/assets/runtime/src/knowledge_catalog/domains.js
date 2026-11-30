@@ -2486,14 +2486,17 @@
     }
     const modes = {
       live: "Live query",
-      handoff: "Handoff to another service",
+      handoff: "External workflow",
       runtime: "Local CLI",
     };
     let shown = 0,
       needsBinding = false;
     for (const c of caps) {
+      const chatReads = Object.entries(c)
+        .filter(([field, name]) => (field === "read_tool" || field.endsWith("_read_tool")) && typeof name === "string")
+        .map(([, name]) => name);
       if (
-        !matches(c, model.search) ||
+        !matches(c, model.search, chatReads) ||
         (model.capabilityHost &&
           !c.host?.split(" / ").includes(model.capabilityHost)) ||
         (model.capabilityStage && c.stage !== model.capabilityStage)
@@ -2508,13 +2511,22 @@
         el(
           "p",
           "row-info",
-          [c.host, modes[c.mode] || c.mode].filter(Boolean).join(" · "),
+          [modes[c.mode] || c.mode, c.host].filter(Boolean).join(" · "),
         ),
       );
+      if (chatReads.length) {
+        const reads = el("p", "row-info");
+        reads.append(el("strong", "", "Read in this chat via Google REST"));
+        for (const name of chatReads) reads.append(" · ", el("code", "", name));
+        r.main.append(reads);
+      }
       if (c.tools?.length) {
         const tools = el("details");
+        let label = "Google API methods";
+        if (c.mode === "handoff") label = "External operator tools";
+        if (c.mode === "runtime") label = "CLI commands";
         tools.append(
-          el("summary", "", "Tools"),
+          el("summary", "", label),
           el("pre", "", c.tools.join("\n")),
         );
         r.main.append(tools);
@@ -2560,7 +2572,7 @@
       );
     return shown;
   }
-  function matches(item, search) {
+  function matches(item, search, additionalTerms = []) {
     const fold = (s) =>
       String(s || "")
         .normalize("NFD")
@@ -2576,6 +2588,7 @@
         item.stage,
         item.mode,
         item.host,
+        ...additionalTerms,
       ].some((v) => fold(v).includes(fold(search)))
     );
   }
@@ -2631,7 +2644,7 @@
     }
     if (model.tab === "capabilities") {
       for (const [key, label, options] of [
-        ["capabilityHost", "All hosts", ["Codex", "Cloud"]],
+        ["capabilityHost", "All operator hosts", ["Codex", "Cloud"]],
         [
           "capabilityStage",
           "All stages",

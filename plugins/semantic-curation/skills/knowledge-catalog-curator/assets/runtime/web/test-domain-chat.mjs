@@ -439,7 +439,25 @@ try {
   await runCommand("/capabilities");
   const stages = app.getByRole("combobox", {name:"All stages"});
   await stages.locator('option[value="Preview"]').waitFor({ state: "attached" });
+  const capability = (heading) => app.locator("#rows .row").filter({has: app.getByText(heading, {exact:true})});
+  for (const [heading, name] of [
+    ["Glossaries, categories and terms", "read_google_glossary"],
+    ["Data products and assets", "read_google_data_product"],
+    ["Data quality, profiling and discovery", "read_google_data_scans"],
+    ["Data lineage", "read_google_lineage"],
+  ]) {
+    await capability(heading).getByText("Read in this chat via Google REST", {exact:true}).waitFor();
+    await capability(heading).getByText(name, {exact:true}).waitFor();
+  }
+  const productRow = capability("Data products and assets");
+  await productRow.getByText("External operator tools", {exact:true}).click();
+  assert.match(await productRow.locator("pre").innerText(), /create_data_product/);
   await stages.selectOption("Preview");
+  const toolFilter = app.getByRole("searchbox", {name:"Filter capabilities"});
+  await toolFilter.fill("read_google_lineage");
+  await capability("Data lineage MCP").getByText("read_google_lineage", {exact:true}).waitFor();
+  assert.equal(await capability("Data products and assets").count(), 0);
+  await toolFilter.fill("");
   const previewStages = await app.locator("#rows .cap-status").allTextContents();
   assert.ok(previewStages.length > 0 && previewStages.every((stage) => stage === "Preview"));
   await runCommand("/sources");

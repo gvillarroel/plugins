@@ -56,6 +56,28 @@ def test_packaged_index_matches_all_guides():
             assert not any("__pycache__" in Path(key).parts for key in files)
 
 
+def test_shipped_capability_guide_names_callable_google_reads(tmp_path):
+    from knowledge_catalog.domain_server import make_mcp
+    from knowledge_catalog.domains import DomainStore
+
+    async def check():
+        server = make_mcp(DomainStore(tmp_path / "domains.sqlite3"))
+        tools = {tool.name: tool for tool in await server.list_tools()}
+        _, inventory = await server.call_tool("catalog_capabilities", {})
+        advertised = {
+            value for row in inventory["capabilities"] for key, value in row.items()
+            if key.endswith("_read_tool") or key == "read_tool"
+        }
+        entry = library.read_skill_files("kc-knowledge-catalog-domains")["SKILL.md"].decode()
+        guide = library.read_skill_files("kc-knowledge-catalog-curator")["references/domain-skills.md"].decode()
+        required = {"read_google_data_scans", "read_google_glossary", "read_google_data_product", "read_google_lineage"}
+        for name in advertised | required:
+            assert name in tools and tools[name].annotations.readOnlyHint is True
+            assert f"`{name}`" in entry and f"`{name}`" in guide
+
+    asyncio.run(check())
+
+
 def test_guide_and_tool_read_edited_content_from_new_archive(tmp_path, monkeypatch):
     archive = tmp_path / "skill_copies.zip"
     monkeypatch.setattr(library, "ARCHIVE", archive)
