@@ -17,16 +17,25 @@ from zipfile import ZipFile
 from mcp import ClientSession, StdioServerParameters, stdio_client
 
 
-OPEN = {"knowledge-catalog-domains": "list_domains", "knowledge-catalog-reader": "open_catalog_reader"}
+OPEN = {"knowledge-catalog-domains": "list_domains", "semantic-curation": "list_domains",
+        "knowledge-catalog-reader": "open_catalog_reader"}
 
 
 async def check(bundle, profile, emit_fixture=None):
-    extension = profile / "Installed extension"
-    with ZipFile(bundle) as archive:
-        manifest = json.loads(archive.read("manifest.json"))
-        tool_name = OPEN[manifest["name"]]
-        archive.extractall(extension)
-    config = manifest["server"]["mcp_config"]
+    if bundle.is_dir():
+        extension = bundle.resolve()
+        manifest = json.loads((extension / ".codex-plugin/plugin.json").read_bytes())
+        server_file = extension / manifest["mcpServers"]
+        config, = json.loads(server_file.read_bytes())["mcpServers"].values()
+        placeholder = "${PLUGIN_ROOT}"
+    else:
+        extension = profile / "Installed extension"
+        with ZipFile(bundle) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            archive.extractall(extension)
+        config = manifest["server"]["mcp_config"]
+        placeholder = "${__dirname}"
+    tool_name = OPEN[manifest["name"]]
     if config["command"] != "uv":
         raise ValueError("Expected the released uv desktop launcher.")
     settings = {k: str(v["default"]).lower() if isinstance(v["default"], bool) else str(v["default"])
@@ -38,10 +47,10 @@ async def check(bundle, profile, emit_fixture=None):
     for key, value in config.get("env", {}).items():
         for setting, default in settings.items():
             value = value.replace("${user_config." + setting + "}", default)
-        env[key] = value.replace("${__dirname}", str(extension))
+        env[key] = value.replace(placeholder, str(extension))
     params = StdioServerParameters(command=config["command"],
-                                  args=[arg.replace("${__dirname}", str(extension)) for arg in config["args"]],
-                                  cwd=str(profile), env=env)
+                                  args=[arg.replace(placeholder, str(extension)) for arg in config["args"]],
+                                  cwd=str(extension / config["cwd"] if "cwd" in config else profile), env=env)
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
         await session.initialize()
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
@@ -64,17 +73,19 @@ async def check(bundle, profile, emit_fixture=None):
                 "toolResult": result.model_dump(mode="json", by_alias=True, exclude_none=True),
                 "resource": card.model_dump(mode="json", by_alias=True, exclude_none=True),
             }, ensure_ascii=False), encoding="utf-8")
-        print(f"{manifest['name']} {manifest['version']} — {tool_name} — {uri}")
+        print(f"{manifest['name']} {manifest['version']} | {tool_name} | {uri}")
         print(f"PASS: retrieved {len(card.text.encode())} bytes of UI and opened a fresh profile without Google credentials.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("bundle", type=Path, help="A trusted .mcpb downloaded from the project release")
+    parser.add_argument("bundle", type=Path, help="A trusted release .mcpb or an installed marketplace plugin directory")
     parser.add_argument("--sha256", help="Check the release checksum before running the bundle")
     parser.add_argument("--emit-fixture", type=Path, metavar="FILE",
                         help="Save the packaged HTML and real first tool result for the browser check")
     args = parser.parse_args()
+    if args.bundle.is_dir() and (args.sha256 or args.emit_fixture):
+        parser.error("--sha256 and --emit-fixture require a packaged .mcpb file.")
     if args.sha256 and hashlib.sha256(args.bundle.read_bytes()).hexdigest() != args.sha256.lower():
         parser.exit(2, "The extension does not match the expected SHA-256. Download it again.\n")
     with TemporaryDirectory(prefix="Knowledge Catalog check ") as folder:
