@@ -93,6 +93,10 @@ def main():
             asyncio.run(asyncio.wait_for(check(args.bundle, Path(folder), args.emit_fixture), timeout=300))
         except TimeoutError:
             sys.exit("The extension took over five minutes to start. Check uv, network access and the desktop logs.")
+        except (ValueError, OSError, ExceptionGroup) as error:
+            while isinstance(error, BaseExceptionGroup):
+                error = error.exceptions[0]
+            sys.exit(f"Desktop check failed: {error or type(error).__name__}. Check the server log above.")
 
 
 if __name__ == "__main__":
