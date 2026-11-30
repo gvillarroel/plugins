@@ -1,0 +1,15 @@
+---
+name: consume-catalog-domain
+description: Find where to consume content from a named Knowledge Catalog domain. Resolve references, retrieve approved or explicitly requested pending records, and identify the scoped Google resources and original evidence.
+---
+
+# Consume a catalog domain
+
+Use the Knowledge Catalog Reader tools in this conversation. Start with the domain reference the user supplied. A domain ID, `@domain-id`, a `kc-domain://catalog/domain-id` reference or an exact title can identify the domain. Preserve an explicitly named hosting project.
+
+1. If the user knows the domain, call `get_domain_consumption` with its reference. For a discovery question or a partial name, call `find_catalog_domains` with the search text and optional project. If multiple domains share a title, show their IDs and hosting projects and let the user choose.
+2. Use the default approved view for consumption. Request `status="pending"` for proposed content and `kind="context"` for context items. When the user requires Google provenance, set `origin="google"`. For an explicit workspace read use `origin="workspace"`. Supply a revision when the user pins one and use the returned `next_page` call to continue with the same version and filters.
+3. Identify the resolved domain, hosting project and region, returned revision, approval state and record count. For a verified Google snapshot, give the exact catalog resource and BigQuery table returned by the tool. Include the domain, revision and approval filters when sharing a read. If only the workspace is available, label the result as local.
+4. For a question about provenance, report the cited source URL or ID and passage locator when the record supplies them. Keep original documents distinct from the catalog destination that serves curated content. Report an empty approved result as such. Preserve upstream errors and indicate when a verified cloud location is unavailable.
+
+An example request is “Where can I consume the approved context of `@knowledge-catalog`, and which sources support it?” Present the consumption route first, followed by source references relevant to the question.

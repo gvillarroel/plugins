@@ -1,0 +1,284 @@
+"""Resolve catalog references and describe how to read their scoped content."""
+
+import hashlib
+import json
+import re
+from unicodedata import normalize, combining
+
+
+DOMAIN_ID = re.compile(r"[a-z][a-z0-9-]{0,62}")
+PROJECT = re.compile(r"(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})")
+URI = "kc-domain://catalog/"
+KINDS = {"all", "definition", "source", "ontology", "taxonomy", "glossary", "context",
+         "evaluation", "operator", "analysis", "concept", "category", "relation"}
+GOOGLE = "read_google_domain_content"
+LOCAL = "review_domain_content"
+
+
+def _paging(limit, offset):
+    if type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or offset < 0:
+        raise ValueError("Choose a limit from 1 to 100 and a nonnegative offset.")
+
+
+def _page(total, limit, offset):
+    return {"total": total, "limit": limit, "offset": offset,
+            "next_offset": offset + limit if offset + limit < total else None}
+
+
+def _fold(value):
+    return "".join(c for c in normalize("NFKD", value.casefold()) if not combining(c))
+
+
+async def _directory(call, project):
+    if project is not None and (not isinstance(project, str) or not PROJECT.fullmatch(project)):
+        raise ValueError("Choose a valid GCP project ID or number.")
+    result = await call("list_domains", {"project": project} if project is not None else {})
+    domains = []
+    seen = set()
+    for domain in result["domains"]:
+        if project is not None and project != domain.get("project"):
+            continue
+        domain_id = domain["id"]
+        if not DOMAIN_ID.fullmatch(domain_id) or domain_id in seen:
+            raise ValueError("The directory returned an invalid or duplicated domain ID.")
+        seen.add(domain_id)
+        domains.append({**{k: domain[k] for k in ("id", "title", "project", "location", "revision")},
+                        "reference": URI + domain_id})
+    return domains
+
+
+async def find_domains(call, query="", project=None, limit=30, offset=0):
+    """Page domain headers and native references, ranking an exact ID first."""
+    _paging(limit, offset)
+    if not isinstance(query, str) or len(query) > 256:
+        raise ValueError("Use a search string of at most 256 characters.")
+    needle = _fold(query.strip().removeprefix(URI).removeprefix("@"))
+    matches = []
+    for row in await _directory(call, project):
+        domain_id, title = row["id"], _fold(row["title"])
+        if needle in domain_id or needle in title:
+            matches.append((domain_id != needle, title != needle,
+                            not (domain_id.startswith(needle) or title.startswith(needle)), title, domain_id, row))
+    return {"domains": [m[-1] for m in sorted(matches)[offset:offset + limit]], **_page(len(matches), limit, offset)}
+
+
+def _resolve(reference, directory):
+    if not isinstance(reference, str) or not reference.strip() or len(reference) > 256:
+        raise ValueError("Provide a domain ID, @ID, catalog reference URI or exact domain title.")
+    value = reference.strip()
+    explicit = value.startswith(("@", URI))
+    if explicit:
+        value = value[len(URI):] if value.startswith(URI) else value[1:]
+        if not DOMAIN_ID.fullmatch(value):
+            raise ValueError("Use an exact domain ID after @ or kc-domain://catalog/.")
+    elif "://" in value:
+        raise ValueError("Use a kc-domain://catalog/ reference for a domain.")
+    by_id = [d for d in directory if value == d["id"]]
+    if by_id or explicit:
+        return by_id
+    return [d for d in directory if _fold(d["title"]) == _fold(value)]
+
+
+def _tool(name, args, server="catalog-domains"):
+    return {"server": server, "tool": name, "arguments": args}
+
+
+def _google_targets(data, domain, args):
+    project, location, revision = data["project"], data["location"], data["revision"]
+    if (not PROJECT.fullmatch(project) or (project, location) != (domain["project"], domain["location"])
+            or data.get("origin") != "verified_bigquery_table"):
+        raise ValueError("Google returned a snapshot outside the registered project or region.")
+    prefix = f"projects/{project}/locations/{location}/"
+    mode = data["scope_mode"]
+    if mode == "entry_group":
+        group = data["entry_group"]
+        if not re.fullmatch(re.escape(prefix) + r"entryGroups/[A-Za-z0-9_-]+", group) or not data["entry_group_uid"]:
+            raise ValueError("The catalog entry group does not match the registered home.")
+        catalog = {"entry_group": group, "entry_group_uid": data["entry_group_uid"]}
+    elif mode == "data_domain":
+        binding = data["binding"]
+        if not re.fullmatch(re.escape(prefix) + r"dataDomains/[A-Za-z0-9_-]+", binding) or not data["uid"]:
+            raise ValueError("The Google data domain does not match the registered home.")
+        catalog = {"binding": binding, "uid": data["uid"], "assignment": data["assignment"]}
+    else:
+        raise ValueError("Unknown Google snapshot scope.")
+    dataset = data["dataset"]
+    path = f"//bigquery.googleapis.com/projects/{project}/datasets/"
+    dataset_id = dataset.removeprefix(path)
+    if (not dataset.startswith(path) or not re.fullmatch(r"[A-Za-z0-9_]+", dataset_id)
+            or data["table"] != "editorial_content_v1"):
+        raise ValueError("Google returned an invalid editorial table for this project.")
+    table = f"{project}.{dataset_id}.{data['table']}"
+    predicates = ["domain_id = @domain_id", "revision = @revision"]
+    parameters = {"domain_id": domain["id"], "revision": revision}
+    if args["status"] != "all":
+        predicates.append("approval_status = @status")
+        parameters["status"] = args["status"]
+    if args["kind"] == "definition":
+        predicates.append("is_definition")
+    elif args["kind"] != "all":
+        predicates.append("category = @kind")
+        parameters["kind"] = args["kind"]
+    parameters.update(limit=args["limit"], offset=args["offset"])
+    sql = (f"SELECT content_key, category, label, approval_status, change, value_json FROM `{table}` "
+           + "WHERE " + " AND ".join(predicates) + " ORDER BY content_key, approval_status LIMIT @limit OFFSET @offset")
+    return {"mcp": _tool(GOOGLE, {**args, "include_values": True}), "catalog": {"scope_mode": mode, **catalog},
+            "bigquery": {"table": table, "resource": dataset + "/tables/" + data["table"],
+                         "sql": sql, "parameters": parameters}}
+
+
+def _source_pins(row, item=None):
+    """Only project citation fields from known editorial value layouts."""
+    value = row.get("value")
+    key = row.get("content_key", row.get("key"))
+    pins = list(row.get("evidence") or [])
+    if value and isinstance(value, list):
+        if key.startswith("record/"):
+            item = value[0]
+            if len(value) > 1:
+                for claim in value[1]:
+                    pins.extend(claim.get("witnesses", ()))
+        elif row["category"] == "concept":
+            pins.extend(mapping[2] for mapping in value[1])
+        elif row["category"] == "relation":
+            pins.extend(value[-1])
+        elif row["category"] == "analysis":
+            pins.extend(value[1])
+    references = []
+    if item is not None:
+        if item.get("domain_id") != row["domain_id"] or key != f"record/{item['kind']}/{item['id']}":
+            raise ValueError("A catalog record value does not belong to its selected domain and key.")
+        source = item["kind"] == "source"
+        pins = [item.get("document") or {}, item.get("evidence") or {}, *pins]
+        if item.get("reference"):
+            ref = {"reference": item["reference"]}
+            if source:
+                ref["source_id"] = item["id"]
+            if item.get("access"):
+                ref["access_instructions"] = item["access"]
+            references.append(ref)
+    for pin in pins:
+        if not isinstance(pin, dict):
+            continue
+        fields = {k: pin[k] for k in ("source_id", "sha256", "locator", "url") if pin.get(k)}
+        if not fields:
+            continue
+        if fields.get("source_id") and re.fullmatch(r"[a-f0-9]{64}", fields.get("sha256", "")):
+            fields["workspace_document"] = _tool("read_domain_document", {
+                "domain_id": row["domain_id"], "source_id": fields["source_id"], "sha256": fields["sha256"]})
+        if fields not in references:
+            references.append(fields)
+        if len(references) == 12:
+            break
+    return references
+
+
+async def _workspace_items(call, domain, page):
+    keys = {r["key"]: r for r in page["rows"] if r["category"] == "source" and r.get("change") != "deleted"}
+    if not keys:
+        return {}
+    snapshot = await call("open_domain", {"domain_id": domain["id"]})
+    header = snapshot["domain"]
+    if any(header.get(k) != domain[k] for k in ("id", "project", "location", "revision")):
+        raise ValueError("The workspace changed while reading its source references. Retry at the current revision.")
+    review = snapshot["content_review"]
+    if (review["domain_id"], review["revision"]) != (domain["id"], domain["revision"]):
+        raise ValueError("The workspace review belongs to a different domain or revision.")
+    wanted = {}
+    for item in snapshot["items"]:
+        key = f"record/source/{item['id']}"
+        if item["kind"] != "source" or key not in keys:
+            continue
+        record = dict(item)
+        if record.get("document"):
+            record["document"] = {k: v for k, v in record["document"].items() if k != "fetched_at"}
+        # The v1 editorial source value is [source record, empty glossary support].
+        encoded = json.dumps([record, []], sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+        if (hashlib.sha256(encoded).hexdigest() == keys[key]["content_sha256"]
+                and review["entries"].get(key, {}).get("status") == keys[key]["status"]):
+            wanted[key] = record
+    return wanted
+
+
+async def consumption(call, reference, project=None, revision=None, status="approved", kind=None, limit=25, offset=0,
+                      origin="auto"):
+    """Locate an exact domain's data, approval-filtered records and source references."""
+    _paging(limit, offset)
+    kind = "all" if kind is None else kind
+    if status not in {"approved", "pending", "all"} or kind not in KINDS:
+        raise ValueError("Choose an explicit approval state and a supported content category.")
+    if origin not in ("auto", "google", "workspace"):
+        raise ValueError("Choose auto, google or workspace as the consumption origin.")
+    if revision is not None and (type(revision) is not int or revision < 1):
+        raise ValueError("Choose a positive integer snapshot revision.")
+    matches = _resolve(reference, await _directory(call, project))
+    if len(matches) != 1:
+        return {"state": "ambiguous" if matches else "not_found", "choices": matches[:30], "total": len(matches)}
+    domain = matches[0]
+    domain_id = domain["id"]
+    args = {"domain_id": domain_id, "status": status, "kind": kind, "limit": limit, "offset": offset}
+    if revision is not None:
+        args["expected_revision"] = revision
+    cloud = origin != "workspace"
+    if cloud:
+        try:
+            page = await call(GOOGLE, {**args, "include_values": True})
+        except RuntimeError as exc:
+            absent = (f"No Google approval snapshot is registered for domain {domain_id}. "
+                      "Use domains import-google to synchronize that revision.")
+            if origin != "auto" or revision is not None or str(exc) != absent:
+                raise
+            cloud = False
+    if not cloud:
+        if revision is not None and revision != domain["revision"]:
+            raise ValueError("The workspace revision has changed. Start a new query at the current revision.")
+        args["expected_revision"] = domain["revision"]
+        page = await call(LOCAL, args)
+    page_revision = page["revision"]
+    if (page["domain_id"] != domain_id or type(page_revision) is not int or page_revision < 1
+            or page_revision != args.get("expected_revision", page_revision)):
+        raise ValueError("The catalog returned a different domain or revision.")
+    if (page["offset"] != offset or page["limit"] != limit or type(page["total"]) is not int
+            or page["total"] < 0 or len(page["rows"]) != min(limit, max(0, page["total"] - offset))):
+        raise ValueError("The catalog returned an inconsistent record page.")
+    args["expected_revision"] = page_revision
+    local_revision = page["local_revision"] if cloud else page_revision
+    targets = _google_targets(page, domain, args) if cloud else {"mcp": _tool(LOCAL, args)}
+    items = {} if cloud else await _workspace_items(call, domain, page)
+    records = []
+    for row in page["rows"]:
+        if cloud and (row["domain_id"] != domain_id or row["revision"] != page_revision):
+            raise ValueError("A returned Google row belongs to a different domain or revision.")
+        state = row["approval_status"] if cloud else row["status"]
+        category = row["category"]
+        if (state not in ("pending", "approved") or status not in ("all", state)
+                or not (kind in ("all", category) or kind == "definition" and row["is_definition"])):
+            raise ValueError("A returned record does not match the requested approval or category filter.")
+        key = row["content_key"] if cloud else row["key"]
+        deleted = row.get("change") == "deleted"
+        pins = [] if deleted else _source_pins({**row, "domain_id": domain_id}, items.get(key))
+        record = {"content_key": key, "label": row["label"], "category": category, "approval_status": state,
+                  "change": row.get("change"), "source_references": pins}
+        if not cloud and category == "source" and not deleted and key not in items:
+            record["reference_note"] = "The current source could not be matched to this reviewed version."
+        if row.get("catalog_entry"):
+            groups = {g for g in (page.get("entry_group"), (page.get("catalog_index") or {}).get("entry_group")) if g}
+            if not any(re.fullmatch(re.escape(g) + r"/entries/[A-Za-z0-9_%-]+", row["catalog_entry"]) for g in groups):
+                raise ValueError("A record points outside the verified native catalog index.")
+            record["catalog_entry"] = row["catalog_entry"]
+        records.append(record)
+    result = {"state": "ready", "domain": {**domain, "revision": local_revision},
+            "origin": "google_snapshot" if cloud else "editorial_workspace", "revision": page_revision,
+            "newer_local_revision": local_revision > page_revision, "filters": {"status": status, "kind": kind},
+            "targets": targets, "records": records, **_page(page["total"], limit, offset)}
+    result["next_page"] = None
+    if result["next_offset"] is not None:
+        continuation = {"reference": domain["reference"], "revision": page_revision, "origin": "google" if cloud else "workspace",
+                        "kind": kind, "status": status, "limit": limit, "offset": result["next_offset"]}
+        if domain["project"]:
+            continuation["project"] = domain["project"]
+        result["next_page"] = _tool("get_domain_consumption", continuation, server="knowledge-catalog-reader")
+    if not cloud:
+        result["scope_note"] = ("The workspace review lists current candidates. An edited or deleted source "
+                                "appears as pending. The Google snapshot supports reading retained approved versions.")
+    return result

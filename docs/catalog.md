@@ -231,6 +231,19 @@ Build expert skills and knowledge bundles, extract ontologies and review methodo
 - [open-knowledge-format](../plugins/knowledge-authoring/skills/open-knowledge-format/SKILL.md)
 - [review-knowledge-methodology](../plugins/knowledge-authoring/skills/review-knowledge-methodology/SKILL.md)
 
+## knowledge-catalog-reader
+
+Find Knowledge Catalog domains and retrieve the sources, Google resources and scoped queries for consuming their content.
+
+| Client | Install command |
+| --- | --- |
+| Codex | `codex plugin add knowledge-catalog-reader@gvillarroel-plugins` |
+| Claude Code | `claude plugin install knowledge-catalog-reader@gvillarroel-plugins` |
+
+**Skills**
+
+- [consume-catalog-domain](../plugins/knowledge-catalog-reader/skills/consume-catalog-domain/SKILL.md)
+
 ## knowledge-tools
 
 Register, index and search knowledge with know, XERJ, OpenWiki, Open Ontologies and Television.

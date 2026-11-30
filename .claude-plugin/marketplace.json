@@ -72,6 +72,12 @@
       "version": "1.0.0"
     },
     {
+      "name": "knowledge-catalog-reader",
+      "source": "./plugins/knowledge-catalog-reader",
+      "description": "Find Knowledge Catalog domains and retrieve the sources, Google resources and scoped queries for consuming their content.",
+      "version": "1.0.0"
+    },
+    {
       "name": "knowledge-tools",
       "source": "./plugins/knowledge-tools",
       "description": "Register, index and search knowledge with know, XERJ, OpenWiki, Open Ontologies and Television.",

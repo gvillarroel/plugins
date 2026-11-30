@@ -1,0 +1,12 @@
+[project]
+name = "knowledge-catalog-reader"
+version = "1.0.0"
+description = "Resolve domain references to their verified Knowledge Catalog consumption sources"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28,<1",
+    "mcp>=1.30,<2",
+]
+
+[tool.uv]
+package = false

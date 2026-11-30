@@ -1,0 +1,133 @@
+"""Verify the reader only issues catalog reads and keeps the upstream credential on its origin."""
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock, patch
+
+import httpx
+from mcp.server.fastmcp import FastMCP
+from mcp.types import CallToolResult, TextContent
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+import upstream
+
+
+class LocalConfiguration(unittest.TestCase):
+    def test_missing_runtime_explains_the_supported_connection_choices(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"KC_READER_PLUGIN_ROOT": directory}):
+            with self.assertRaisesRegex(upstream.ConfigurationError, "KC_READER_MCP_URL"):
+                upstream.local_parameters()
+
+    def test_relative_override_is_not_resolved_against_client_working_directory(self):
+        with patch.dict(os.environ, {"KC_READER_PLUGIN_ROOT": "../a-plugin"}):
+            with self.assertRaisesRegex(upstream.ConfigurationError, "absolute"):
+                upstream.plugin_candidates()
+
+    def test_bundle_verification_fails_before_launching_modified_runtime(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"KC_READER_PLUGIN_ROOT": directory}):
+            plugin = Path(directory)
+            (plugin / "plugin.json").write_text('{"name":"semantic-curation","version":"1.37.0"}', encoding="utf8")
+            with self.assertRaisesRegex(upstream.ConfigurationError, "integrity"):
+                upstream.local_parameters()
+
+    def test_optional_remote_configuration(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(upstream.hosted_settings())
+        with patch.dict(os.environ, {"KC_READER_MCP_TOKEN": "test-value"}, clear=True):
+            with self.assertRaisesRegex(upstream.ConfigurationError, "KC_READER_MCP_URL"):
+                upstream.hosted_settings()
+
+    def test_malformed_url_or_token_never_appears_in_errors(self):
+        for endpoint in ["http://host/mcp", "https://user@test/mcp", "https://test/mcp?token=secret",
+                         "https://test:/mcp", "https://test/mcp#topic", "https://test:bad/mcp"]:
+            with self.subTest(endpoint=endpoint), patch.dict(os.environ, {"KC_READER_MCP_URL": endpoint}, clear=True):
+                with self.assertRaises(upstream.ConfigurationError) as error:
+                    upstream.hosted_settings()
+                self.assertNotIn(endpoint, str(error.exception))
+        with patch.dict(os.environ, {"KC_READER_MCP_URL": "https://test/mcp", "KC_READER_MCP_TOKEN": "x\nsecret"}):
+            with self.assertRaisesRegex(upstream.ConfigurationError, "bearer credential"):
+                upstream.hosted_settings()
+
+
+class ClientBehavior(unittest.IsolatedAsyncioTestCase):
+    async def test_host_gets_structured_lookup_results(self):
+        import main
+
+        @asynccontextmanager
+        async def scoped_connection():
+            yield AsyncMock(return_value={"domains": []})
+
+        with patch.object(main, "connect", scoped_connection):
+            server = main.create_server()
+            tools = {tool.name: tool for tool in await server.list_tools()}
+            for tool in ("find_catalog_domains", "get_domain_consumption"):
+                self.assertEqual(tools[tool].outputSchema["type"], "object")
+            _, result = await server.call_tool("find_catalog_domains", {"query": "missing"})
+            self.assertEqual(result["domains"], [])
+
+    async def test_mutation_never_reaches_upstream(self):
+        session = AsyncMock()
+        with self.assertRaisesRegex(ValueError, "reads"):
+            await upstream.call_read(session, "domain_action", {})
+        session.call_tool.assert_not_awaited()
+
+    async def test_error_remains_distinguishable_from_absent_publication(self):
+        session = AsyncMock()
+        message = "Permission denied for this project."
+        session.call_tool.return_value = CallToolResult(
+            isError=True, content=[TextContent(type="text", text="Error executing tool read_google_domain_content: " + message)],
+        )
+        with self.assertRaises(upstream.UpstreamToolError) as error:
+            await upstream.call_read(session, "read_google_domain_content", {"domain_id": "a"})
+        self.assertEqual(str(error.exception), message)
+
+    async def test_incompatible_response_is_not_returned_as_empty(self):
+        session = AsyncMock()
+        session.call_tool.return_value = CallToolResult(content=[])
+        with self.assertRaisesRegex(upstream.UpstreamToolError, "incompatible"):
+            await upstream.call_read(session, "list_domains", {})
+
+    async def test_remote_connection_does_not_forward_bearer_to_redirect(self):
+        destinations = []
+
+        def handler(request):
+            destinations.append((request.url.host, request.headers.get("Authorization")))
+            return httpx.Response(307, headers={"Location": "https://elsewhere.example/mcp"})
+
+        client = httpx.AsyncClient
+        with patch.dict(os.environ, {"KC_READER_MCP_URL": "https://catalog.example/mcp", "KC_READER_MCP_TOKEN": "test-token"}):
+            with patch.object(upstream.httpx, "AsyncClient", side_effect=lambda **kw: client(
+                **kw, transport=httpx.MockTransport(handler)
+            )):
+                with self.assertRaises(Exception):
+                    async with upstream.connect():
+                        self.fail("A redirection to another origin cannot initialize a catalog.")
+        self.assertEqual(destinations, [("catalog.example", "Bearer test-token")])
+
+    async def test_authenticated_hosted_mcp_can_be_read(self):
+        test_server = FastMCP("Knowledge Catalog Domains", stateless_http=True, json_response=True, host="catalog.example")
+
+        @test_server.tool()
+        def list_domains() -> dict[str, list]:
+            return {"domains": [{"id": "remote-example"}]}
+
+        app = test_server.streamable_http_app()
+        seen = []
+        async def guarded(scope, receive, send):
+            headers = dict(scope["headers"])
+            seen.append(headers.get(b"authorization"))
+            await app(scope, receive, send)
+
+        client = httpx.AsyncClient
+        with patch.dict(os.environ, {"KC_READER_MCP_URL": "https://catalog.example/mcp", "KC_READER_MCP_TOKEN": "test-token"}):
+            with patch.object(upstream.httpx, "AsyncClient", side_effect=lambda **kw: client(
+                **kw, transport=httpx.ASGITransport(app=guarded)
+            )):
+                async with test_server.session_manager.run(), upstream.connect() as read:
+                    self.assertEqual(await read("list_domains", {}), {"domains": [{"id": "remote-example"}]})
+        self.assertTrue(seen)
+        self.assertEqual(set(seen), {b"Bearer test-token"})

@@ -137,6 +137,18 @@
       "category": "Productivity"
     },
     {
+      "name": "knowledge-catalog-reader",
+      "source": {
+        "source": "local",
+        "path": "./plugins/knowledge-catalog-reader"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Data"
+    },
+    {
       "name": "knowledge-tools",
       "source": {
         "source": "local",
