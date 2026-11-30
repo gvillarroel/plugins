@@ -47,12 +47,12 @@
     "src/knowledge_catalog/domain_glossary_export.py": "9d21378896313916142630ca5fea7c06d8554f46efdd767228038d3c068ccac2",
     "src/knowledge_catalog/domain_glossary_lookup.py": "f8c768c764e847b5d5ec2dd95f5eaeb5723b746fbeb4c3a2114c4b44a78b075b",
     "src/knowledge_catalog/domain_glossary_support.py": "abf6f3898dc13bee5ddc3771cb720b266bbdbc4f054f40c03e8738673e987579",
-    "src/knowledge_catalog/domain_google_completion.py": "cd08b8b35c68f6d92099387cb2add81fbb00cf2fdbca90c3f7488ca07582369f",
+    "src/knowledge_catalog/domain_google_completion.py": "9c35d40ff7ba2a105b660925e03e445fdef4df2612db10a834b010bd47eb1c22",
     "src/knowledge_catalog/domain_google_editorial.py": "b80059cfd1b03087973d0d0a08cdeba3b5d87deaa6feb9794b84812ca31bbfba",
     "src/knowledge_catalog/domain_google_entries.py": "ce45d982476b82be2fd21534e51614e0a3fe70506389447916ab21a853df4d62",
     "src/knowledge_catalog/domain_google_export.py": "50d8c29b2872151000e4a61e14d25a51c89d63aa3b873e666be8761a27b1413e",
     "src/knowledge_catalog/domain_google_group.py": "152431b331ac3141ee5a1c2cd79b326e0d7a0ec0c070ae1d4ba11230c9d53c20",
-    "src/knowledge_catalog/domain_google_import.py": "b21cf50569197110f699d6b54f9cd0de47a375a6b31426248df8ea6d4cf0e402",
+    "src/knowledge_catalog/domain_google_import.py": "ccf1a6cf27d4798ae9d210092d7c0fc58b3777a9a7a91832e3d36f46c7253194",
     "src/knowledge_catalog/domain_google_projection.py": "65b7c12dc0234ea5f2cd5cc94c12804254eac214f49b57f80ef37a6f1a80fa4d",
     "src/knowledge_catalog/domain_google_proof.py": "85930f3d655d2f8e42645cf9a369608401020853ead613347fac67fd0b1424d3",
     "src/knowledge_catalog/domain_google_query.py": "2c428e2316f666d25618f77b93de6a464f67b71881e4f73434de54f35061e081",
@@ -144,11 +144,11 @@
     "tests/test_domain_create.py": "93fbe2d8facd0607d9c91577069116d4b1ab711c0414878638db18d62a6ca6e0",
     "tests/test_domain_data_scans.py": "0a0796bac2bdc6a3b925271ce7a016a1143dd6fd82542b3e289cc31dd974d367",
     "tests/test_domain_glossary_lookup.py": "7568b32032febc5debf8bca73aa1a5a55e2d14b04b007cccac8770a742b786e0",
-    "tests/test_domain_glossary_support.py": "b77091c6df97156a461e411af63254c77fc0eec62a87fbb25574c8f17e9bf261",
+    "tests/test_domain_glossary_support.py": "596af6af59fc6f2fcfa5d77ae84c4379001e506ef413f64169d9b4072292a84c",
     "tests/test_domain_google_editorial.py": "10a0cf970ac0dd745f59431e1a2572dcdcbc338e2d546aa869d8a7de60d15d60",
     "tests/test_domain_google_entries.py": "677c1653189d8d7d336a1880ca9445703f96fa870713e0551f3dc3c408155e8a",
     "tests/test_domain_google_export.py": "21993c5f5d3ce9f9d57f6657a5f7626c5771d9f0c28ac39f0c045ce83e77ac58",
-    "tests/test_domain_google_import.py": "655a3428dccbb773b9154dc58b101e7df5e3ae5dbac5c8f56a532e47b5b91b1d",
+    "tests/test_domain_google_import.py": "ffddcf630ea5ddf2139d129930092f6962c22988d3af5fb349492f4da166615f",
     "tests/test_domain_google_projection.py": "ff12ffd1763a02bfc2f2f7167fef4c34167eaf75cd856b9aad67d08e0512ff5a",
     "tests/test_domain_home.py": "4914f92bb763793267da306f737b828270dca660f9d4a8ca4dc01ad6bad568da",
     "tests/test_domain_hosts.py": "8cc7e896db04480437fbde083a04df20cfffae18e82a9595dc17aef69fc1ce5e",
@@ -230,5 +230,5 @@
     "web/qa-server.mjs": "68204503856711e8a2d5594945ce34a156534f981dd0c2cd9697d814e313bbb3",
     "web/test-domain-chat.mjs": "0d74b735f1fdf634ad9d2c8c6f56fd2b538d5bedfc802a747dabb2a470788eae"
   },
-  "sha256": "8fe8400293366976f73f3e3a5b19272237791e41e2e63dee4c037fe5169e8b4b"
+  "sha256": "82befdbc3f4f21efd58fe56b469e85b65bada83beec82b2312f9bfd55c6bc4c5"
 }
