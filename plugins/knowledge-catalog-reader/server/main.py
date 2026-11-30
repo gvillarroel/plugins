@@ -8,6 +8,7 @@ from mcp.types import ToolAnnotations
 
 from mentions import register_mentions
 from citations import read_citation
+from compact import json_tool
 from documents import read_record_document
 from records import read_catalog_value
 from reader import consumption, find_domains
@@ -30,14 +31,14 @@ def create_server(*, connector=None, **settings):
     auth = settings.get("auth")
     security = {"securitySchemes": [{"type": "oauth2", "scopes": auth.required_scopes}]} if auth else {}
 
-    @server.tool(title="Find catalog domains", annotations=read, structured_output=True, meta={**CARD_META, **security})
+    @json_tool(server, title="Find catalog domains", annotations=read, meta={**CARD_META, **security})
     async def find_catalog_domains(query: str = "", project: str | None = None, limit: int = 30,
                                    offset: int = 0, location: str | None = None) -> dict[str, Any]:
         """Find domain references by ID or title, optionally within a hosting project and location."""
         read_upstream = server.get_context().request_context.lifespan_context
         return await find_domains(read_upstream, query=query, project=project, limit=limit, offset=offset, location=location)
 
-    @server.tool(title="Get domain consumption sources", annotations=read, structured_output=True, meta={**CARD_META, **security})
+    @json_tool(server, title="Get domain consumption sources", annotations=read, meta={**CARD_META, **security})
     async def get_domain_consumption(reference: str, project: str | None = None, revision: int | None = None,
                                      status: str = "approved", kind: str | None = None,
                                      limit: int = 25, offset: int = 0, origin: str = "auto") -> dict[str, Any]:
@@ -46,21 +47,21 @@ def create_server(*, connector=None, **settings):
         return await consumption(read_upstream, reference=reference, project=project, revision=revision,
                                  status=status, kind=kind, limit=limit, offset=offset, origin=origin)
 
-    @server.tool(title="Read a catalog citation", annotations=read, structured_output=True, meta=security)
+    @json_tool(server, title="Read a catalog citation", annotations=read, meta=security)
     async def read_catalog_citation(reference: str, content_key: str, citation_index: int, revision: int,
                                     status: str, origin: str, project: str | None = None) -> dict[str, Any]:
         """Read one zero-based citation of an approved or pending record at an exact google or workspace revision."""
         read_upstream = server.get_context().request_context.lifespan_context
         return await read_citation(read_upstream, reference, content_key, citation_index, revision, status, origin, project)
 
-    @server.tool(title="Read a published catalog record", annotations=read, structured_output=True, meta=security)
+    @json_tool(server, title="Read a published catalog record", annotations=read, meta=security)
     async def read_catalog_record(reference: str, content_key: str, revision: int, status: str,
                                   origin: str = "google", project: str | None = None) -> dict[str, Any]:
         """Read the complete published value and digest for one approved or pending version."""
         read_upstream = server.get_context().request_context.lifespan_context
         return await read_catalog_value(read_upstream, reference, content_key, revision, status, origin, project)
 
-    @server.tool(title="Read a captured source document", annotations=read, structured_output=True, meta=security)
+    @json_tool(server, title="Read a captured source document", annotations=read, meta=security)
     async def read_catalog_document(reference: str, content_key: str, citation_index: int, revision: int,
                                     status: str, origin: str, project: str | None = None, offset: int = 0,
                                     limit: int = 4000) -> dict[str, Any]:
