@@ -38,6 +38,8 @@ codex plugin add semantic-curation@gvillarroel-plugins
 
 In a **new local thread**, select or mention **Knowledge Catalog Reader** and use the Reader prompt above. The app must expose the MCP tool to the thread. A command-line chat can return the tool result as text.
 
+If you installed an earlier version from GitHub, run `codex plugin marketplace upgrade gvillarroel-plugins` and repeat the two `codex plugin add` commands. Check the installed versions in the command output, then start a new local thread.
+
 ## ChatGPT web or Claude web
 
 Connect the chat account to an operator-hosted **HTTPS MCP URL**. A desktop installation is scoped to its computer. The GitHub release contains client installers and server software. The operator supplies the hostname, OAuth registration and Google identity.
