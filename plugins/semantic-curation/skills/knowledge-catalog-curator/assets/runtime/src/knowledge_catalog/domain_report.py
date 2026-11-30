@@ -1543,14 +1543,19 @@ def export_report(store, domain_id, expected_revision=None, *, format="pdf", app
     }
 
 
-def _empty_inventory_message(review):
+def _empty_inventory_message(review, approval_filter):
     pending = review.get("counts", {}).get("pending", 0)
     if pending:
+        if approval_filter == "all":
+            if pending == review.get("change_counts", {}).get("deleted"):
+                return (f"The current draft is empty after {_count_label(pending, 'proposed removal')}. "
+                        "The changes-only report lists the previous entries.")
+            return f"This edition has no current entries to display. {_count_label(pending, 'entry', 'entries')} awaiting review."
         return f"This edition has no approved records. Awaiting review: {pending}."
     return "This revision has no records."
 
 
-def _domain_context(story, domain, groups, topics, models, sources, anchors, review, context_state, report_source):
+def _domain_context(story, domain, groups, topics, models, sources, anchors, review, context_state, report_source, empty_message):
     heading = _p("Domain context", "hero")
     heading.section_key = "section-context"
     story.append(heading)
@@ -1589,7 +1594,7 @@ def _domain_context(story, domain, groups, topics, models, sources, anchors, rev
             for question in models[topic["id"]]["model"].get("questions", []):
                 story.append(_p(question, "small"))
     if not (has_description or groups["context"] or topics):
-        message = "A domain description or context has yet to be recorded." if any(groups.values()) else _empty_inventory_message(review)
+        message = "A domain description or context has yet to be recorded." if any(groups.values()) else empty_message
         story.append(_p(message, "deck"))
         return False
     return True
@@ -1781,8 +1786,9 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
     populated_atlases = [atlas for atlas in atlases if atlas.panels]
     # Open the specimen edition's graph section with a reviewed schema or the stored class hierarchy.
     opening = next((atlas for atlas in populated_atlases if atlas.schema or atlas.catalog), None) if include_specimens else None
+    empty_message = _empty_inventory_message(approval, approval_filter)
     has_context = _domain_context(story, domain, groups, topics, models, sources, record_anchors, approval,
-                                  context_state, report_source)
+                                  context_state, report_source, empty_message)
     if not include_specimens and any(models[t["id"]]["model"].get("questions") for t in topics):
         story.append(Paragraph(_internal("section-validation-context", "Read the evidence behind the validation questions"),
                                STYLES["small"]))
@@ -2035,7 +2041,7 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
         if any(groups.values()):
             story.append(_Inventory(groups, reviewed_topics=reviewed_topics))
         else:
-            story.append(_p(_empty_inventory_message(approval), "lead"))
+            story.append(_p(empty_message, "lead"))
     for n, topic in enumerate(topics):
         _alignment_report(
             story, models[topic["id"]], topic, sources, report.width - 12, n, atlases[n].evidence_anchors,

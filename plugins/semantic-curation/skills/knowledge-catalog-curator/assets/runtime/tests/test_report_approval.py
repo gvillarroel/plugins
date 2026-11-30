@@ -140,6 +140,21 @@ def test_word_diff_preserves_markup_safety_and_marks_only_changed_words():
     assert "&gt; text." in left and "&gt; text." in right
 
 
+def test_empty_full_draft_describes_the_last_pending_deletion(tmp_path):
+    from test_content_approval import approve
+    from knowledge_catalog.domains import DomainStore
+
+    store = DomainStore(tmp_path / "domain.db")
+    store.request_domain("terms", "Terms")
+    store.domain_action("terms", "add", 1, {"kind": "glossary", "id": "last", "title": "Last term"})
+    approve(store, "terms", 2, baseline=True)
+    store.domain_action("terms", "remove", 3, {"kind": "glossary", "id": "last"})
+    draft, _ = export_report(store, "terms", 4, approval_filter="all")
+    approved, _ = export_report(store, "terms", 4)
+    assert "current draft is empty after 1 proposed removal." in contents(PdfReader(BytesIO(draft)))
+    assert "Last term" in contents(PdfReader(BytesIO(approved)))
+
+
 def test_candidate_appears_in_the_proposed_section_and_moves_to_the_reader_after_approval(catalog):
     from test_content_approval import approve
     from test_domain_ontology import revision
