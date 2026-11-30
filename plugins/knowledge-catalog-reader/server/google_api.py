@@ -1,6 +1,7 @@
 """Authenticated, read-only Google REST calls using the active gcloud configuration."""
 
 import asyncio
+from contextvars import ContextVar
 from email.utils import parsedate_to_datetime
 import os
 from pathlib import Path
@@ -28,6 +29,42 @@ class GoogleAPIError(RuntimeError):
         self.service, self.status, self.reason = service, status, reason
         label = f"{service} HTTP {status}" if status else service
         super().__init__(f"{label} ({reason}): {message}")
+
+
+class _ReadCredential:
+    def __init__(self, rejected=None):
+        self.lock = asyncio.Lock()
+        self.current = None
+        self.rejected = rejected
+        self.failure = None
+        self.closed = False
+
+
+class _RefreshRead(Exception):
+    def __init__(self, error):
+        super().__init__(str(error))
+        self.error = error
+
+
+_active_read = ContextVar("catalog_google_read", default=None)
+
+
+async def with_current_gcloud(handler, *args, **kwargs):
+    """Obtain credentials once per MCP read; discard partial results before changing tokens."""
+    rejected = None
+    for attempt in range(2):
+        state = _ReadCredential(rejected)
+        reset = _active_read.set(state)
+        try:
+            return await handler(*args, **kwargs)
+        except _RefreshRead as exc:
+            if attempt:
+                raise exc.error from None
+            rejected = (state.current[0], exc.error)
+        finally:
+            state.closed = True
+            state.current = state.rejected = state.failure = None
+            _active_read.reset(reset)
 
 
 async def _gcloud(*args):
@@ -99,8 +136,7 @@ class GoogleAPIClient:
         self.http = http
         self.cli = cli
         self.sleep = sleep
-        self._lock = asyncio.Lock()
-        self._cached_credential = None
+        self._client_credential = _ReadCredential()
 
     async def current_project(self):
         value = await self.cli("config", "get-value", "core/project")
@@ -109,16 +145,28 @@ class GoogleAPIClient:
         return value
 
     async def _credential(self, rejected=None):
-        async with self._lock:
-            cached = self._cached_credential
-            if cached is not None and cached is not rejected and time.monotonic() < cached[1]:
+        state = _active_read.get() or self._client_credential
+        async with state.lock:
+            if state.closed:
+                raise RuntimeError("The catalog read has already ended.")
+            if state.failure:
+                raise state.failure
+            cached = state.current
+            if cached is not None and cached is not rejected and (state is not self._client_credential or time.monotonic() < cached[1]):
                 return cached
-            token = await self.cli("auth", "print-access-token")
-            if len(token) > 65536 or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
-                raise GoogleAPIError("gcloud", None, "INVALID_CREDENTIAL", "gcloud returned no usable access token.")
+            try:
+                token = await self.cli("auth", "print-access-token")
+                if len(token) > 65536 or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+                    raise GoogleAPIError("gcloud", None, "INVALID_CREDENTIAL", "gcloud returned no usable access token.")
+                if state.rejected and token == state.rejected[0]:
+                    raise state.rejected[1]
+            except GoogleAPIError as exc:
+                if state is not self._client_credential:
+                    state.failure = exc
+                raise
             # Concurrent 401s from the old generation share this refresh even when gcloud returns the same token.
-            self._cached_credential = (token, time.monotonic() + 45 * 60)
-            return self._cached_credential
+            state.current = (token, time.monotonic() + 45 * 60)
+            return state.current
 
     async def get(self, url, *, params=None):
         return await self._request("GET", url, params=params, replay=True)
@@ -141,8 +189,11 @@ class GoogleAPIClient:
         if quota and not PROJECT.fullmatch(quota):
             raise ValueError("Choose a valid GOOGLE_CLOUD_QUOTA_PROJECT.")
         credential = await self._credential()
+        active = _active_read.get()
         refreshed, retries = False, 0
         while True:
+            if active and active.closed:
+                raise RuntimeError("The catalog read has already ended.")
             headers = {"Authorization": "Bearer " + credential[0]}
             if quota:
                 headers["X-Goog-User-Project"] = quota
@@ -156,7 +207,7 @@ class GoogleAPIClient:
                 transient = isinstance(exc, (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError))
                 retry_after = None
             else:
-                if response.status_code == 401 and replay and not refreshed:
+                if response.status_code == 401 and replay and not refreshed and active is None:
                     refreshed = True
                     renewed = await self._credential(rejected=credential)
                     if renewed[0] != credential[0]:
@@ -173,6 +224,8 @@ class GoogleAPIClient:
                 detail = result.get("error") if isinstance(result, dict) else None
                 detail = detail if isinstance(detail, dict) else {}
                 status, reason, message = response.status_code, _reason(detail, "API_ERROR"), _message(detail)
+                if status == 401 and replay and active is not None:
+                    raise _RefreshRead(GoogleAPIError(parts.netloc, status, reason, message))
                 transient = status in TRANSIENT_STATUS
                 retry_after = response.headers.get("Retry-After")
             if replay and transient:
