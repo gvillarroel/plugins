@@ -92,13 +92,14 @@ async def _gcloud(*args):
         raise GoogleAPIError("gcloud", None, "CLI_NOT_FOUND", "Install Google Cloud CLI and add gcloud to the reader's PATH.")
     # gcloud.cmd delegates to Python. The MCP SDK's Windows Job Object owns both
     # the wrapper and its children; an isolated process group serves the same role on POSIX.
+    env = {key: value for key, value in os.environ.items() if key.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
     with open(os.devnull, "wb") as errors:
         try:
             if os.name == "nt":
                 from mcp.os.win32.utilities import create_windows_process, terminate_windows_process_tree
-                proc = await create_windows_process(command, [*args, "--quiet"], errlog=errors)
+                proc = await create_windows_process(command, [*args, "--quiet"], env=env, errlog=errors)
             else:
-                proc = await anyio.open_process([command, *args, "--quiet"], stdin=subprocess.DEVNULL,
+                proc = await anyio.open_process([command, *args, "--quiet"], env=env, stdin=subprocess.DEVNULL,
                                                stderr=errors, start_new_session=True)
         except OSError:
             raise GoogleAPIError("gcloud", None, "CLI_UNAVAILABLE", "Check the gcloud installation and KC_GCLOUD_PATH.") from None
