@@ -34,6 +34,9 @@ def _asset(row, snapshot, owners):
     owner, dataset = ref["projectId"], ref["datasetId"]
     relative = f"projects/{owner}/datasets/{dataset}/tables/{quote(table, safe='')}"
     role, description, approval = _ROLES.get(table, _ADDITIONAL) if table_type == "TABLE" else _ADDITIONAL
+    if table == "publication_receipt_v1" and table_type == "TABLE" and snapshot.get("completion_receipt"):
+        role, description, approval = ("publication_receipt", "Verified publisher completion manifest for this revision.",
+                                       "publication_completion")
     query = urlencode({"project": snapshot["project"], "p": owner, "d": dataset, "t": table, "page": "table"})
     asset = {"table_id": table, "table_type": table_type, "classification": role,
              "description": description, "approval_semantics": approval,
@@ -50,10 +53,11 @@ def _asset(row, snapshot, owners):
     return asset
 
 
-async def verified_dataset(api, snapshot, scope):
+async def verified_dataset(api, snapshot, scope, *, return_metadata=False):
     owners = {snapshot["project"], snapshot.get("project_number")} - {None}
     url = f"{BIGQUERY}/projects/{scope['project']}/datasets/{snapshot['dataset']}"
-    dataset = await api.get(url, params={"datasetView": "METADATA", "fields": "datasetReference,location,labels"})
+    fields = "datasetReference,location,labels" + (",creationTime" if return_metadata else "")
+    dataset = await api.get(url, params={"datasetView": "METADATA", "fields": fields})
     ref, labels = dataset.get("datasetReference"), dataset.get("labels")
     location = dataset.get("location")
     if (not isinstance(ref, dict) or ref.get("projectId") not in owners or ref.get("datasetId") != snapshot["dataset"]
@@ -61,7 +65,7 @@ async def verified_dataset(api, snapshot, scope):
             or labels.get("kc_snapshot") != snapshot["snapshot"] or labels.get("kc_domain") != scope["domain_id"]
             or labels.get("kc_editorial") != "v1"):
         raise ValueError("BigQuery dataset metadata does not match the selected Google domain revision.")
-    return url, owners
+    return dataset if return_metadata else (url, owners)
 
 
 async def list_assets(api, snapshot, *, limit=25, offset=0):

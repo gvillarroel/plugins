@@ -742,6 +742,7 @@ const countsRead={tool:"get_catalog_counts",server:"knowledge-catalog-reader",ar
 test("revision selection pins the chosen home, reports partial discovery and rejects a replacement",async t=>{
   const guard=revision=>revision===10 ? "a".repeat(64) : "b".repeat(64);
   const header=revision=>({...home,revision:10,available_revisions:[10,7],revision_discovery:"partial",
+    revision_diagnostics:[{table:"publication_receipt_v1",revision:12,publication_state:"incomplete"}],
     selected_publication:{revision,fingerprint:guard(revision)}});
   const callScope=revision=>({reference:home.reference,project:home.project,revision,expected_publication:guard(revision)});
   function counts(revision) {
@@ -764,6 +765,7 @@ test("revision selection pins the chosen home, reports partial discovery and rej
   assert.equal(await picker.inputValue(),"10");
   assert.deepEqual(requests[0].arguments,callScope(10));
   assert.ok(await frame.getByText(/Revision list incomplete.*latest visible revision is 10/).isVisible());
+  assert.ok(await frame.getByText("Revision 12 has no completion receipt yet.").isVisible());
   await picker.selectOption("7");
   await frame.getByText("catalog-east · us-east1 · Revision 7",{exact:true}).waitFor();
   assert.deepEqual(requests[1].arguments,{reference:home.reference,project:home.project,revision:7});

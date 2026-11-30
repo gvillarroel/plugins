@@ -528,6 +528,13 @@ function revisionControl(parent, domain, current, choose) {
   if (domain.revision_discovery === "partial") parent.append(el("p",
     "Revision list incomplete. Google could not return all publication metadata for "+domain.project+" / "+domain.location+
     ". The latest visible revision is "+versions[0]+".","muted"));
+  for (const issue of domain.revision_diagnostics || []) {
+    if (issue.table!=="publication_receipt_v1" || !Number.isSafeInteger(issue.revision)) continue;
+    const reason=issue.publication_state==="incomplete" ? "has no completion receipt yet."
+      : issue.publication_state==="invalid" ? "has an invalid completion receipt."
+      : "has a completion receipt that this Google identity could not verify.";
+    parent.append(el("p","Revision "+issue.revision+" "+reason,"muted"));
+  }
 }
 
 function domainMap(rows) {

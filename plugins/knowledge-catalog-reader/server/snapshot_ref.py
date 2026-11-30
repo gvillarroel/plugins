@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 
 from bigquery_target import TABLE
+from google_completion import completion_fields, merge_completion, verified_completion
 from google_directory import DATAPLEX, DOMAIN, LOCATION, PROJECT, _identity, group_id
 
 PREFIX = "kc-snapshot://"
@@ -97,5 +98,8 @@ async def resolve_publication(api, ref):
             or aspect.get("table_resource") != table or source.get("resource") != table
             or source.get("system") != "Knowledge Catalog Curator" or source.get("labels") != labels):
         raise ValueError("The pinned native record does not establish ownership of this physical publication.")
-    await verified_dataset(api, snapshot, scope)
-    return snapshot
+    dataset = await verified_dataset(api, snapshot, scope, return_metadata=True)
+    snapshot.update(merge_completion(completion_fields(data["labels"]), completion_fields(dataset.get("labels", {}))))
+    if dataset.get("creationTime"):
+        snapshot["dataset_created"] = dataset["creationTime"]
+    return await verified_completion(api, snapshot)

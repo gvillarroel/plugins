@@ -93,7 +93,10 @@ def _publication_identity(snapshot):
         return None
     keys = ("entry_group", "entry_group_uid") if mode == "entry_group" else ("binding", "uid", "assignment", "assignment_uid")
     fields = ("project", "location", "id", "revision", "snapshot", "dataset", "scope_mode", *keys)
-    return hashlib.sha256(json.dumps([snapshot[k] for k in fields], separators=(",", ":")).encode()).hexdigest()
+    values = [snapshot[k] for k in fields]
+    if snapshot.get("completion_receipt"):
+        values.append(snapshot["completion_receipt"]["sha256"])
+    return hashlib.sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest()
 
 
 def _publication_args(domain, revision):
@@ -162,6 +165,8 @@ async def _directory(call, project, reference=None, location=None, *, revision=N
             fingerprint = _publication_identity(snapshot) if snapshot else None
             if fingerprint:
                 receipt["selected_publication"] = {"revision": selected, "fingerprint": fingerprint}
+                receipt["completion"] = ({"state":"receipt_verified", **snapshot["completion_receipt"]}
+                                         if "completion_receipt" in snapshot else {"state":"legacy_unmarked"})
         domains.append({**{k: domain[k] for k in ("id", "title", "project", "location", "revision")},
                         **{k: domain[k] for k in ("state", "editorial_status", "project_number", "available_revisions",
                                                   "revision_discovery", "revision_diagnostics") if k in domain},

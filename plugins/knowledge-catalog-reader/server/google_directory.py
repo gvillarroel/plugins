@@ -6,6 +6,7 @@ import os
 import re
 
 from google_api import GoogleAPIError, SERVICES
+from google_completion import CompletionError, completion_fields, merge_completion, verified_completion
 
 
 CRM = "https://cloudresourcemanager.googleapis.com/v3/projects"
@@ -179,14 +180,30 @@ async def discover(api, *, project=None, location=None, native_id=None):
             labels = row.get("labels", {})
             if labels.get("kc_managed") != "semantic-curation" or labels.get("kc_schema") != "editorial-v1":
                 continue
-            if unknown_alias(name_project(row), pid, number, "entryGroups.list", region):
-                continue
-            loc, group = _resource(row["name"], pid, number, region, "entryGroups")
             snap = _identity(labels.get("kc_domain"), labels.get("kc_revision"), labels.get("kc_snapshot"))
+            row_number = number
+            reported = name_project(row)
+            if (not row_number and labels.get("kc_completion") == "v1"
+                    and isinstance(reported, str) and re.fullmatch(r"[0-9]{6,30}", reported)):
+                loc, group = _resource(row["name"], pid, reported, region, "entryGroups")
+                if group != group_id(snap["id"], snap["revision"]):
+                    raise ValueError("The group ID does not match its domain and revision labels.")
+                relative = f"locations/{loc}/entryGroups/{group}"
+                exact = await request(f"{DATAPLEX}/projects/{pid}/{relative}", {"fields":"name,uid"},
+                                      "entryGroups.get", pid, loc, domain_id=snap["id"], revision=snap["revision"])
+                if exact is None:
+                    continue
+                if exact.get("uid") != _uid(row) or exact.get("name") not in (row["name"], f"projects/{pid}/{relative}"):
+                    raise ValueError("The limited-IAM group lookup did not confirm the same Google resource.")
+                row_number = reported
+            if unknown_alias(reported, pid, row_number, "entryGroups.list", region):
+                continue
+            loc, group = _resource(row["name"], pid, row_number, region, "entryGroups")
             did, rev = snap["id"], snap["revision"]
             if group != group_id(did, rev):
                 raise ValueError("The group ID does not match its domain and revision labels.")
-            found.append({**snap, "project": pid, "project_number": number, "location": loc,
+            found.append({**snap, "project": pid, "project_number": row_number, "location": loc,
+                          **completion_fields(labels),
                           "title": (row.get("displayName") or did).removesuffix(f" · revision {rev}"),
                           "scope_mode": "entry_group", "entry_group_uid": _uid(row),
                           "entry_group": f"projects/{pid}/locations/{loc}/entryGroups/{group}"})
@@ -218,7 +235,9 @@ async def discover(api, *, project=None, location=None, native_id=None):
             snap = _identity(labels.get("kc_domain"), match[1], labels.get("kc_snapshot"))
             if snap["dataset"] != dataset:
                 raise ValueError("The editorial dataset ID does not match its ownership labels.")
-            descriptor = {**snap, "project": pid, "project_number": number, "location": loc}
+            descriptor = {**snap, "project": pid, "project_number": number, "location": loc, **completion_fields(labels)}
+            if "creationTime" in row:
+                descriptor["dataset_created"] = row["creationTime"]
             if dataset in found and found[dataset] != descriptor:
                 raise ValueError("BigQuery returned conflicting identities for one editorial dataset.")
             found[dataset] = descriptor
@@ -228,7 +247,7 @@ async def discover(api, *, project=None, location=None, native_id=None):
         dataset, revision, stamp = candidate["dataset"], candidate["revision"], candidate["snapshot"]
         scope = {"domain_id": candidate["id"], "revision": revision}
         metadata = await request(f"{BIGQUERY}/projects/{pid}/datasets/{dataset}",
-            {"datasetView": "METADATA", "fields": "datasetReference,location,labels"}, "datasets.get", pid, loc, **scope)
+            {"datasetView": "METADATA", "fields": "datasetReference,location,labels,creationTime"}, "datasets.get", pid, loc, **scope)
         if metadata is None:
             return None
         target = metadata.get("datasetReference") or {}
@@ -241,7 +260,8 @@ async def discover(api, *, project=None, location=None, native_id=None):
             return None
         if labels.get("kc_domain") != candidate["id"]:
             raise ValueError("The bound dataset does not match its editorial ownership labels.")
-        return {**candidate, "project": pid, "location": loc, "project_number": number}
+        return {**candidate, "project": pid, "location": loc, "project_number": number, **completion_fields(labels),
+                **({"dataset_created": metadata["creationTime"]} if "creationTime" in metadata else {})}
 
     async def bindings(pid, number, loc, domain, eligible, dataset_failures):
         _, did = _resource(domain["name"], pid, number, loc, "dataDomains")
@@ -286,19 +306,18 @@ async def discover(api, *, project=None, location=None, native_id=None):
             found.append({**snap, "scope_mode": "data_domain", "title": domain.get("displayName") or snap["id"],
                           "binding": binding, "uid": _uid(domain), "assignment": expected,
                           "assignment_uid": assignment["uid"]})
-        if native_id or not found:
-            unknown = bool(failures or unverified_publication or dataset_failures and any(
-                r["resource"].startswith("//bigquery.googleapis.com/") for r in assignments.values()))
-            native_domains.append({
-                "id": did, "title": domain.get("displayName") or did, "project": pid, "project_number": number,
-                "location": loc, "revision": None, "scope_mode": "native_domain", "state": "native_domain",
-                "editorial_status": "published" if found else "unknown" if unknown else "unpublished",
-                "publications_complete": not unknown,
-                **({"publications": [{key: s[key] for key in ("id", "revision", "project", "location", "dataset")}
-                                     for s in sorted(found, key=lambda s: (s["id"], -s["revision"]))]} if found else {}),
-                "binding": binding, "uid": _uid(domain), "bindings_url": url,
-                "bindings_complete": not failures, "bindings": [assignments[k] for k in sorted(assignments)],
-            })
+        unknown = bool(failures or unverified_publication or dataset_failures and any(
+            r["resource"].startswith("//bigquery.googleapis.com/") for r in assignments.values()))
+        native_domains.append({
+            "id": did, "title": domain.get("displayName") or did, "project": pid, "project_number": number,
+            "location": loc, "revision": None, "scope_mode": "native_domain", "state": "native_domain",
+            "editorial_status": "published" if found else "unknown" if unknown else "unpublished",
+            "publications_complete": not unknown,
+            **({"publications": [{key: s[key] for key in ("id", "revision", "project", "location", "dataset")}
+                                 for s in sorted(found, key=lambda s: (s["id"], -s["revision"]))]} if found else {}),
+            "binding": binding, "uid": _uid(domain), "bindings_url": url,
+            "bindings_complete": not failures, "bindings": [assignments[k] for k in sorted(assignments)],
+        })
         return found
 
     async def exact_native(pid, number):
@@ -349,6 +368,10 @@ async def discover(api, *, project=None, location=None, native_id=None):
                 dataset = eligible.get(group["dataset"])
                 if dataset and (dataset["snapshot"], dataset["location"]) != (group["snapshot"], group["location"]):
                     raise ValueError("The editorial entry group and its dataset have conflicting identities.")
+                if dataset:
+                    group = {**group, **merge_completion(group, dataset)}
+                    if "dataset_created" in dataset:
+                        group["dataset_created"] = dataset["dataset_created"]
                 if key in found and found[key] != group:
                     raise ValueError("Multiple entry groups claim the same regional domain revision.")
                 found[key] = group
@@ -366,7 +389,7 @@ async def discover(api, *, project=None, location=None, native_id=None):
                                            any(existing[k] != snap[k] for k in ("binding", "uid", "assignment_uid")))
                     if existing["snapshot"] != snap["snapshot"] or conflicting_binding:
                         raise ValueError("Multiple Google scopes claim the same regional domain revision.")
-                    snap = {**existing, **snap}
+                    snap = {**existing, **snap, **merge_completion(existing, snap)}
                 found[key] = snap
         return list(found.values())
 
@@ -393,8 +416,44 @@ async def discover(api, *, project=None, location=None, native_id=None):
         by_project[pid] = number or by_project.get(pid)
     scan_home = exact_native if native_id else scan
     pages = await asyncio.gather(*(scan_home(pid, number) for pid, number in by_project.items()))
-    snapshots = sorted((snap for page in pages for snap in page),
+    async def committed(snap):
+        if "completion_protocol" not in snap:
+            return snap
+        proj, loc = snap["project"], snap["location"]
+        scope = {"domain_id": snap["id"], "revision": snap["revision"], "table": "publication_receipt_v1"}
+        try:
+            async with throttle:
+                return await verified_completion(api, snap)
+        except GoogleAPIError as exc:
+            if not _optional_failure(exc):
+                raise
+            native = exc.service == "dataplex.googleapis.com"
+            operation = ("dataDomains.get" if snap["scope_mode"] == "data_domain" else "entryGroups.get") if native else "tables.get"
+            state = "incomplete" if exc.status == 404 and not native else "unverified"
+            note(operation, proj, loc, exc.reason, exc.status, publication_state=state, **scope)
+        except CompletionError as exc:
+            note("tables.get", proj, loc, exc.reason, publication_state="invalid", **scope)
+        return None
+
+    validated = await asyncio.gather(*(committed(snap) for page in pages for snap in page))
+    snapshots = sorted((snap for snap in validated if snap is not None),
                        key=lambda s: (s["project"], s["location"], s["id"], -s["revision"]))
+    verified = {(s["project"], s["location"], s["id"], s["revision"], s.get("binding")) for s in snapshots}
+    kept_native = []
+    for domain in native_domains:
+        candidates = domain.get("publications", [])
+        available = [row for row in candidates if (row["project"], row["location"], row["id"], row["revision"], domain["binding"]) in verified]
+        if available:
+            domain["publications"] = available
+            if not native_id:
+                continue
+        elif candidates:
+            domain.pop("publications")
+            domain["editorial_status"] = "unknown"
+        if len(available) != len(candidates):
+            domain["publications_complete"] = False
+        kept_native.append(domain)
+    native_domains = kept_native
     diagnostics.sort(key=lambda d: (d["project"] or "", d["location"] or "", d["operation"], str(d["reason"]),
                                     d.get("domain_id", ""), d.get("revision", 0)))
     native_domains.sort(key=lambda d: (d["project"], d["location"], d["id"]))
