@@ -6,6 +6,8 @@ For personal utilities, `agent-utilities` includes `find-skills` and `delegate-m
 
 ## Install from GitHub
 
+For Knowledge Catalog in a chat, choose your host in the [Claude, ChatGPT and Codex installation guide](docs/knowledge-catalog-desktop.md). It links directly to the desktop installers and explains how to open the interactive card on a new computer.
+
 Register the marketplace from the private GitHub repository `gvillarroel/plugins` using an account with read access. To install a plugin, use its catalog name followed by `@gvillarroel-plugins`. The examples below install `diagram-studio` from `main`.
 
 ### Codex

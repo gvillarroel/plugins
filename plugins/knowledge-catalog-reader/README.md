@@ -45,6 +45,8 @@ claude plugin install knowledge-catalog-reader@gvillarroel-plugins
 
 ### Claude Desktop
 
+For a ready-to-install file, download [Knowledge Catalog Reader for Claude Desktop](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-desktop-2026-11-30/knowledge-catalog-reader.mcpb). See [Open Knowledge Catalog on another computer](https://github.com/gvillarroel/plugins/blob/main/docs/knowledge-catalog-desktop.md) for host-specific setup and the first-screen check.
+
 Download the `knowledge-catalog-reader-mcpb` artifact from a successful main-branch Reader workflow, extract it and open `reader.mcpb` in Claude Desktop. The adjacent `reader.mcpb.sha256` contains the SHA-256 of the installer. Building the same checkout locally produces the same fingerprint. [Reader builds](https://github.com/gvillarroel/plugins/actions/workflows/knowledge-catalog-reader.yml?query=branch%3Amain)
 
 In the extension settings, select **Use Google Cloud APIs directly** to read published domains with your signed-in gcloud account. Leave it unchecked to use your existing connection settings. **Google projects** accepts project IDs or numbers and **Google locations** accepts regions. Separate multiple entries with commas. Blank fields preserve your existing discovery settings. A project or location specified in an individual request takes precedence over the corresponding field.

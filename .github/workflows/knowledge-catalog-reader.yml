@@ -88,7 +88,7 @@ jobs:
             "$SKILLS/kc-extract-ontologies/scripts/test_check_catalog_questions.py" \
             "$RUNTIME/tests/test_domain_report.py" "$RUNTIME/tests/test_report_approval.py" \
             "$RUNTIME/tests/test_report_delta_graph.py" "$RUNTIME/tests/test_report_delta_taxonomy.py" \
-            "$RUNTIME/tests/test_portable_domain_exports.py"
+            "$RUNTIME/tests/test_portable_domain_exports.py" "$RUNTIME/tests/test_domain_hosts.py"
       - name: Package the verified domain runtime
         env:
           CURATOR: plugins/semantic-curation/skills/knowledge-catalog-curator

@@ -1,0 +1,56 @@
+# Open Knowledge Catalog on another computer
+
+Choose **Knowledge Catalog Reader** to browse a Google publication. Choose **Semantic Curation** to manage an editorial workspace. A new computer starts with its own local workspace. The Reader can open a Google domain using its project and location without copying the original computer's database.
+
+## Claude Desktop Chat
+
+1. Download the [Reader desktop extension](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-desktop-2026-11-30/knowledge-catalog-reader.mcpb). For editorial tools, download the [Domains desktop extension](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-desktop-2026-11-30/knowledge-catalog-domains.mcpb).
+2. Open **Settings → Desktop app → Extensions → Manage → Advanced settings → Install Extension…**. In the older settings layout, start at **Settings → Extensions**. Select the downloaded `.mcpb`. Claude Desktop provisions the UV runtime on supported builds. First launch needs network access to the Python packages.
+3. Open a new **Chat**, enable the extension in the connector picker, and ask **“Use Knowledge Catalog Reader's open_catalog_reader tool and show its interactive card.”** The initial card opens before Google sign-in.
+4. To browse Google, sign in with `gcloud auth login` on the computer running this extension. In the Reader's extension settings, select **Use Google Cloud APIs directly** and enter the publishing project and location. Open the Reader again and browse the publication. Your Google account needs access to the domain's catalog and dataset.
+
+For the editorial workspace, enable the Domains extension instead and ask **“Use the catalog-domains list_domains tool and show the interactive domain map.”** An empty directory is a valid first screen.
+
+[Claude Desktop extension settings](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) · [Google access and IAM](../plugins/knowledge-catalog-reader/skills/consume-catalog-domain/references/gcloud.md)
+
+## Local ChatGPT Desktop Work or Codex
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) on the machine that runs the local thread. Check `uv --version` and restart the desktop app after a PATH change. Register this marketplace and install the plugin for your task.
+
+```sh
+codex plugin marketplace add gvillarroel/plugins --ref main
+codex plugin add knowledge-catalog-reader@gvillarroel-plugins
+codex plugin add semantic-curation@gvillarroel-plugins
+```
+
+In a **new local thread**, select or mention **Knowledge Catalog Reader** and use the Reader prompt above. The app must expose the MCP tool to the thread. A command-line chat can return the tool result as text.
+
+## ChatGPT web or Claude web
+
+Connect the chat account to an operator-hosted **HTTPS MCP URL**. A desktop installation is scoped to its computer. The GitHub release contains client installers and server software. The operator supplies the hostname, OAuth registration and Google identity.
+
+| Host | Where to add the deployed endpoint |
+| --- | --- |
+| ChatGPT | Open **Plugins → + → Add custom MCP server**, enter the external HTTPS `/mcp` URL and choose OAuth. |
+| Claude | Open **Customize → Connectors → + Add → Add custom connector**, enter the external HTTPS `/mcp` URL and connect. |
+
+Enable the connection in a new chat and request the Reader or Domains tool that the endpoint serves. Refresh the remote connection after updating its tools. Organization policy can limit who adds or enables a connector.
+
+[Host a Reader](../plugins/knowledge-catalog-reader/skills/consume-catalog-domain/references/hosted-reader.md) · [Host the editorial workspace](../plugins/semantic-curation/skills/knowledge-catalog-curator/references/domain-hosts.md#remote-connectors-for-chatgpt-and-claude) · [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [Claude remote connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+
+## When the chat says it cannot open the UI
+
+| What you see | What to check |
+| --- | --- |
+| No Knowledge Catalog tool in the chat | Verify the correct package is enabled in this chat. In Claude Desktop, check its extension status. In a local Codex thread, verify `uv` is available to the desktop app. Web chats need their own remote connection. |
+| A tool result appears as plain text | Open a fresh conversation in a graphical host that supports MCP Apps, enable the connector, and explicitly ask it to display the interactive card. A terminal is useful for testing the data connection. |
+| The Curator map opens with zero domains | This workspace is local to the new installation. Use the Reader for a published Google domain, or restore a workspace from its publication receipt. |
+| The Reader opens, but browsing fails | Check the session of the machine running the MCP server with `gcloud auth list`. Verify the resource project, location, IAM access and approval filter. A newly published draft may have only pending records. |
+
+To isolate startup failures from chat rendering, run the release's [desktop check](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-desktop-2026-11-30/check_catalog_desktop.py) alongside the downloaded extension:
+
+```sh
+uv run --python 3.12 check_catalog_desktop.py knowledge-catalog-reader.mcpb
+```
+
+The check launches the packaged server in a temporary directory, opens its first tool and retrieves the HTML resource using the MCP protocol. It prints the package version and UI resource URI. Use the [release checksums](https://github.com/gvillarroel/plugins/releases/tag/knowledge-catalog-desktop-2026-11-30) with `--sha256` to verify the download.

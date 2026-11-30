@@ -1,5 +1,7 @@
 # Open Knowledge Catalog Domains inside Claude or ChatGPT
 
+For another computer, use the [desktop installers and first-run guide](https://github.com/gvillarroel/plugins/blob/main/docs/knowledge-catalog-desktop.md). The Reader opens Google publications. The Domains extension starts an editorial workspace on the machine running its server.
+
 Enable the connector or mention the plugin and ask **“Open my Knowledge Catalog domain map.”** The `list_domains` tool opens the interactive workspace in the conversation. Use `open_domain` for a specific ID or `compare_domains` to open two linked domains side by side. The selector, graph, record inspector and publication controls use the same connection and keep the target domain explicit.
 
 | Application | Connection | Storage and identity |
