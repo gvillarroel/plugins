@@ -1,11 +1,14 @@
 """Project and location ownership for new, legacy and restored editorial domains."""
 
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import test_domain_google_import as simulated_google
 
 from knowledge_catalog import domain_provider
+from knowledge_catalog.domain_google_entries import group_name
 from knowledge_catalog.domain_google_export import google_package
 from knowledge_catalog.domain_google_import import import_google
 from knowledge_catalog.domain_google_query import _published_receipt, read_google_domain_content
@@ -13,9 +16,6 @@ from knowledge_catalog.domain_google_restore import restore_google
 from knowledge_catalog.domain_google_sync import sync_once
 from knowledge_catalog.domains import DomainStore
 from knowledge_catalog.workflow import Workflow
-
-import test_domain_google_import as simulated_google
-
 
 REGION = "us-central1"
 ONE = "first-project"
@@ -72,12 +72,16 @@ def test_home_assignment_keeps_existing_digests_and_is_atomic(tmp_path):
 
 
 def saved_receipt(conn, domain, project, rev):
-    group = f"projects/{project}/locations/{REGION}/entryGroups/group-{rev}"
-    receipt = {"scope_mode": "entry_group", "project": project, "location": REGION, "entry_group": group,
+    digest = hashlib.sha256(f"{project}/{domain}/{rev}".encode()).hexdigest()
+    group = group_name(project, REGION, domain, rev, digest[:24])
+    dataset = f"kc_{domain}_r{rev}_{digest[:12]}"
+    receipt = {"mode": "published", "scope_mode": "entry_group", "project": project, "location": REGION, "entry_group": group,
                "entry_group_uid": "uid-" + project, "domain_id": domain, "revision": rev,
-               "confirmation": project, "editorial_content_version": "v1", "counts": {"editorial_content_v1": 1}}
+               "confirmation": digest, "snapshot": digest[:24], "dataset": dataset, "editorial_content_version": "v1",
+               "resource": f"//bigquery.googleapis.com/projects/{project}/datasets/{dataset}",
+               "counts": {"editorial_content_v1": 1}, "row_sha256": {"editorial_content_v1": digest}}
     conn.execute("INSERT INTO google_import_receipts VALUES (?,?,?,?)",
-                 (domain, group, "complete/" + project, json.dumps(receipt)))
+                 (domain, group, "complete/" + digest, json.dumps(receipt)))
     return receipt
 
 
@@ -85,6 +89,8 @@ def test_legacy_receipts_in_multiple_projects_require_a_home_for_implicit_reads(
     store = DomainStore(tmp_path / "legacy.db")
     for name in ("unambiguous", "several", "offline"):
         store.request_domain(name, name.title())
+    for revision in range(1, 7):
+        store.domain_action("several", "update", revision, {"description": f"Revision {revision + 1}"})
     with store._transaction(write=True) as conn:
         saved_receipt(conn, "unambiguous", TWO, 1)
         saved_receipt(conn, "several", ONE, 1)

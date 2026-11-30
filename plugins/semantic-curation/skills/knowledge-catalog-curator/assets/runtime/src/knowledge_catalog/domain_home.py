@@ -31,27 +31,32 @@ def receipt_home(receipt):
 
 
 def registered_homes(conn, domain_id):
-    row = conn.execute("SELECT binding FROM domains WHERE id=?", (domain_id,)).fetchone()
-    if row and row[0]:
+    from .domain_google_proof import storage_evidence
+
+    row = conn.execute("SELECT binding,revision FROM domains WHERE id=?", (domain_id,)).fetchone()
+    if not row:
+        return set()
+    if row[0]:
         return {binding_home(row[0])}
     homes = set()
     rows = conn.execute(
-        "SELECT binding,value FROM google_import_receipts WHERE domain_id=? AND step LIKE 'complete/%'",
+        "SELECT binding,step,value FROM google_import_receipts WHERE domain_id=? AND step LIKE 'complete/%'",
         (domain_id,),
     )
-    for name, raw in rows:
+    for name, step, raw in rows:
         try:
             item = json.loads(raw)
             if not (isinstance(item, dict) and item.get("scope_mode") == "entry_group"
                     and item.get("domain_id") == domain_id and item.get("entry_group") == name
-                    and item.get("entry_group_uid")):
+                    and step == "complete/" + item["confirmation"]
+                    and item.get("editorial_content_version") == "v1"):
                 continue
             project, location = receipt_home(item)
-        except (ValueError, TypeError):
+            storage_evidence(item, {"id": domain_id, "revision": row[1], "project": project, "location": location})
+        except (ValueError, TypeError, KeyError):
             # An unreadable receipt provides no evidence for automatic migration.
             continue
-        if name.startswith(f"projects/{project}/locations/{location}/entryGroups/"):
-            homes.add((project, location))
+        homes.add((project, location))
     return homes
 
 

@@ -67,7 +67,7 @@ def test_directory_edit_and_comparison_keep_storage_separate_from_workflow(works
         api[check["tool"]](**{**check["arguments"], "expected_confirmation": "f" * 64})
 
 
-@pytest.mark.parametrize("damage", ["wrong_scope_uid", "wrong_dataset", "corrupt_json"])
+@pytest.mark.parametrize("damage", ["wrong_scope_uid", "wrong_dataset", "corrupt_json", "malformed_digest_map"])
 def test_invalid_or_conflicting_registry_never_supplies_another_publication(workspace, damage):
     store, api, _ = workspace
     for did in ("one", "two"):
@@ -75,8 +75,10 @@ def test_invalid_or_conflicting_registry_never_supplies_another_publication(work
     receipt = publish(api, "one", 1)
     check = api["open_domain"]("one")["domain"]["storage"]["verification"]
     with store._transaction(write=True) as conn:
-        if damage == "wrong_scope_uid":
+        if damage in ("wrong_scope_uid", "malformed_digest_map"):
             second = {**receipt, "confirmation": "b" * 64, "entry_group_uid": "different-remote-uid"}
+            if damage == "malformed_digest_map":
+                second["row_sha256"] = []
             conn.execute("INSERT INTO google_import_receipts VALUES(?,?,?,?)",
                          ("one", receipt["entry_group"], "complete/" + second["confirmation"], json.dumps(second)))
         else:
@@ -205,3 +207,45 @@ def test_exact_published_retry_after_edit_never_writes_or_consults_another_domai
         with pytest.raises(ValueError, match="options"):
             api["publish_google_snapshot"](**{**args, "native_entries": False})
     assert cloud.calls == calls
+
+
+@pytest.mark.parametrize("damage", ["neighbor_group", "neighbor_dataset", "future_revision", "wrong_step",
+                                     "unverified_index_uid", "mixed_formal_identity", "index_table", "index_digest"])
+def test_legacy_home_migration_requires_evidence_of_this_domain(workspace, tmp_path, damage):
+    store, api, _ = workspace
+    for did in ("legacy", "neighbor"):
+        store.request_domain(did, "Same title", project=PROJECT, location=REGION)
+    valid = publish(api, "legacy", 1)
+    sibling = publish(api, "neighbor", 1)
+    original = json.loads(json.dumps(valid))
+    step = "complete/" + valid["confirmation"]
+    if damage == "neighbor_group":
+        valid["entry_group"] = sibling["entry_group"]
+    elif damage == "neighbor_dataset":
+        valid["resource"] = sibling["resource"]
+    elif damage == "future_revision":
+        valid["revision"] = 3
+    elif damage == "wrong_step":
+        step = "complete/" + "a" * 64
+    elif damage == "unverified_index_uid":
+        valid["entry_group_uid"] = "substituted"
+    elif damage == "index_table":
+        valid["native_entries"]["table_resource"] = sibling["native_entries"]["table_resource"]
+    elif damage == "index_digest":
+        valid["native_entries"]["row_sha256"] = "0" * 64
+    else:
+        valid["binding"] = f"projects/another-project/locations/{REGION}/dataDomains/neighbor"
+    old = DomainStore(tmp_path / "legacy" / "offline.db")
+    old.request_domain("legacy", "Same title")
+    with old._transaction(write=True) as conn:
+        conn.execute("INSERT INTO google_import_receipts VALUES (?,?,?,?)",
+                     ("legacy", valid["entry_group"], step, json.dumps(valid)))
+    after = DomainStore(old.path).open_domain("legacy")["domain"]
+    assert after["project"] is None and after["revision"] == 1
+    assert after["storage"]["google_revision"] is None and after["storage"]["verification"] is None
+    with old._transaction(write=True) as conn:
+        conn.execute("DELETE FROM google_import_receipts WHERE domain_id='legacy'")
+        conn.execute("INSERT INTO google_import_receipts VALUES (?,?,?,?)", ("legacy", original["entry_group"],
+                     "complete/" + original["confirmation"], json.dumps(original)))
+    migrated = DomainStore(old.path).open_domain("legacy")["domain"]
+    assert migrated["project"] == PROJECT and migrated["storage"]["state"] == "at_google_revision"

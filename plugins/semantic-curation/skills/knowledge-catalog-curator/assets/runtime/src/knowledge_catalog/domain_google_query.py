@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import domain_home
+from .domain_google_proof import storage_evidence
 from .domain_google_restore import _restore_google
 from .domains import KINDS, DomainStore
 
@@ -23,7 +24,10 @@ class _AmbiguousPublication(ValueError):
 def _publication_identity(receipt):
     from .domain_google_editorial import TABLE
 
-    return (receipt.get("resource"), receipt.get("row_sha256", {}).get(TABLE),
+    hashes = receipt.get("row_sha256", {})
+    if not isinstance(hashes, dict):
+        raise ValueError("The registered publication has an invalid table digest map.")
+    return (receipt.get("resource"), hashes.get(TABLE),
             receipt.get("scope_mode", "data_domain"), receipt.get("binding"), receipt.get("uid"),
             receipt.get("assignment"), receipt.get("assignment_uid"),
             receipt.get("entry_group"), receipt.get("entry_group_uid"))
@@ -110,43 +114,6 @@ def _receipt_for_domain(conn, domain, revision=None, receipt=None, expected_conf
     return receipt
 
 
-def _storage_evidence(receipt, domain):
-    from .domain_google_editorial import TABLE
-    from .domain_google_entries import group_name
-
-    project, location, published = domain["project"], domain["location"], receipt["revision"]
-    mode = receipt.get("scope_mode", "data_domain")
-    if (type(published) is not int or not 1 <= published <= domain["revision"]
-            or receipt.get("mode") not in ("published", "previously_published")):
-        raise ValueError("Invalid completion revision.")
-    if mode == "entry_group":
-        stamp = receipt["snapshot"]
-        group = group_name(project, location, domain["id"], published, stamp)
-        if receipt["entry_group"] != group or not receipt.get("entry_group_uid"):
-            raise ValueError("Invalid registered entry group.")
-    else:
-        # Google can return a numeric project alias on the binding it created.
-        parent = domain["binding"].split("/", 2)[2]
-        assignment = re.fullmatch(rf"projects/(?:{re.escape(project)}|[0-9]+)/{re.escape(parent)}/bindings/dataset-([a-f0-9]{{24}})",
-                                  receipt["assignment"])
-        if not assignment or not receipt.get("assignment_uid"):
-            raise ValueError("Invalid registered data domain binding.")
-        stamp = assignment[1]
-    dataset = f"kc_{domain['id'].replace('-', '_')}_r{published}_{stamp[:12]}"
-    resource = f"//bigquery.googleapis.com/projects/{project}/datasets/{dataset}"
-    digest, confirmation = receipt["row_sha256"][TABLE], receipt["confirmation"]
-    if (receipt["resource"] != resource or (mode == "entry_group" and receipt.get("dataset") != dataset)
-            or type(receipt["counts"][TABLE]) is not int or receipt["counts"][TABLE] < 0
-            or not re.fullmatch(r"[a-f0-9]{64}", digest) or not re.fullmatch(r"[a-f0-9]{64}", confirmation)):
-        raise ValueError("Invalid registered editorial table.")
-    return dict(state="at_google_revision" if published == domain["revision"] else "local_ahead",
-                google_revision=published, resource=resource, scope_mode=mode, editorial_row_sha256=digest,
-                evidence="registered_publication_receipt", verification={
-                    "tool": "read_google_domain_content", "arguments": {
-                        "domain_id": domain["id"], "expected_revision": published,
-                        "expected_confirmation": confirmation, "limit": 1}})
-
-
 def with_storage(conn, domain):
     """Project the last registered completion in the workspace reader's own SQLite snapshot."""
     status = dict(state="unresolved", workspace_revision=domain["revision"], google_revision=None,
@@ -160,7 +127,7 @@ def with_storage(conn, domain):
             status["state"] = "home_unassigned"
         return header
     try:
-        evidence = _storage_evidence(_receipt_for_domain(conn, domain), domain)
+        evidence = storage_evidence(_receipt_for_domain(conn, domain), domain)
     except _NoPublication:
         status["state"] = "workspace_only"
         return header

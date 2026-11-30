@@ -479,7 +479,8 @@ def wire_row(fields, row):
 def _completed_request(store, domain_id, project, location, revision, confirmation, scope_mode,
                        google_domain_id, owner_name, native_entries, include_projection):
     """Recover a completed request without regenerating a plan from a newer workspace."""
-    from .domain_google_query import _NoPublication, _receipt_for_domain, _storage_evidence
+    from .domain_google_proof import storage_evidence
+    from .domain_google_query import _NoPublication, _receipt_for_domain
 
     with store._transaction() as conn:
         current = store._summary(conn, domain_id)
@@ -490,7 +491,7 @@ def _completed_request(store, domain_id, project, location, revision, confirmati
             if revision is not None:
                 _revision(current, revision)
             return None
-        _storage_evidence(receipt, current)
+        storage_evidence(receipt, current)
         mode = receipt.get("scope_mode", "data_domain")
         if ((scope_mode is not None and mode != scope_mode)
                 or ("published_projection" in receipt) != include_projection
