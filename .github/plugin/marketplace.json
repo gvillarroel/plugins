@@ -137,7 +137,7 @@
       "name": "semantic-curation",
       "source": "./plugins/semantic-curation",
       "description": "Manage distinct Knowledge Catalog domains, curate ontologies and sources, and build and query Semantic OKF snapshots and entity graphs.",
-      "version": "1.46.0"
+      "version": "1.47.0"
     },
     {
       "name": "semantic-graphs",
