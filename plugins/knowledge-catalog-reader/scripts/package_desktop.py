@@ -45,6 +45,7 @@ def package(output):
                        "KC_READER_DESKTOP_GCLOUD_PATH": "${user_config.gcloud_path}",
                    }}},
         "tools_generated": True,
+        "prompts_generated": True,
     }
     payload = {"manifest.json": json.dumps(manifest, indent=2).encode(), "README.md": (ROOT / "README.md").read_bytes()}
     for guide in sorted((ROOT / "skills/consume-catalog-domain/references").glob("*.md")):

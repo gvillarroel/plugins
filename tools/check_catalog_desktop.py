@@ -32,6 +32,8 @@ async def check(bundle, profile, emit_fixture=None):
         extension = profile / "Installed extension"
         with ZipFile(bundle) as archive:
             manifest = json.loads(archive.read("manifest.json"))
+            if manifest.get("prompts_generated") is not True:
+                raise ValueError("The extension does not advertise its generated chat commands.")
             archive.extractall(extension)
         config = manifest["server"]["mcp_config"]
         placeholder = "${__dirname}"

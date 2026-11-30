@@ -354,6 +354,7 @@ def package_domain_chat(output: Path) -> dict:
             },
         },
         "tools_generated": True,
+        "prompts_generated": True,
     }
     # The package uses the original uv lock and project metadata so its environment matches both chat hosts.
     include = [

@@ -98,7 +98,7 @@
     "src/knowledge_catalog/domain_source_vocabulary.py": "a9163973696278d66c334dd049f7fd24da7f5e9e898fabc8591dce264a0dbf8f",
     "src/knowledge_catalog/domain_specimens.py": "2e71e7049aa53f58dc1efd8e0d336619b87c02ee6f36dced97057abea52173c2",
     "src/knowledge_catalog/domains.html": "c1d700b0fc9d93f17d9dcb75a8eb23b460bd03925b03594e3d2c8f280418546f",
-    "src/knowledge_catalog/domains.js": "ce035e2cb3d0355bd7946e2cae3f093d7795888fe7df1230e84fdf4fe2499c06",
+    "src/knowledge_catalog/domains.js": "4572e160685d23021a42ef515b20db98c64949f27f6c61199878d8cbcef2bb70",
     "src/knowledge_catalog/domains.py": "8a8904ac2d924191a5d8ac4e545de710f0a4f4da07220ce81d33b15aac5a4103",
     "src/knowledge_catalog/fonts/dejavu-sans-LICENSE.txt": "9011f943327ccdbf756bf693f83ac2380ee4d42533819f876530673bfe1ffccd",
     "src/knowledge_catalog/fonts/dejavu-sans-math-symbols.ttf": "1914438aed025f794d75c97559b30303a892400c38748efc01be2dfc00924199",
@@ -110,7 +110,7 @@
     "src/knowledge_catalog/fonts/space-grotesk-OFL.txt": "c6dec685825f73b18c20926fddc65e8315642e12986f15db0699170940a09efc",
     "src/knowledge_catalog/gcp.py": "08bf337f7519f65413358d9acc69755d4b3bea7e2a30b9a575f30eb0e924cc85",
     "src/knowledge_catalog/glossary_archive_replay.py": "246b45d9cc12c0110bb040a50d860eef041257d045d1ef7c672220e14284fc13",
-    "src/knowledge_catalog/google_identity.py": "f3f2def885b1237087e2ca7946bcba8c6a484eb0282f471aa9218b55bb2df215",
+    "src/knowledge_catalog/google_identity.py": "cc474e4f0c32b3ebc7a7ae5ee1bcfa3b825e2bc5231c150c9f9453afed33ab4e",
     "src/knowledge_catalog/graph-layout.js": "d18bba93a5e232f937fbec8d35d929b7e345aa22b0f38f80806189e149c729d5",
     "src/knowledge_catalog/host-bridge.js": "3a1432a3adb892a4c7a7141116d0d507ff7bd533dd1c1a07cdd1870bd1f79c45",
     "src/knowledge_catalog/host-bridge.js.LEGAL.txt": "eda25878a01ef5903efe932a6e7c99e175023a47ce70b7d7f901ab2c07c06562",
@@ -163,7 +163,7 @@
     "tests/test_domain_ontology.py": "5a8421e4630b3362ca0c38c6640d65f559fff5c5bdc36d0e2aec3a754be9a306",
     "tests/test_domain_project_tools.py": "fc147d6dafcad3811f9c1747a839d70b940563ec57db18994441c7f75fc6ab58",
     "tests/test_domain_prompts.py": "c00e21de0bbbac51c50ae8365d70d7af30fb51fd8aa6c647214dfc9a57a1faf4",
-    "tests/test_domain_provider.py": "b43028b94099a74a15455a8c255584a18cdc5d9ff48a838c8b804f39c74e1b45",
+    "tests/test_domain_provider.py": "0576570e0111daef13eb67939a5f85bc124cb810c3f85f8d91bf778364211f37",
     "tests/test_domain_rdf_graph.py": "b5e7b87d8b843199eb40393c7edc8228000c7c88dae98c0245d15846b88536b2",
     "tests/test_domain_reader_references.py": "48ef36aa68a53bad76e1d20dd876832a2f8ccbd5ca564bf2c737f10dddbd3c9a",
     "tests/test_domain_report.py": "0fd98a275f3b968a27977f973dda7aaba6d349539c7a7e83a49bc0df1ba974d2",
@@ -236,7 +236,7 @@
     "web/package.json": "a1dde6d43d50049406ecf2bcb685d663893f68fc1d11aa44d954819ac0d70445",
     "web/qa-host.js": "9d39caa6976991b675f8aeb031a1cbe36027cd3460adc2c7bbf3af0af0134247",
     "web/qa-server.mjs": "68204503856711e8a2d5594945ce34a156534f981dd0c2cd9697d814e313bbb3",
-    "web/test-domain-chat.mjs": "57a16869c45b1a67c6445c11250371930d9de9a5a2c4eb442a866d1aa6568434"
+    "web/test-domain-chat.mjs": "e74a6ffbd2b273c071ec35214a0f22828e95dec7893e5aeb5784bdfed98f363b"
   },
-  "sha256": "c6125d3afdc62827ea6c71742e9529f6aba4e657fca5440b3479b0b2cb127583"
+  "sha256": "1c2f46c5f82b3e9a80d11ec7e2a649cf2f32b703601bbcfd8564d5eea7919765"
 }
