@@ -21,7 +21,8 @@ from mcp.shared.exceptions import McpError
 from mcp.types import CONNECTION_CLOSED
 
 
-READ_TOOLS = frozenset({"list_domains", "open_domain", "review_domain_content", "read_google_domain_content"})
+READ_TOOLS = frozenset({"list_domains", "open_domain", "review_domain_content",
+                        "read_google_domain_content", "read_domain_document"})
 SKILL = Path("skills/knowledge-catalog-curator")
 READ_TIMEOUT = timedelta(minutes=4)
 

@@ -7,6 +7,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from mentions import register_mentions
+from citations import read_citation
 from reader import consumption, find_domains
 from upstream import connect, shared_connection
 
@@ -39,6 +40,13 @@ def create_server():
         read_upstream = server.get_context().request_context.lifespan_context
         return await consumption(read_upstream, reference=reference, project=project, revision=revision,
                                  status=status, kind=kind, limit=limit, offset=offset, origin=origin)
+
+    @server.tool(title="Read a catalog citation", annotations=read, structured_output=True)
+    async def read_catalog_citation(reference: str, content_key: str, citation_index: int, revision: int,
+                                    status: str, origin: str, project: str | None = None) -> dict[str, Any]:
+        """Read one zero-based citation of an approved or pending record at an exact google or workspace revision."""
+        read_upstream = server.get_context().request_context.lifespan_context
+        return await read_citation(read_upstream, reference, content_key, citation_index, revision, status, origin, project)
 
     register_mentions(server, find_catalog_domains)
     return server

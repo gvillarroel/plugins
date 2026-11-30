@@ -129,7 +129,7 @@ def _google_targets(data, domain, args):
                          "sql": sql, "parameters": parameters}}
 
 
-def _citation(pin, domain_id, local_revision):
+def _citation(pin, domain_id, local_revision, quote_limit):
     if pin.get("domain_id", domain_id) != domain_id:
         raise ValueError("A citation points to another editorial domain.")
     fields = {k: pin[k] for k in ("source_id", "sha256", "locator") if pin.get(k)}
@@ -143,9 +143,9 @@ def _citation(pin, domain_id, local_revision):
         fields["source_title"] = title
     quote = pin.get("quote")
     if quote:
-        fields.update(quote=quote[:QUOTE_PREVIEW], quote_length=len(quote),
+        fields.update(quote=quote[:quote_limit], quote_length=len(quote),
                       quote_sha256=hashlib.sha256(quote.encode("utf-8")).hexdigest())
-        if len(quote) > QUOTE_PREVIEW:
+        if quote_limit is not None and len(quote) > quote_limit:
             fields["quote_truncated"] = True
     source_id = fields.get("source_id", "")
     if DOMAIN_ID.fullmatch(source_id) and re.fullmatch(r"[a-f0-9]{64}", fields.get("sha256", "")):
@@ -155,7 +155,7 @@ def _citation(pin, domain_id, local_revision):
     return fields
 
 
-def _source_pins(row, local_revision, item=None):
+def _source_pins(row, local_revision, item=None, *, quote_limit=QUOTE_PREVIEW):
     """Only project citation fields from known editorial value layouts."""
     value = row.get("value")
     key = row.get("content_key", row.get("key"))
@@ -189,7 +189,7 @@ def _source_pins(row, local_revision, item=None):
     for pin in pins:
         if not isinstance(pin, dict):
             continue
-        citation = _citation(pin, row["domain_id"], local_revision)
+        citation = _citation(pin, row["domain_id"], local_revision, quote_limit)
         if citation is None:
             continue
         identity = tuple(citation.get(k) for k in ("source_id", "sha256", "locator", "quote_sha256"))
@@ -234,6 +234,29 @@ async def _workspace_items(call, domain, page):
     return wanted
 
 
+def _checked_page(page, args):
+    revision, total = page["revision"], page["total"]
+    offset, limit = args["offset"], args["limit"]
+    if (page["domain_id"] != args["domain_id"] or type(revision) is not int or revision < 1
+            or revision != args.get("expected_revision", revision)):
+        raise ValueError("The catalog returned a different domain or revision.")
+    if (page["offset"] != offset or page["limit"] != limit or type(total) is not int
+            or total < 0 or len(page["rows"]) != min(limit, max(0, total - offset))):
+        raise ValueError("The catalog returned an inconsistent record page.")
+    return revision
+
+
+def _checked_identity(row, cloud, args, revision):
+    if cloud and (row["domain_id"] != args["domain_id"] or row["revision"] != revision):
+        raise ValueError("A returned Google row belongs to a different domain or revision.")
+    state = row["approval_status"] if cloud else row["status"]
+    category = row["category"]
+    if (state not in ("pending", "approved") or args["status"] not in ("all", state)
+            or not (args["kind"] in ("all", category) or args["kind"] == "definition" and row["is_definition"])):
+        raise ValueError("A returned record does not match the requested approval or category filter.")
+    return state, category, row["content_key"] if cloud else row["key"]
+
+
 async def consumption(call, reference, project=None, revision=None, status="approved", kind=None, limit=25, offset=0,
                       origin="auto"):
     """Locate an exact domain's data, approval-filtered records and source references."""
@@ -268,33 +291,26 @@ async def consumption(call, reference, project=None, revision=None, status="appr
             raise ValueError("The workspace revision has changed. Start a new query at the current revision.")
         args["expected_revision"] = domain["revision"]
         page = await call(LOCAL, args)
-    page_revision = page["revision"]
-    if (page["domain_id"] != domain_id or type(page_revision) is not int or page_revision < 1
-            or page_revision != args.get("expected_revision", page_revision)):
-        raise ValueError("The catalog returned a different domain or revision.")
-    if (page["offset"] != offset or page["limit"] != limit or type(page["total"]) is not int
-            or page["total"] < 0 or len(page["rows"]) != min(limit, max(0, page["total"] - offset))):
-        raise ValueError("The catalog returned an inconsistent record page.")
+    page_revision = _checked_page(page, args)
     args["expected_revision"] = page_revision
     local_revision = page["local_revision"] if cloud else page_revision
     targets = _google_targets(page, domain, args) if cloud else {"mcp": _tool(LOCAL, args)}
     items = {} if cloud else await _workspace_items(call, domain, page)
     records = []
     for row_offset, row in enumerate(page["rows"], offset):
-        if cloud and (row["domain_id"] != domain_id or row["revision"] != page_revision):
-            raise ValueError("A returned Google row belongs to a different domain or revision.")
-        state = row["approval_status"] if cloud else row["status"]
-        category = row["category"]
-        if (state not in ("pending", "approved") or status not in ("all", state)
-                or not (kind in ("all", category) or kind == "definition" and row["is_definition"])):
-            raise ValueError("A returned record does not match the requested approval or category filter.")
-        key = row["content_key"] if cloud else row["key"]
+        state, category, key = _checked_identity(row, cloud, args, page_revision)
         deleted = row.get("change") == "deleted"
         pins = [] if deleted else _source_pins({**row, "domain_id": domain_id}, local_revision, items.get(key))
         next_ref = REFERENCE_LIMIT if len(pins) > REFERENCE_LIMIT else None
         record = {"content_key": key, "label": row["label"], "category": category, "approval_status": state,
                   "change": row.get("change"), "source_references": pins[:REFERENCE_LIMIT],
                   "source_reference_count": len(pins), "next_reference_offset": next_ref}
+        if pins:
+            read = {"reference": domain["reference"], "content_key": key, "revision": page_revision,
+                    "status": state, "origin": "google" if cloud else "workspace", "citation_index": 0}
+            if domain.get("project"):
+                read["project"] = domain["project"]
+            record["read_citation"] = _tool("read_catalog_citation", read, server="knowledge-catalog-reader")
         if next_ref is not None:
             read = ({**args, "status": state, "content_key": key, "include_values": True, "offset": 0, "limit": 1}
                     if cloud else {**args, "offset": row_offset, "limit": 1})

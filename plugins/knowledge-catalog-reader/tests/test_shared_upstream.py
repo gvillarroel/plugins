@@ -74,7 +74,7 @@ class SharedConnection(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(main, "connect", connector):
             async with create_connected_server_and_client_session(main.create_server()) as client:
-                self.assertEqual(len((await client.list_tools()).tools), 3)
+                self.assertIn("find_catalog_domains", {tool.name for tool in (await client.list_tools()).tools})
                 self.assertFalse(opens)
                 first = await client.call_tool("find_catalog_domains", {})
                 self.assertTrue(first.isError)
