@@ -34,6 +34,8 @@ When you know the formal Google resource, pass `kc-domain://projects/PROJECT/loc
 
 ## Resolve and verify a read
 
+An editorial domain header lists `available_revisions` newest first for that project's regional domain. `revision` is the newest publication the current identity could see. `revision_discovery="complete"` means the regional listings returned all their pages. If Google skipped a location or denied a page, the affected header reports `partial` and its `revision_diagnostics`. You can still read a listed revision. A `kc-snapshot://` resource reports `pinned` because it checks only the referenced publication.
+
 1. Call `find_catalog_domains` with a project and an optional location. It returns a reference such as `kc-domain://projects/example-project/locations/us-central1/domains/research`. Save the returned reference when a short ID occurs in more than one project or region. Inspect `complete` and `diagnostics` to see which catalog calls succeeded. The result covers the principal's visible resources.
 2. Call `get_domain_consumption` with that reference, `origin="google"` and the desired approval state. A verified publication returns its revision, native catalog identity, parameterized BigQuery query and source references. A formal Google data domain without a verified editorial publication returns its available bindings and editorial status. Native references use `/dataDomains/`.
 3. Follow a record's `read_citation` call for its witness. When a captured text version is present, the Reader checks its SHA-256 in the published BigQuery `documents` table and returns the matching locator and character offset. An original URL and a verified captured passage are distinct results.

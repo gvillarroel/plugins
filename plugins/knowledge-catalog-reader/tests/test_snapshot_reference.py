@@ -98,7 +98,9 @@ def test_snapshot_uri_is_a_readable_mcp_resource_and_a_tool_argument():
     async def client_reads():
         async with create_connected_server_and_client_session(create_server(connector=connect)) as client:
             response = await client.read_resource(api.reference)
-            assert json.loads(response.contents[0].text)["reference"] == api.reference
+            header = json.loads(response.contents[0].text)
+            assert header["reference"] == api.reference and header["revision_discovery"] == "pinned"
+            assert header["available_revisions"] == [api.s["revision"]]
             result = await client.call_tool("get_domain_consumption", {"reference": api.reference, "status": "pending", "limit": 1})
             assert not result.isError and result.structuredContent["snapshot_reference"] == api.reference
             assert json.loads(result.content[0].text)["total"] == 2

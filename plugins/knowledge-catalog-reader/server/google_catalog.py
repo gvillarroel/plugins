@@ -10,6 +10,21 @@ from google_witness import read_witness
 from snapshot_ref import parse_reference, resolve_publication
 
 
+def _revision_issues(diagnostics, home):
+    """Only listing failures that can hide publications in this specific home."""
+    issues = []
+    for issue in diagnostics:
+        if issue["operation"] in ("projects.search", "projects.get"):
+            continue
+        if issue.get("project") not in (home["project"], home.get("project_number")):
+            continue
+        location = issue.get("location")
+        if location and location.rsplit("/", 1)[-1].lower() != home["location"]:
+            continue
+        issues.append(issue)
+    return issues
+
+
 class GoogleCatalog:
     def __init__(self, api):
         self.api = api
@@ -35,8 +50,17 @@ class GoogleCatalog:
             domains = []
             for revisions in homes.values():
                 latest = revisions[max(revisions)]
-                domains.append({k: latest[k] for k in ("id", "title", "project", "location", "revision", "project_number")
-                                if k in latest})
+                domain = {k: latest[k] for k in ("id", "title", "project", "location", "revision", "project_number")
+                          if k in latest}
+                issues = _revision_issues(result.get("diagnostics", ()), latest)
+                domain["available_revisions"] = sorted(revisions, reverse=True)
+                if "_reader_publication" in args:
+                    domain["revision_discovery"] = "pinned"
+                elif issues:
+                    domain.update(revision_discovery="partial", revision_diagnostics=issues)
+                else:
+                    domain["revision_discovery"] = "complete"
+                domains.append(domain)
             native = {}
             for domain in result.get("native_domains", []):
                 key = domain["project"], domain["location"], domain["id"]

@@ -66,7 +66,12 @@ class Directory:
         selected = revision if revision is not None else domain["revision"]
         snapshot = self.publications[(domain["project"], domain["location"], domain["id"])].get(selected)
         if snapshot is None:
-            raise ValueError(f"Google has no published snapshot of this domain at revision {selected}.")
+            if domain.get("revision_discovery") == "partial":
+                failures = ", ".join(sorted({issue["operation"] + " " + str(issue["reason"])
+                                             for issue in domain["revision_diagnostics"]}))
+                raise ValueError(f"Could not verify revision {selected} in {domain['project']}/{domain['location']}. "
+                                 f"Google publication discovery was incomplete ({failures}).")
+            raise ValueError(f"This Google identity can see no published snapshot of this domain at revision {selected}.")
 
         async def read(name, args):
             return await call(name, {**args, "_google_snapshot": snapshot, "expected_revision": selected})
@@ -125,7 +130,8 @@ async def _directory(call, project, reference=None, location=None, *, revision=N
                 raise ValueError("The Google directory returned a different pinned publication.")
             ref = reference.strip()
         domains.append({**{k: domain[k] for k in ("id", "title", "project", "location", "revision")},
-                        **{k: domain[k] for k in ("state", "editorial_status", "project_number") if k in domain},
+                        **{k: domain[k] for k in ("state", "editorial_status", "project_number", "available_revisions",
+                                                  "revision_discovery", "revision_diagnostics") if k in domain},
                         "reference": ref})
     return Directory(domains, {k: result[k] for k in ("backend", "diagnostics", "complete", "native_coverage") if k in result},
                      publications, result.get("_native_domains", {}))
