@@ -705,6 +705,9 @@ test("large graphs expose keyboard group and relationship selectors, edge eviden
   await touch("touchStart",16);await touch("touchMove",36);await touch("touchEnd",0);
   assert.notEqual(await transform(),before);
   assert.equal(await edge.inputValue(),"0");
+  await selector.selectOption("storage");
+  assert.equal(await svg.locator("[data-node]").count(),26);
+  assert.equal(await svg.locator('[data-edge][tabindex="0"]').count(),0);
   await selector.focus();await selector.press("Home");
   assert.equal(await svg.locator("[data-node]").count(),36);
   assert.equal(await frame.getByText(example,{exact:true}).count(),0);

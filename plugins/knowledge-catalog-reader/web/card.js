@@ -1391,10 +1391,11 @@ function graphView(data, branch="") {
     g.addEventListener("click",()=>{if (performance.now()>=suppressClickUntil) fn();});
     g.addEventListener("keydown",e=>{if(e.key==="Enter" || e.key===" ") {e.preventDefault();fn();}});
   }
+  const tabIndex=nodes.length+edges.length>32 ? -1 : 0;
   for (const indices of pairs.values()) indices.forEach((i,order)=>{
     const e=edges[i], from=positions.get(e.from_id), to=positions.get(e.to_id);
     const bend=(order-(indices.length-1)/2)*92*(e.from_id<=e.to_id ? 1 : -1);
-    const path=edgePath(from,to,bend,tracks.get(i) || 0), g=svgNode("g",{class:"graph-edge","data-edge":i,tabindex:nodes.length>32 ? -1 : 0,role:"button","aria-label":edgeTitle(e)});
+    const path=edgePath(from,to,bend,tracks.get(i) || 0), g=svgNode("g",{class:"graph-edge","data-edge":i,tabindex:tabIndex,role:"button","aria-label":edgeTitle(e)});
     g.append(svgNode("title",{},edgeTitle(e)),svgNode("path",{d:path.path,class:"edge-hit"}),
       svgNode("path",{d:path.path,class:"edge-line","marker-end":"url(#arrow)"}),
       svgNode("text",{x:path.x,y:path.y-6},e.predicate));
@@ -1402,7 +1403,7 @@ function graphView(data, branch="") {
   });
   for (const n of nodes) {
     const p=positions.get(n.id), g=svgNode("g",{class:"graph-node",transform:`translate(${p.x} ${p.y})`,
-      "data-node":n.id,tabindex:nodes.length>32 ? -1 : 0,role:"button","aria-label":n.label,"aria-pressed":"false"});
+      "data-node":n.id,tabindex:tabIndex,role:"button","aria-label":n.label,"aria-pressed":"false"});
     const lines=nodeLines(n.label);
     g.append(svgNode("title",{},n.label),svgNode("rect",{x:-78,y:-24,width:156,height:48,rx:10}));
     lines.forEach((line,i)=>g.append(svgNode("text",{y:5+17*(i-(lines.length-1)/2)},line)));
