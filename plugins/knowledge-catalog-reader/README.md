@@ -9,6 +9,8 @@ Ask “Where can I consume the approved context of `@knowledge-catalog`?” in a
 | `read_catalog_citation` | Read a citation from a specific record version and verify it against its captured document when available. |
 | `read_catalog_record` | Retrieve the exact published editorial value for one approved or proposed record, including its content digest. |
 | `read_catalog_document` | Read the captured document behind a record by character range, with source locators and a continuation. |
+| `list_catalog_assets` | List the actual tables in a domain revision and open their metadata or Google Cloud console pages. |
+| `read_catalog_graph` | Open the scoped ontology of a stored analysis as concepts joined by directed, evidenced relationships. |
 
 ## Install
 
@@ -101,6 +103,10 @@ By default the reader uses the latest verified Google revision. A domain with no
 To trace a record, follow its `read_citation` call. The citation index starts at zero. A page previews up to twelve references per record and reports the full count. Pass a later index to the same call to inspect another reference. The result identifies the origin of the recorded quotation and, separately, the captured document version, locator and character position of a verified match. A record can have a source URL without a quoted passage.
 
 Follow a Google record's `read_record` call to retrieve its definition, relationships or other stored value. A proposed deletion has `value_state="deleted"`. Older approved records with only a retained digest have `value_state="digest_only"`. For the original captured text, use the row's `read_document` call and follow its `next_page`. Each page rechecks the cited record and its approval state.
+
+To inspect a domain's ontology in the conversation, ask “Show the pending ontology graph for `@knowledge-catalog` and select a concept to explain its relationships.” The Reader locates the topic with `kind="analysis"` and follows its `read_graph` call. The result identifies the source table, domain revision, analysis digest and editorial state. The approval label applies to the selected analysis record. A question about an individual definition uses that definition's own record and approval state.
+
+To locate data for another application, ask “List the BigQuery tables in this domain and show which one filters by approval status.” The gcloud connection verifies the dataset and returns its current table inventory. Use `editorial_content_v1` for approval-filtered records. Open a table's `metadata_endpoint` to read its Google schema or `console_url` to inspect it in the console.
 
 ## Run the reader tests
 

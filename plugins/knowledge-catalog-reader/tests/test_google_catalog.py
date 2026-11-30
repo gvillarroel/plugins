@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 import google_catalog
 from google_catalog import GoogleCatalog
+from assets import catalog_assets
 import main
 from reader import NATIVE_URI, SCOPED_URI, consumption, find_domains
 import upstream
@@ -97,6 +98,33 @@ def test_qualified_mcp_resources_and_native_mentions_round_trip(catalog, monkeyp
                 assert link["uri"] in result.contents[0].text
             with pytest.raises(Exception, match="multiple"):
                 await client.read_resource("kc-domain://catalog/research")
+    asyncio.run(run())
+
+
+def test_asset_inventory_preserves_the_reference_revision_and_access_scope(catalog, monkeypatch):
+    async def listed(api, snapshot, *, limit, offset):
+        assert (snapshot["project"], snapshot["location"], snapshot["revision"]) == ("delta-project", "us-south1", 2)
+        assert limit == 1
+        return {"domain_id": "research", "project": snapshot["project"], "location": snapshot["location"],
+                "revision": 2, "origin": "google_bigquery_metadata", "assets": [{"table_id": ["a", "b"][offset]}],
+                "total": 2, "limit": limit, "offset": offset, "next_offset": 1 if offset == 0 else None}
+
+    async def run():
+        tables = AsyncMock(side_effect=listed)
+        monkeypatch.setattr(google_catalog, "list_assets", tables)
+        assert (await catalog_assets(catalog, "@research"))["state"] == "ambiguous"
+        assert (await catalog_assets(catalog, NATIVE_HOME))["state"] == "native_domain"
+        with pytest.raises(ValueError, match="no published snapshot"):
+            await catalog_assets(catalog, HOME, revision=3)
+        tables.assert_not_awaited()
+        first = await catalog_assets(catalog, HOME, revision=2, limit=1)
+        assert first["state"] == "catalog_assets" and first["domain"]["reference"] == HOME
+        assert first["next_page"]["arguments"] == dict(reference=HOME, project="delta-project", revision=2, limit=1, offset=1)
+        second = await catalog_assets(catalog, **first["next_page"]["arguments"])
+        assert second["assets"][0]["table_id"] == "b" and second["next_page"] is None
+        local = AsyncMock(return_value={"domains": [SOUTH]})
+        assert (await catalog_assets(local, "@research"))["state"] == "google_connection_required"
+        assert local.await_count == 1
     asyncio.run(run())
 
 

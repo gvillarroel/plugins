@@ -21,3 +21,7 @@ For a third-party client, return the verified table, location and typed `query_p
 For the actual meaning of a published concept, glossary entry, relation or context item, follow the row's `read_record` call and use its `value`. Report a deletion or retained digest using the returned `value_state`. To read a source beyond the quoted witness, follow `read_document` and its continuations. Character offsets count Unicode code points. Preserve the cited record version on each page.
 
 A hosted ChatGPT or Claude connection uses OAuth on the Reader's HTTPS endpoint. [Hosted setup](references/hosted-reader.md)
+
+For a diagram, request `kind="analysis"` in the chosen editorial state. Follow the matching topic's `read_graph` call. Keep the returned analysis record digest and table with the graph. A node represents a reviewed class and a directed edge represents an assertion supported by the source analysis. The state of the analysis describes the graph as a whole. Read a concept's own record when the question concerns approval of that concept. If a graph is unavailable, give its returned reason.
+
+For an inventory question, use `list_catalog_assets` with the fully qualified domain reference and revision. A native domain can return bindings. For an editorial publication, return the actual table identifiers and their approval semantics. Share the exact metadata or console link for the intended table.
