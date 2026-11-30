@@ -113,6 +113,56 @@ def test_directory_preserves_project_region_revision_identity_through_all_pages(
                for url, params in api.calls if url.endswith("/entryGroups"))
 
 
+@pytest.mark.parametrize("status,reason", [(408, "DEADLINE_EXCEEDED"), (None, "REQUEST_TIMEOUT"), (None, "CONNECTION_FAILED")])
+def test_exhausted_regional_transport_failures_preserve_other_projects(status, reason):
+    api = API()
+    api.add(CRM + ":search", {"projects": [project(), project(SECOND, "100000000002")]})
+    api.add(groups_url(FIRST, "-"), {"entryGroups": [group(rev=3)], "nextPageToken": "more"})
+    api.add(groups_url(FIRST, "-"), GoogleAPIError("dataplex.googleapis.com", status, reason, "Retry exhausted."), "more")
+    api.add(groups_url(SECOND, "-"), {"entryGroups": [group(SECOND, rev=6)]})
+    for pid in (FIRST, SECOND):
+        api.add(domains_url(pid), {})
+        api.add(datasets_url(pid), {})
+    result = run(api)
+    assert [(s["project"],s["revision"]) for s in result["snapshots"]] == [(FIRST,3),(SECOND,6)]
+    assert result["complete"] is False
+    assert result["diagnostics"] == [dict(operation="entryGroups.list", project=FIRST, location=None,
+                                          status=status, reason=reason)]
+
+
+@pytest.mark.parametrize("value", [WEST, WEST.upper(), f"projects/{NUMBER}/locations/{WEST}"])
+def test_region_filter_ignores_only_unavailable_locations_outside_its_scope(value):
+    api = scoped()
+    api.add(datasets_url(), {"unreachable":[value]})
+    selected = run(api, project=FIRST, location=EAST)
+    assert selected["complete"] and selected["diagnostics"] == []
+    api.add(datasets_url(), {"unreachable":[value,EAST]})
+    selected = run(api, project=FIRST, location=EAST)
+    assert not selected["complete"] and [e["location"] for e in selected["diagnostics"]] == [EAST]
+
+
+@pytest.mark.parametrize("denied", [True,False])
+def test_no_default_project_preserves_cloud_project_search_outcome(denied):
+    class NoDefault(API):
+        async def current_project(self):
+            raise GoogleAPIError("gcloud", None, "PROJECT_UNSET", "No project selected.")
+    api = NoDefault()
+    api.add(CRM + ":search", error(403) if denied else {"projects":[]})
+    result = run(api)
+    assert result["snapshots"] == [] and result["complete"] == (not denied)
+    assert [item["operation"] for item in result["diagnostics"]] == (["projects.search"] if denied else [])
+
+
+@pytest.mark.parametrize("error", [GoogleAPIError("gcloud",None,"CLI_AUTHENTICATION","Sign in."),
+                                   GoogleAPIError("dataplex.googleapis.com",401,"UNAUTHENTICATED","Expired.")])
+def test_authentication_failures_do_not_look_like_partial_discovery(error):
+    api = scoped()
+    api.add(groups_url(), error)
+    with pytest.raises(GoogleAPIError) as caught:
+        run(api, project=FIRST, location=EAST)
+    assert caught.value is error
+
+
 def test_canonical_number_alias_and_paginated_formal_assignment_merge_with_group():
     api = scoped()
     api.add(groups_url(), {"entryGroups": [group(NUMBER)]})

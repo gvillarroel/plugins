@@ -5,7 +5,7 @@ import hashlib
 import os
 import re
 
-from google_api import GoogleAPIError
+from google_api import GoogleAPIError, SERVICES
 
 
 CRM = "https://cloudresourcemanager.googleapis.com/v3/projects"
@@ -33,7 +33,8 @@ def _choices(explicit, setting, pattern):
 
 
 def _optional_failure(exc):
-    return exc.status in (403, 404, 429) or isinstance(exc.status, int) and 500 <= exc.status < 600
+    return (exc.status in (403, 404, 408, 429) or isinstance(exc.status, int) and 500 <= exc.status < 600
+            or exc.service in SERVICES and exc.status is None and exc.reason in ("CONNECTION_FAILED", "REQUEST_TIMEOUT"))
 
 
 def _project_identity(row, requested=None):
@@ -150,6 +151,9 @@ async def discover(api, *, project=None, location=None, native_id=None):
                 if not isinstance(unreachable, list) or any(not isinstance(x, str) for x in unreachable):
                     raise ValueError("Google returned an invalid list of unavailable locations.")
                 for unavailable in unreachable:
+                    region_id = unavailable.rsplit("/", 1)[-1].lower()
+                    if LOCATION.fullmatch(region_id) and locations and region_id not in locations:
+                        continue
                     note(operation, proj, unavailable, "UNREACHABLE", failures=failures)
             token = page.get("nextPageToken", "")
             if not isinstance(token, str) or token in seen:
@@ -371,7 +375,12 @@ async def discover(api, *, project=None, location=None, native_id=None):
                                "fields": "projects(name,projectId,state),nextPageToken"}, "projects", "projects.search")
         identities = [_project_identity(row) for row in active if row.get("state") == "ACTIVE"]
         if not identities:
-            current = await api.current_project()
+            try:
+                current = await api.current_project()
+            except GoogleAPIError as exc:
+                if (exc.service, exc.reason) != ("gcloud", "PROJECT_UNSET"):
+                    raise
+                current = None
             if current and PROJECT.fullmatch(current):
                 identities = [await describe_project(current)]
     by_project = {}
