@@ -22,6 +22,8 @@ codex plugin add knowledge-catalog-reader@gvillarroel-plugins
 
 Enable **Knowledge Catalog Reader** in a local thread and ask your question. The tool results appear in the conversation.
 
+Hosts with MCP Apps support show an inline card. Choose a domain by its ID and hosting project, open its BigQuery table or inspect the SQL and parameters. Expand a record to see its citations, open its original document, or switch approval states at the same revision. A workspace result identifies its local origin. Clients that display text return the same structured data.
+
 ### Claude Code
 
 ```sh

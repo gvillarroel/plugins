@@ -1,0 +1,14 @@
+{
+  "name": "knowledge-catalog-reader-card",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild card.js --bundle --minify --format=iife --target=es2022 --legal-comments=inline --outfile=../server/card.bundle.js",
+    "test": "node --test card.test.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "2.0.3",
+    "esbuild": "0.28.2",
+    "playwright": "1.58.2"
+  }
+}

@@ -26,7 +26,8 @@ def package(output):
     for guide in sorted((ROOT / "skills/consume-catalog-domain/references").glob("*.md")):
         payload[guide.relative_to(ROOT).as_posix()] = guide.read_bytes()
     server = ROOT / "server"
-    for path in [server / "pyproject.toml", server / "uv.lock", *sorted(server.glob("*.py"))]:
+    for path in [server / "pyproject.toml", server / "uv.lock", server / "card.html",
+                 server / "card.bundle.js", *sorted(server.glob("*.py"))]:
         payload[path.name] = path.read_bytes()
     output.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(output, "w") as bundle:

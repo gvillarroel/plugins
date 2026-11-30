@@ -10,6 +10,7 @@ from mentions import register_mentions
 from citations import read_citation
 from reader import consumption, find_domains
 from upstream import connect, shared_connection
+from view import CARD_META, register_card
 
 
 def create_server():
@@ -25,14 +26,14 @@ def create_server():
     )
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
 
-    @server.tool(title="Find catalog domains", annotations=read, structured_output=True)
+    @server.tool(title="Find catalog domains", annotations=read, structured_output=True, meta=CARD_META)
     async def find_catalog_domains(query: str = "", project: str | None = None, limit: int = 30,
                                    offset: int = 0) -> dict[str, Any]:
         """Find scoped domain references by ID or title, optionally within one hosting project."""
         read_upstream = server.get_context().request_context.lifespan_context
         return await find_domains(read_upstream, query=query, project=project, limit=limit, offset=offset)
 
-    @server.tool(title="Get domain consumption sources", annotations=read, structured_output=True)
+    @server.tool(title="Get domain consumption sources", annotations=read, structured_output=True, meta=CARD_META)
     async def get_domain_consumption(reference: str, project: str | None = None, revision: int | None = None,
                                      status: str = "approved", kind: str | None = None,
                                      limit: int = 25, offset: int = 0, origin: str = "auto") -> dict[str, Any]:
@@ -49,6 +50,7 @@ def create_server():
         return await read_citation(read_upstream, reference, content_key, citation_index, revision, status, origin, project)
 
     register_mentions(server, find_catalog_domains)
+    register_card(server)
     return server
 
 
