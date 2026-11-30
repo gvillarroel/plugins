@@ -6,6 +6,7 @@
 """Deterministic installer and registration regressions; no external mutations."""
 
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -13,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from zipfile import ZIP_STORED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("curator", Path(__file__).with_name("curator.py"))
@@ -25,6 +26,32 @@ copier_spec.loader.exec_module(copier)
 
 
 class InstallerTests(unittest.TestCase):
+    def test_skill_check_preserves_sealed_bytes_when_deflate_output_varies(self):
+        contents = b"A complete source-backed definition. " * 1200
+        root = self.root
+        guide = root / "skills/kc-example/SKILL.md"
+        guide.parent.mkdir(parents=True)
+        guide.write_bytes(contents)
+        (root / "skill-copies.json").write_text(json.dumps({"schema_version": 1, "skills": [{"name":"kc-example"}]}))
+        runtime = root / copier.RUNTIME
+        asset = runtime / copier.MEMBER
+        asset.parent.mkdir(parents=True)
+        curator.write_json(runtime / "bundle.json", {"schema_version":1, "files":{}, "sha256":copier._inventory_hash({})})
+        sealed = copier.synchronize(root, write=True)
+        original = asset.read_bytes()
+        alternate = io.BytesIO()
+        with ZipFile(io.BytesIO(original)) as before, ZipFile(alternate, "w") as after:
+            for info in before.infolist():
+                after.writestr(info, before.read(info), compress_type=ZIP_DEFLATED, compresslevel=1)
+        self.assertNotEqual(original, alternate.getvalue())
+        with patch.object(copier, "build_archive", return_value=alternate.getvalue()):
+            self.assertEqual(copier.synchronize(root), sealed)
+            self.assertEqual(copier.synchronize(root, write=True), sealed)
+        self.assertEqual(asset.read_bytes(), original)
+        guide.write_bytes(contents + b"Extra definition.")
+        with self.assertRaisesRegex(ValueError, "outdated"):
+            copier.synchronize(root)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="kc-installer-test-")
         self.addCleanup(self.temporary.cleanup)

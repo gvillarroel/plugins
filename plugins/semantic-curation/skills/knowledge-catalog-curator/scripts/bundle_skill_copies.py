@@ -82,6 +82,20 @@ def _inventory_hash(files):
     return hashlib.sha256(serialized).hexdigest()
 
 
+def _same_archive_contents(saved, rebuilt):
+    """Deflate encoders may differ across hosts even when every shipped file is identical."""
+    with ZipFile(io.BytesIO(saved)) as original, ZipFile(io.BytesIO(rebuilt)) as current:
+        if original.namelist() != current.namelist():
+            return False
+        for left, right in zip(original.infolist(), current.infolist(), strict=True):
+            fields = ("create_system", "external_attr", "date_time", "compress_type", "file_size")
+            if any(getattr(left, name) != getattr(right, name) for name in fields):
+                return False
+            if original.read(left) != current.read(right):
+                return False
+    return True
+
+
 def _replace(path, data):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         tmp.write(data)
@@ -104,7 +118,12 @@ def synchronize(plugin, *, write=False):
     files = manifest["files"]
     if manifest["schema_version"] != 1 or _inventory_hash(files) != manifest["sha256"]:
         raise ValueError("The runtime inventory has an invalid signature.")
-    new_zip = not dest.exists() or dest.read_bytes() != data
+    saved = dest.read_bytes() if dest.is_file() else None
+    new_zip = saved != data
+    if new_zip and saved is not None:
+        saved_sha = hashlib.sha256(saved).hexdigest()
+        if files.get(MEMBER) == saved_sha and _same_archive_contents(saved, data):
+            return len(saved), saved_sha
     new_inventory = files.get(MEMBER) != sha
     if (new_zip or new_inventory) and not write:
         raise ValueError(
