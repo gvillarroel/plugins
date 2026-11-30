@@ -541,7 +541,15 @@ def capabilities() -> list[dict]:
         elif key in {"data-products", "data-products-mcp"}:
             row["read_api"] = {"service": "dataplex.googleapis.com",
                                "methods": ["projects.locations.dataProducts.get",
+                                           "projects.locations.dataProducts.dataAssets.list",
                                            "projects.locations.dataProducts.dataAssets.get"]}
+            row["managed_read_tool"] = "read_google_data_product"
+        elif key == "glossaries":
+            row["read_api"] = {"service": "dataplex.googleapis.com",
+                               "methods": ["projects.locations.glossaries.get",
+                                           "projects.locations.glossaries.terms.list", "projects.locations.glossaries.terms.get",
+                                           "projects.locations.glossaries.categories.list", "projects.locations.glossaries.categories.get"]}
+            row["managed_read_tool"] = "read_google_glossary"
         elif key in {"lineage", "lineage-mcp"}:
             row["read_api"] = {"service": "datalineage.googleapis.com",
                                "methods": ["projects.locations.searchLinks"]}
@@ -606,6 +614,7 @@ def skill_handoff(
         **{key: capability[key] for key in ("title", "stage", "host", "url", "tools")},
         **({"read_api": capability["read_api"]} if "read_api" in capability else {}),
         **({"scan_read_tool": capability["scan_read_tool"]} if "scan_read_tool" in capability else {}),
+        **({"managed_read_tool": capability["managed_read_tool"]} if "managed_read_tool" in capability else {}),
         "references": [row["reference"] for row in selected],
         "instructions": " ".join(instructions),
     }

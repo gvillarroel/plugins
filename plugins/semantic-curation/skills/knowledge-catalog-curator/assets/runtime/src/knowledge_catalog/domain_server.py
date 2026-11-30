@@ -300,6 +300,31 @@ def domain_tools(store, *, local_project_discovery=True):
         return read(store, domain_id, expected_revision, source_id=source_id, scan_id=scan_id,
                     scan_project=scan_project, scan_location=scan_location, limit=limit, page_token=page_token)
 
+    def read_google_glossary(domain_id: str, expected_revision: StrictInt, source_id: str,
+                             view: Literal["glossary", "terms", "categories"] = "glossary", item_id: str | None = None,
+                             limit: StrictInt = 50, page_token: str = "", expected_uid: str | None = None) -> dict[str, Any]:
+        """Read the Google-managed glossary explicitly referenced by this domain source, or its terms and categories.
+
+        Choose a child view and optionally an item_id. Continue with next_page_token and resource.uid as expected_uid.
+        Local editorial definitions and approvals are available through lookup_domain_glossary.
+        """
+        from .domain_managed_resources import read_managed
+
+        return read_managed(store, domain_id, expected_revision, source_id, "glossaries", view,
+                            item_id=item_id, limit=limit, page_token=page_token, expected_uid=expected_uid)
+
+    def read_google_data_product(domain_id: str, expected_revision: StrictInt, source_id: str,
+                                 view: Literal["product", "assets"] = "product", item_id: str | None = None,
+                                 limit: StrictInt = 50, page_token: str = "", expected_uid: str | None = None) -> dict[str, Any]:
+        """Read the Google data product explicitly referenced by this source and inspect its registered asset links.
+
+        Select an asset by item_id, or page using next_page_token and resource.uid as expected_uid.
+        """
+        from .domain_managed_resources import read_managed
+
+        return read_managed(store, domain_id, expected_revision, source_id, "dataProducts", view,
+                            item_id=item_id, limit=limit, page_token=page_token, expected_uid=expected_uid)
+
     def read_google_domain_content(domain_id: str, expected_revision: StrictInt | None = None, receipt: dict | None = None,
                                    status: Literal["all", "approved", "pending"] = "all", kind: str = "all",
                                    change: Literal["all", "added", "modified", "deleted"] = "all",
@@ -540,6 +565,8 @@ def domain_tools(store, *, local_project_discovery=True):
         google_mcp_status,
         google_mcp_entry,
         read_google_data_scans,
+        read_google_glossary,
+        read_google_data_product,
         read_google_domain_content,
         create_google_domain,
         google_domain_creation_status,
@@ -632,6 +659,8 @@ def make_mcp(store, **settings):
             "google_mcp_status",
             "google_mcp_entry",
             "read_google_data_scans",
+            "read_google_glossary",
+            "read_google_data_product",
             "read_google_domain_content",
             "create_google_domain",
             "google_domain_creation_status",
