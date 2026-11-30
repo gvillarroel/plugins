@@ -53,12 +53,15 @@ def arguments(commands):
     ontology.add_argument("topic_id")
     ontology.add_argument("--view", default="summary",
                           choices=("manifest", "summary", "sources", "source", "staged_source", "patterns",
-                                   "pattern", "relations", "relation_evidence", "subjects", "subject", "changes", "alignment_part",
+                                   "pattern", "relations", "relation_evidence", "relation_meaning", "subjects", "subject", "changes", "alignment_part",
                                    "graph", "catalogued_graph", "connectivity", "schema_validation", "specimen_validation"))
     for field in ("source-id", "concept-id", "subject-id", "from-id", "predicate", "to-id", "part", "part-id", "proposal-id",
                   "state", "category", "match"):
         ontology.add_argument("--" + field)
     ontology.add_argument("--local-id", help="Source-local concept ID for an applied source observations page")
+    ontology.add_argument("--citation-filter", choices=("all", "cited", "uncited"),
+                          help="Filter captured passages by verified source-local citations")
+    ontology.add_argument("--passage-query", help="Find literal text within the selected source's captured passages")
     ontology.add_argument("--revision", type=int, help="Revision of the applied topic analysis")
     ontology.add_argument("--source-order", choices=("inventory", "lowest_citation_share"),
                           help="Order all measurable sources by cited share before paging the sources view")
@@ -188,7 +191,8 @@ def run(args):
             return api["ontology_source_manifest"](**common, part=args.part or "sources")
         filters = {k: getattr(args, k) for k in
                    ("view", "source_id", "concept_id", "local_id", "subject_id", "from_id", "predicate", "to_id", "part",
-                    "part_id", "proposal_id", "revision", "state", "category", "match", "source_order")}
+                    "part_id", "proposal_id", "revision", "state", "category", "match", "source_order",
+                    "citation_filter", "passage_query")}
         return api["read_domain_ontology"](**common, **filters)
     if args.domain_command in {"report", "ontology-export"}:
         receipt = json.loads(args.receipt.read_text(encoding="utf-8-sig")) if args.receipt else None

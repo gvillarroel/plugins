@@ -1,6 +1,8 @@
 """Small, navigable MCP views of a revision-pinned source ontology analysis."""
 
+from collections import Counter, defaultdict
 from fractions import Fraction
+import re
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
@@ -10,7 +12,7 @@ from .domain_ontology import AlignmentPart, DomainModel, SourceGraph
 from .domain_predicate_notes import relation_meaning
 from .domain_rdf_graph import connected_groups, connected_projection, connectivity_audit, project_graph, witness_counts
 from .domain_schema_review import relation_key, source_relation_witnesses
-from .domain_semantics import pin_document_quote
+from .domain_semantics import indexed_document, pin_document_quote
 from .domains import _revision
 
 View = Literal[
@@ -33,7 +35,7 @@ View = Literal[
     "changes",
     "alignment_part",
 ]
-Part = Literal["concepts", "relations", "components", "observations", "mappings", "subjects", "omitted", "examples", "counterexamples", "assertion_readings"]
+Part = Literal["concepts", "relations", "components", "observations", "mappings", "subjects", "omitted", "examples", "counterexamples", "assertion_readings", "passages"]
 Offset = Annotated[int, Field(ge=0)]
 Limit = Annotated[int, Field(ge=1, le=40)]
 
@@ -85,6 +87,63 @@ def _ordered_sources(rows, order):
                                      -r["passage_count"], r["source_id"]))
         return measured, scope
     return rows, scope
+
+
+def _source_passages(store, scope, source, citation_filter, passage_query, offset, limit):
+    """Inspect the indexed text used by this applied source graph, in reading order."""
+    domain_id, source_id, digest = scope["domain_id"], source["source_id"], source.get("sha256")
+    if not digest:
+        raise ValueError("This source has no captured document at the requested analysis revision.")
+    search = re.compile(re.escape(passage_query), re.IGNORECASE) if passage_query else None
+    cache = {}
+    citations = defaultdict(Counter)
+    unresolved = Counter()
+    with store._transaction() as conn:
+        _revision(store._summary(conn, domain_id), scope["domain_revision"])
+        captured = indexed_document(conn, domain_id, source_id, digest, cache)
+        if captured is None or not captured[2]:
+            raise ValueError("The pinned source text is missing or differs from its captured digest.")
+        doc, by_locator, _ = captured
+        owner = {"domain_id": domain_id, "source_id": source_id, "sha256": digest}
+        for kind in ("concepts", "relations", "observations"):
+            for row in source.get(kind, []):
+                if any(row.get(key, value) != value for key, value in {**owner, "topic_id": scope["topic_id"]}.items()):
+                    raise ValueError("A citation belongs to another source, version, topic or domain.")
+                if not row.get("locator") or not row.get("quote"):
+                    unresolved["incomplete_citation"] += 1
+                    continue
+                status, pin = pin_document_quote(conn, domain_id, {**owner, "locator": row["locator"], "quote": row["quote"]}, cache)
+                if pin:
+                    citations[row["locator"]][kind] += 1
+                else:
+                    unresolved[status] += 1
+    passages = sorted((start, locator, text) for locator, locations in by_locator.items() for start, text in locations)
+    rows = []
+    matching = 0
+    for index, (start, locator, text) in enumerate(passages):
+        counts = citations.get(locator, {})
+        state = "cited" if counts else "uncited"
+        if citation_filter not in (None, "all", state):
+            continue
+        match = search.search(text) if search else None
+        if search and match is None:
+            continue
+        if offset <= matching < offset + limit:
+            excerpt_start = max(0, match.start() - 50) if match else 0
+            excerpt = text[excerpt_start:excerpt_start + 240]
+            rows.append({"index": index, "locator": locator, "offset": start, "length": len(text),
+                         "citation_state": state, "citations_by_kind": dict(counts), "excerpt": excerpt,
+                         "excerpt_offset": start + excerpt_start,
+                         "read_domain_document": {**owner, "expected_revision": scope["domain_revision"],
+                                                  "offset": start, "limit": min(16000, max(1, len(text)))}})
+        matching += 1
+    end = offset + len(rows)
+    return {**scope, "part": "passages", "source_id": source_id, "sha256": digest,
+            "version_status": "current" if doc["current"] else "historical_verified",
+            "passage_coverage": {"captured": len(passages), "cited": len(citations),
+                                 "uncited": len(passages) - len(citations), "unresolved_citations": dict(unresolved)},
+            "citation_filter": citation_filter or "all", "passage_query": passage_query,
+            "offset": offset, "total": matching, "rows": rows, "next_offset": end if end < matching else None}
 
 
 def _summary(result):
@@ -317,6 +376,8 @@ def ontology_tools(store):
         limit: Limit = 20,
         source_order: Literal["inventory", "lowest_citation_share"] | None = None,
         local_id: str | None = None,
+        citation_filter: Literal["all", "cited", "uncited"] | None = None,
+        passage_query: Annotated[str, Field(min_length=1, max_length=160)] | None = None,
     ) -> dict[str, Any]:
         """Navigate one topic analysis. Read summary, sources, patterns, subjects, canonical relations or changes.
 
@@ -336,6 +397,10 @@ def ontology_tools(store):
         comparison cell, including unknown or conflict. Examine its observations to compare scopes.
         Source concepts and relations carry the selected source record and digest. Their exact passage links,
         when available, are pinned to that captured version and the current domain revision.
+        On an applied source, part="passages" returns its exact captured passages in reading order.
+        Filter by citation_filter or a case-insensitive literal passage_query, then open read_domain_document.
+        Cited counts concepts, relationships and observations in this source graph. Uncited text can be
+        reviewed for additional evidence. It does not establish the absence of a feature.
         For relation_evidence or relation_meaning pass the directed canonical from_id, predicate and to_id.
         A uniquely verified quotation includes read_domain_document arguments for its exact Unicode span.
         relation_meaning returns the topic's editorial reading and the selected assertion's own evidence.
@@ -358,6 +423,13 @@ def ontology_tools(store):
         Use specimen_validation for replayed, evidence-backed expected versus actual results. Limit results
         to one specimen with subject_id. The summary covers the complete suite at this analysis revision.
         """
+        if part == "passages" and (view != "source" or not source_id or proposal_id is not None):
+            raise ValueError("Choose a source from an applied topic for captured passages.")
+        if citation_filter is not None or passage_query is not None:
+            if part != "passages" or citation_filter not in {None, "all", "cited", "uncited"}:
+                raise ValueError("Use citation_filter and passage_query only for source passages.")
+            if passage_query is not None and (not passage_query.strip() or len(passage_query) > 160):
+                raise ValueError("Enter a literal passage query of 1 to 160 characters.")
         if source_order is not None and (view != "sources" or source_order not in {"inventory", "lowest_citation_share"}):
             raise ValueError("Choose a source_order only for the sources view.")
         if local_id is not None and (view != "source" or part != "observations" or not source_id):
@@ -403,6 +475,14 @@ def ontology_tools(store):
             rows = block.get(selected, [])
         elif view in {"source", "staged_source"}:
             selected = part or "concepts"
+            if selected == "passages":
+                if offset < 0 or not 1 <= limit <= 40:
+                    raise ValueError("Use a nonnegative offset and a page size from 1 to 40 passages.")
+                if out.get("analysis_revision") is None or any(value is not None for value in (subject_id, state, category, match)):
+                    raise ValueError("Choose passages of an applied source with passage filters.")
+                if result["source"]["source_id"] != source_id:
+                    raise ValueError("The captured source identity differs from the selected source.")
+                return _source_passages(store, out, result["source"], citation_filter, passage_query, offset, limit)
             if selected not in {"concepts", "relations", "mappings", "observations", "components", "omitted"}:
                 raise ValueError("Choose concepts, relations, mappings, observations, components or omitted for a source.")
             if subject_id is not None or state is not None:

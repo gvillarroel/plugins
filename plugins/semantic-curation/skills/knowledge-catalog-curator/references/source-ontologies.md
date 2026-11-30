@@ -50,3 +50,7 @@ kc domains ontology-export knowledge-catalog editorial-storage-and-governance \
 ```
 
 The workspace option exports the current local revision. A request for Google content reports the missing receipt or Google access error if it cannot verify the selected revision.
+
+### Review captured passages
+
+Choose one applied source from the topic inventory. Call `read_domain_ontology` with `view="source"`, `part="passages"`, its `source_id` and its `analysis_revision` as `revision`. Search for a literal with `passage_query`. To investigate possible omissions use `citation_filter="uncited"`, then open a row's `read_domain_document` arguments and read its surrounding text. A cited passage supports at least one source-local concept, relation or observation with a verified quotation. Uncited passages may contain navigation, unrelated discussion or useful new evidence. Review the meaning before proposing an edit. `passage_coverage` counts the whole source version and lists unresolved citations. `total` counts the passages matching the filters. Follow `next_offset` with the same source, revision and filters.

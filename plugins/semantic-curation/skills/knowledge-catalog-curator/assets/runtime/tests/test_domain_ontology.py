@@ -199,6 +199,56 @@ def test_source_pages_count_cited_statements_and_distinct_passages_by_source_ver
         read(**{**args, "domain_id": "elsewhere"}, revision=second_revision)
 
 
+def test_source_passages_find_uncited_text_in_the_pinned_document(store):
+    from knowledge_catalog.domain_ontology_tools import ontology_tools
+
+    read = next(fn for fn in ontology_tools(store) if fn.__name__ == "read_domain_ontology")
+    stage(store)
+    original = documents()[0]
+    rev1 = apply(store)["analysis_revision"]
+    args = dict(domain_id="tools", topic_id="task-runtimes", view="source",
+                source_id=original["id"], part="passages")
+    first = read(**args, revision=rev1, citation_filter="cited")["rows"][0]
+    assert first["citations_by_kind"] == {"concepts": 2, "relations": 1, "observations": 1}
+    new_paragraphs = [*original["passages"], {"locator": "p2", "text": "🔍 Retrieval uses a worker."},
+                      {"locator": "p3", "text": "Index RETRIEVAL has a [literal] query."}]
+    body = "\n\n".join(p["text"] for p in new_paragraphs)
+    digest = hashlib.sha256(body.encode()).hexdigest()
+    store.semantic._save_web_pages("tools", revision(store), [{**original, "passages": new_paragraphs,
+                                                              "text": body, "sha256": digest}])
+    ontology.stage_source_ontology(store, "tools", "task-runtimes", revision(store),
+                                   {**graph(original), "sha256": digest})
+    rev2 = apply(store)["analysis_revision"]
+    filters = dict(revision=rev2, citation_filter="uncited", passage_query="retrieval", limit=1)
+    front = read(**args, **filters)
+    back = read(**args, **filters, offset=front["next_offset"])
+    assert front["passage_coverage"] == {"captured": 3, "cited": 1, "uncited": 2, "unresolved_citations": {}}
+    assert front["total"] == back["total"] == 2 and back["next_offset"] is None
+    for page, locator in [(front, "p2"), (back, "p3")]:
+        row, = page["rows"]
+        assert row["locator"] == locator and row["citation_state"] == "uncited"
+        assert row["read_domain_document"]["sha256"] == digest
+        text = store.semantic.read_domain_document(**row["read_domain_document"])["passages"][0]["text"]
+        assert text == body[row["offset"]:row["offset"] + row["length"]] == row["excerpt"]
+    assert read(**args, revision=rev2, passage_query="[literal]")["total"] == 1
+    old = read(**args, revision=rev1, passage_query="retrieval")
+    assert old["sha256"] == original["sha256"] and old["version_status"] == "historical_verified"
+    assert old["total"] == 0 and old["passage_coverage"]["captured"] == 1
+    with pytest.raises(ValueError):
+        read(**{**args, "domain_id": "elsewhere"}, revision=rev2)
+    with pytest.raises(ValueError, match="no captured document"):
+        read(**{**args, "source_id": "private-manual"}, revision=rev2)
+    with pytest.raises(ValueError, match="applied topic"):
+        read(**{**args, "view": "staged_source"})
+    with pytest.raises(ValueError, match="passage filters"):
+        read(**args, state="unknown")
+    with store._transaction() as conn:
+        conn.execute("UPDATE domain_documents SET passages=replace(passages, 'Retrieval', 'Altered') WHERE sha256=?",
+                     (digest,))
+    with pytest.raises(ValueError, match="differs"):
+        read(**args, revision=rev2)
+
+
 def test_source_term_observations_preserve_local_assessment_and_empty_result(store):
     from knowledge_catalog.domain_ontology_tools import ontology_tools
 
