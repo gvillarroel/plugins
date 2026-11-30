@@ -15,7 +15,8 @@ class GoogleCatalog:
 
     async def __call__(self, name, args):
         if name == "list_domains":
-            result = await discover(self.api, project=args.get("project"), location=args.get("_reader_location"))
+            selection = {"native_id": args["_reader_native"]} if "_reader_native" in args else {}
+            result = await discover(self.api, project=args.get("project"), location=args.get("_reader_location"), **selection)
             homes = {}
             for snapshot in result["snapshots"]:
                 key = snapshot["project"], snapshot["location"], snapshot["id"]

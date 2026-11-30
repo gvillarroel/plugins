@@ -89,6 +89,14 @@ function checkScope(data, args) {
     const parent = `projects/${data.domain.project}/locations/${data.domain.location}/dataDomains/${data.domain.id}`;
     if (data.binding !== parent || !Array.isArray(data.bindings)
         || !data.bindings.every(row => row.name?.startsWith(parent + "/bindings/"))) throw Error(error);
+    if (data.editorial_status === "published") {
+      if (!Array.isArray(data.publications) || !data.publications.length || !data.publications.every(row =>
+        row.project === data.domain.project && row.location === data.domain.location
+        && typeof row.id === "string" && /^[a-z][a-z0-9-]{0,62}$/.test(row.id) && Number.isSafeInteger(row.revision) && row.revision > 0
+        && new RegExp("^kc_" + row.id.replaceAll("-","_") + "_r" + row.revision + "_[0-9a-f]{12}$").test(row.dataset)
+        && data.bindings.some(b => [data.domain.project,data.domain.project_number].some(p =>
+          p && b.resource === "//bigquery.googleapis.com/projects/" + p + "/datasets/" + row.dataset)))) throw Error(error);
+    }
     return;
   }
   if ((args.revision != null && data.revision !== args.revision)
@@ -98,7 +106,7 @@ function checkScope(data, args) {
     throw Error(error);
 }
 
-async function request(name, args, focus, fromDirectory, detailButton) {
+async function request(name, args, focus, fromDirectory, detailButton, expectedDataset) {
   if (busy || ![find, read, graphTool, assetsTool, countsTool].includes(name)) return;
   busy = true;
   const id = ++ticket;
@@ -110,6 +118,8 @@ async function request(name, args, focus, fromDirectory, detailButton) {
     const data = unwrap(await app.callServerTool({name, arguments: args}));
     if (id !== ticket) return;
     checkScope(data, args);
+    if (expectedDataset && data.targets?.bigquery?.resource !== expectedDataset + "/tables/editorial_content_v1")
+      throw Error("This publication no longer points to the selected dataset.");
     if ((name === graphTool && data.state !== "ontology_graph") || (name === assetsTool && data.state !== "catalog_assets")
         || (name === countsTool && data.state !== "catalog_counts") || (detailButton && name===read && data.state!=="ready"))
       throw Error(unavailable(data));
@@ -275,7 +285,8 @@ function countsView(data) {
 
 function addBack() {
   if (!detailReturn || root.querySelector("[data-back-records]")) return;
-  const back = action(detailReturn.view.state==="catalog_counts" ? "Back to approval counts" : "Back to records", () => {
+  const parentLabels = {catalog_counts:"Back to approval counts", native_domain:"Back to native domain"};
+  const back = action(parentLabels[detailReturn.view.state] || "Back to records", () => {
     ++ticket;
     const prior = detailReturn;
     detailReturn = prior.parent;
@@ -350,7 +361,8 @@ function discovery(data) {
   if (incomplete) {
     section.className = "target";
     section.append(el("h2", "Partial discovery"),
-      el("p", "Some catalog requests were incomplete. Other matching domains may exist."));
+      el("p", data.state === "native_domain" ? "Some metadata for this domain could not be verified."
+        : "Some catalog requests were incomplete. Other matching domains may exist."));
     const list = el("ul");
     for (const d of data.diagnostics || []) {
       const row = el("li", [d.project, d.location, d.operation, d.status && "HTTP " + d.status, d.reason].filter(Boolean).join(" · "));
@@ -683,9 +695,25 @@ function nativeDomain(data) {
   root.append(heading(data.domain.title, ["Native data domain", data.domain.project, data.domain.location].join(" · ")));
   const status = el("section", null, "target");
   status.append(el("h2", "Editorial publication"),
-    el("p", data.editorial_status === "unpublished" ? "No editorial snapshot is published for this domain."
+    el("p", data.editorial_status === "published" ? "This domain has verified editorial datasets."
+      : data.editorial_status === "unpublished" ? "No editorial snapshot is published for this domain."
       : "Google could not confirm whether this domain has a published editorial snapshot."),
     details("Catalog resource", el("code", data.binding), el("p", data.domain.reference)));
+  if (data.publications?.length && data.editorial_status === "published") {
+    const publications = el("ul", null, "rows");
+    for (const row of data.publications) {
+      const item = el("li");
+      const args = {reference:`kc-domain://projects/${row.project}/locations/${row.location}/domains/${row.id}`,
+        project:row.project, revision:row.revision, origin:"google"};
+      const dataset = "//bigquery.googleapis.com/projects/" + row.project + "/datasets/" + row.dataset;
+      const open = action("Open " + row.id + " · Revision " + row.revision, () => request(read, args, null, null, open, dataset));
+      item.append(open, el("code", row.project + "." + row.dataset));
+      publications.append(item);
+    }
+    status.append(publications);
+  }
+  if (data.publications_complete === false)
+    status.append(el("p", "The editorial publication inventory is incomplete.", "muted"));
   const section = el("section");
   section.append(el("h2", "Resource bindings"));
   if (data.bindings_complete === false) section.append(el("p", "The binding list is incomplete.", "muted"));
@@ -698,6 +726,7 @@ function nativeDomain(data) {
   if (list.childElementCount) section.append(list);
   else section.append(el("p", data.bindings_complete === false ? "No bindings were returned." : "This domain has no resource bindings.", "muted"));
   root.append(status, section);
+  discovery(data);
 }
 
 function svgNode(tag, attrs = {}, text) {
@@ -1009,6 +1038,7 @@ function ready(data) {
     data.offset > 0 && (() => request(read, pinned(data, {offset: Math.max(0, data.offset-data.limit)}))),
     next && (() => request(read, pinned(data, {offset: next.offset})))));
   root.append(section);
+  if (data.complete === false) discovery(data);
 }
 
 function render(data) {

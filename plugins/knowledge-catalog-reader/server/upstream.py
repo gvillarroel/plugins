@@ -249,8 +249,8 @@ async def connect(mode=None):
 
             async def call(name, args):
                 try:
-                    if name == "list_domains" and "_reader_location" in args:
-                        args = {k: v for k, v in args.items() if k != "_reader_location"}
+                    if name == "list_domains":
+                        args = {k: v for k, v in args.items() if k not in ("_reader_location", "_reader_native")}
                     return await call_read(session, name, args)
                 except McpError as exc:
                     if remote and (issue := _remote_error(exc, bool(session_id()))):

@@ -192,6 +192,52 @@ test("shared IDs resolve by region and resource type and restore focus to the ex
   assert.ok(await publication.evaluate(node=>node===document.activeElement));
 });
 
+test("a native domain opens the verified editorial dataset and returns to its own binding", async t => {
+  const selected = hosted("us-east1", true), editorial = hosted("us-east1");
+  const data = nativeResult(selected);
+  const dataset = "kc_research_r7_123456789abc";
+  const target = "//bigquery.googleapis.com/projects/catalog-east/datasets/" + dataset;
+  const row = {id:"research",project:selected.project,location:selected.location,revision:7,dataset};
+  data.editorial_status = "published";
+  data.publications = [row];
+  data.bindings.push({name:data.binding + "/bindings/dataset-123456789abc123456789abc",uid:"assignment",resource:target});
+  let resource = target + "/tables/editorial_content_v1";
+  const {frame,requests,page} = await mount(t,data,{reference:selected.reference},()=>({...approved,domain:editorial,
+    targets:{...approved.targets,bigquery:{...approved.targets.bigquery,resource}}}));
+  const open = frame.getByRole("button",{name:"Open research · Revision 7"});
+  await open.click();
+  await frame.getByLabel("Approval").waitFor();
+  assert.deepEqual(requests[0].arguments,{reference:editorial.reference,project:"catalog-east",revision:7,origin:"google"});
+  await frame.getByRole("button",{name:"Back to native domain"}).click();
+  assert.ok(await open.evaluate(node=>node===document.activeElement));
+  resource = resource.replace("123456789abc", "abcdef012345");
+  await open.click();
+  await frame.getByRole("status").getByText(/no longer points to the selected dataset/).waitFor();
+  assert.ok(await open.isVisible());
+  await page.evaluate(([args,result])=>window.update(args,result), [{reference:selected.reference},
+    {...data,publications:[{...row,project:"sibling-project"}]}]);
+  await frame.getByRole("status").getByText(/does not match/).waitFor();
+  assert.equal(await open.count(),0);
+});
+
+test("a native binding whose dataset is inaccessible reports the incomplete inventory", async t => {
+  const selected = hosted("us-east1",true);
+  const data = {...nativeResult(selected),editorial_status:"unknown",publications_complete:false,
+    diagnostics:[{operation:"datasets.get",reason:"PERMISSION_DENIED",status:403,project:selected.project,location:selected.location}]};
+  const {frame} = await mount(t,data,{reference:selected.reference},()=>approved);
+  assert.ok(await frame.getByText("The editorial publication inventory is incomplete.").isVisible());
+  assert.ok(await frame.getByText(/datasets.get · HTTP 403/).isVisible());
+  assert.equal(await frame.getByRole("button",{name:/Open research/}).count(),0);
+});
+
+test("a readable publication keeps directory coverage visible alongside the selected domain",async t=>{
+  const {frame}=await mount(t,{...approved,complete:false,diagnostics:[
+    {operation:"dataDomains.list",status:403,project:"catalog-west",location:"us-west1",reason:"PERMISSION_DENIED"}]},
+    {reference:"@research"},()=>approved);
+  assert.ok(await frame.getByRole("heading",{name:"Research",exact:true}).isVisible());
+  assert.ok(await frame.getByText(/catalog-west · us-west1 · dataDomains.list · HTTP 403/).isVisible());
+});
+
 test("incoming host results and clicks reject another home, resource kind or binding", async t => {
   const selected = hosted("us-east1"), elsewhere = hosted("us-west1"), otherProject = hosted("us-east1",false,"catalog-west");
   const {frame,page}=await mount(t,{...approved,domain:elsewhere},{reference:selected.reference},()=>approved);

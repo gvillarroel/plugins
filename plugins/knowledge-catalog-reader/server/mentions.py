@@ -50,6 +50,8 @@ def register_mentions(mcp, find, security=None):
         page = await find(query=domain_id, limit=2)
         matches = [domain for domain in page["domains"] if domain["id"] == domain_id]
         if not matches:
+            if page.get("complete") is False:
+                raise ValueError("No visible domain with that ID was found. Some Google catalog scopes could not be checked.")
             raise ValueError("This catalog has no domain with that ID.")
         if len(matches) > 1:
             raise ValueError("This ID occurs in multiple catalog locations. Choose a project-qualified reference.")
@@ -59,6 +61,8 @@ def register_mentions(mcp, find, security=None):
         uri = template.format(project=project, location=location, domain_id=domain_id)
         page = await find(query=uri, project=project, limit=1)
         if not page["domains"]:
+            if page.get("complete") is False:
+                raise ValueError("Google could not verify this domain within the selected project's visible resources.")
             raise ValueError("No visible domain matches this project, location and ID.")
         return page["domains"][0]
 

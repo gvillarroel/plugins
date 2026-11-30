@@ -30,7 +30,7 @@ NATIVE = {**SOUTH, "revision": None, "state": "native_domain", "editorial_status
 
 @pytest.fixture
 def catalog(monkeypatch):
-    async def discover(api, *, project, location):
+    async def discover(api, *, project, location, native_id=None):
         def visible(d):
             return (project in (None, d["project"], d["project_number"]) and location in (None, d["location"]))
         return {"snapshots": [s for s in (OTHER, EAST, SOUTH, {**SOUTH, "revision": 2}) if visible(s)],
@@ -98,6 +98,23 @@ def test_qualified_mcp_resources_and_native_mentions_round_trip(catalog, monkeyp
                 assert link["uri"] in result.contents[0].text
             with pytest.raises(Exception, match="multiple"):
                 await client.read_resource("kc-domain://catalog/research")
+    asyncio.run(run())
+
+
+def test_composer_resource_distinguishes_incomplete_google_coverage(monkeypatch):
+    @asynccontextmanager
+    async def connect():
+        async def call(name, args):
+            return {"domains": [], "complete": False, "diagnostics": [{"operation": "dataDomains.get", "status": 403}]}
+        yield call
+    monkeypatch.setattr(main, "connect", connect)
+
+    async def run():
+        async with create_connected_server_and_client_session(main.create_server()) as client:
+            with pytest.raises(Exception, match="Some Google catalog scopes"):
+                await client.read_resource("kc-domain://catalog/research")
+            with pytest.raises(Exception, match="could not verify"):
+                await client.read_resource(NATIVE_HOME)
     asyncio.run(run())
 
 

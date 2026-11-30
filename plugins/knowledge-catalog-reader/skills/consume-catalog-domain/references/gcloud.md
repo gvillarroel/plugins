@@ -21,6 +21,8 @@ In automatic mode, an explicitly configured HTTPS catalog has priority, followed
 
 ## Required access
 
+When you know the formal Google resource, pass `kc-domain://projects/PROJECT/locations/REGION/dataDomains/DOMAIN` directly to `get_domain_consumption`. The Reader gets that one data domain and lists its own bindings. It requests BigQuery metadata for same-project datasets with the publisher's binding format. No project-wide dataset or domain listing is required for this lookup. The response distinguishes verified publications, ordinary bound resources, and incomplete inventories. Open a verified publication to query its editorial rows with your BigQuery permissions. [Get a data domain](https://docs.cloud.google.com/knowledge-catalog/docs/reference/rest/v1/projects.locations.dataDomains/get) · [Get dataset metadata](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/datasets/get)
+
 | Operation | Google permission or role |
 | --- | --- |
 | Discover hosting projects | Cloud Resource Manager returns projects visible to the principal through `resourcemanager.projects.get`. [Project search](https://docs.cloud.google.com/resource-manager/reference/rest/v3/projects/search) |

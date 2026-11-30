@@ -87,10 +87,12 @@ def _assignment(row, binding, project, number):
     return {"name": binding + "/bindings/" + binding_id, "uid": _uid(row), "resource": target}
 
 
-async def discover(api, *, project=None, location=None):
+async def discover(api, *, project=None, location=None, native_id=None):
     """Return individual revisions; failed/inaccessible scopes are explicit in diagnostics."""
     projects = _choices(project, "PROJECTS", PROJECT)
     locations = _choices(location, "LOCATIONS", LOCATION)
+    if native_id is not None and (not project or not location or not DOMAIN.fullmatch(native_id)):
+        raise ValueError("A native data domain needs its project, location and exact ID.")
     diagnostics = []
     native_domains, native_coverage = [], []
     throttle = asyncio.Semaphore(8)
@@ -214,6 +216,24 @@ async def discover(api, *, project=None, location=None):
             found[dataset] = descriptor
         return found
 
+    async def bound_dataset(pid, number, loc, dataset, revision, stamp, failures):
+        metadata = await request(f"{BIGQUERY}/projects/{pid}/datasets/{dataset}",
+            {"datasetView": "METADATA", "fields": "datasetReference,location,labels"}, "datasets.get", pid, loc, failures)
+        if metadata is None:
+            return None
+        target = metadata.get("datasetReference") or {}
+        if target.get("datasetId") != dataset or not target.get("projectId") or target["projectId"] not in (pid, number):
+            raise ValueError("BigQuery returned metadata for a different bound dataset.")
+        labels = metadata.get("labels") or {}
+        if (labels.get("kc_editorial") != "v1" or labels.get("kc_snapshot") != stamp
+                or str(metadata.get("location")).lower() != loc):
+            note("datasets.get", pid, loc, "BOUND_DATASET_LABELS_OR_LOCATION_MISMATCH", failures=failures)
+            return None
+        descriptor = _identity(labels.get("kc_domain"), revision, stamp)
+        if descriptor["dataset"] != dataset:
+            raise ValueError("The bound dataset does not match its editorial ownership labels.")
+        return {**descriptor, "project": pid, "location": loc, "project_number": number}
+
     async def bindings(pid, number, loc, domain, eligible, dataset_failures):
         _, did = _resource(domain["name"], pid, number, loc, "dataDomains")
         binding = f"projects/{pid}/locations/{loc}/dataDomains/{did}"
@@ -226,18 +246,28 @@ async def discover(api, *, project=None, location=None):
                 continue
             assignment = _assignment(row, binding, pid, number)
             name = assignment["name"]
-            if name in assignments and assignments[name] != assignment:
-                raise ValueError("Dataplex returned conflicting identities for a native binding.")
+            if name in assignments:
+                if assignments[name] != assignment:
+                    raise ValueError("Dataplex returned conflicting identities for a native binding.")
+                continue
             assignments[name] = assignment
             ref = re.fullmatch(r"//bigquery\.googleapis\.com/projects/([^/]+)/datasets/([a-zA-Z0-9_]+)",
                                assignment.get("resource", ""))
             if not ref or ref[1] not in (pid, number):
                 continue
             if ref[2] not in eligible:
-                stamp = name.rsplit("/dataset-", 1)[-1]
-                if STAMP.fullmatch(stamp) and re.fullmatch(r"kc_[a-z0-9_]+_r[1-9][0-9]*_" + stamp[:12], ref[2]):
+                stamp = name.removeprefix(binding + "/bindings/dataset-")
+                candidate = STAMP.fullmatch(stamp) and re.fullmatch(r"kc_[a-z0-9_]+_r([1-9][0-9]*)_" + stamp[:12], ref[2])
+                if not candidate:
+                    continue
+                if not native_id:
                     unverified_publication = True
-                continue
+                    continue
+                descriptor = await bound_dataset(pid, number, loc, ref[2], candidate[1], stamp, dataset_failures)
+                if descriptor is None:
+                    unverified_publication = True
+                    continue
+                eligible[ref[2]] = descriptor
             snap = eligible[ref[2]]
             expected = binding + "/bindings/dataset-" + snap["snapshot"]
             if name != expected:
@@ -246,17 +276,40 @@ async def discover(api, *, project=None, location=None):
             found.append({**snap, "scope_mode": "data_domain", "title": domain.get("displayName") or snap["id"],
                           "binding": binding, "uid": _uid(domain), "assignment": expected,
                           "assignment_uid": assignment["uid"]})
-        if not found:
+        if native_id or not found:
             unknown = bool(failures or unverified_publication or dataset_failures and any(
                 r["resource"].startswith("//bigquery.googleapis.com/") for r in assignments.values()))
             native_domains.append({
                 "id": did, "title": domain.get("displayName") or did, "project": pid, "project_number": number,
                 "location": loc, "revision": None, "scope_mode": "native_domain", "state": "native_domain",
-                "editorial_status": "unknown" if unknown else "unpublished",
+                "editorial_status": "published" if found else "unknown" if unknown else "unpublished",
+                "publications_complete": not unknown,
+                **({"publications": [{key: s[key] for key in ("id", "revision", "project", "location", "dataset")}
+                                     for s in sorted(found, key=lambda s: (s["id"], -s["revision"]))]} if found else {}),
                 "binding": binding, "uid": _uid(domain), "bindings_url": url,
                 "bindings_complete": not failures, "bindings": [assignments[k] for k in sorted(assignments)],
             })
         return found
+
+    async def exact_native(pid, number):
+        # The caller already identified a Google resource. Look it up directly so
+        # that an individual domain grant does not require listing its siblings.
+        loc = locations[0]
+        name = f"projects/{pid}/locations/{loc}/dataDomains/{native_id}"
+        failed = []
+        row = await request(f"{DATAPLEX}/{name}", {"fields": "name,uid,displayName"},
+                            "dataDomains.get", pid, loc, failed)
+        if row is None:
+            return []
+        owner = name_project(row)
+        if (not number and isinstance(owner, str) and PROJECT.fullmatch(owner) and owner.isdigit()
+                and row.get("name") == f"projects/{owner}/locations/{loc}/dataDomains/{native_id}"):
+            number = owner  # A get of the exact path can resolve a canonical project number.
+        actual_loc, actual_id = _resource(row.get("name"), pid, number, loc, "dataDomains")
+        if (actual_loc, actual_id) != (loc, native_id):
+            raise ValueError("Google returned a different native data domain.")
+        eligible = {}
+        return await bindings(pid, number, loc, row, eligible, failed)
 
     async def formal(pid, number, loc, eligible, dataset_failures):
         failures = []
@@ -323,7 +376,8 @@ async def discover(api, *, project=None, location=None):
         if number and by_project.get(pid) not in (None, number):
             raise ValueError("Resource Manager returned conflicting numbers for one project.")
         by_project[pid] = number or by_project.get(pid)
-    pages = await asyncio.gather(*(scan(pid, number) for pid, number in by_project.items()))
+    scan_home = exact_native if native_id else scan
+    pages = await asyncio.gather(*(scan_home(pid, number) for pid, number in by_project.items()))
     snapshots = sorted((snap for page in pages for snap in page),
                        key=lambda s: (s["project"], s["location"], s["id"], -s["revision"]))
     diagnostics.sort(key=lambda d: (d["project"] or "", d["location"] or "", d["operation"], str(d["reason"])))

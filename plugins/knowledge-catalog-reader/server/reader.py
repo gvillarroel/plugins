@@ -55,7 +55,9 @@ class Directory:
             return None
         return {"state": "native_domain", "backend": "gcloud", "domain": domain,
                 **{k: resource[k] for k in ("editorial_status", "binding", "uid", "bindings", "bindings_complete",
-                                           "bindings_url") if k in resource}}
+                                           "bindings_url", "publications", "publications_complete") if k in resource},
+                **({k: self.summary[k] for k in ("complete", "diagnostics") if k in self.summary}
+                   if self.summary.get("complete") is False else {})}
 
     def reader(self, call, domain, revision):
         if self.publications is None:
@@ -87,6 +89,8 @@ async def _directory(call, project, reference=None, location=None):
     args = {"project": project} if project is not None else {}
     if location:
         args["_reader_location"] = location
+    if scoped and scoped[3] == "dataDomains":
+        args["_reader_native"] = scoped[4]
     result = await call("list_domains", args)
     publications = result.get("_google_publications")
     domains = []

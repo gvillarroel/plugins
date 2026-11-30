@@ -57,6 +57,7 @@ class Home:
         domain = native(pid, loc, DOMAIN)
         domain["uid"] = self.marker + "-uid"
         api.add(domains_url(pid, loc), {"dataDomains": [domain]})
+        api.add(DATAPLEX + "/" + domain["name"], domain)
         assignment = binding(domain, did="evidence", target=f"//storage.googleapis.com/projects/_/buckets/{pid}")
         api.add(DATAPLEX + "/" + domain["name"] + "/bindings", {"dataDomainBindings": [assignment]})
 
