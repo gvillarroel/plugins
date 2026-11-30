@@ -4,12 +4,14 @@ on:
     paths:
       - 'plugins/knowledge-catalog-reader/**'
       - 'plugins/semantic-curation/plugin.json'
+      - 'plugins/semantic-curation/skills/knowledge-catalog-curator/scripts/**'
       - 'plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime/**'
       - '.github/workflows/knowledge-catalog-reader.yml'
   pull_request:
     paths:
       - 'plugins/knowledge-catalog-reader/**'
       - 'plugins/semantic-curation/plugin.json'
+      - 'plugins/semantic-curation/skills/knowledge-catalog-curator/scripts/**'
       - 'plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime/**'
       - '.github/workflows/knowledge-catalog-reader.yml'
 permissions:
@@ -65,4 +67,82 @@ jobs:
           path: |
             ${{ runner.temp }}/reader.mcpb
             ${{ runner.temp }}/reader.mcpb.sha256
+          if-no-files-found: error
+  curator:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+      - name: Package the verified domain runtime
+        env:
+          CURATOR: plugins/semantic-curation/skills/knowledge-catalog-curator
+        run: |
+          python3 "$CURATOR/scripts/curator.py" inspect
+          python3 "$CURATOR/scripts/curator.py" package-domain-chat --output "$RUNNER_TEMP/knowledge-catalog-domains.mcpb"
+          cd "$RUNNER_TEMP"
+          sha256sum knowledge-catalog-domains.mcpb > knowledge-catalog-domains.mcpb.sha256
+          python3 -m zipfile -e knowledge-catalog-domains.mcpb "Domain extension"
+          uv sync --locked --no-dev --no-editable --python 3.12 --project "Domain extension"
+          # The manifest also uses an isolated editable install. Cache its Hatch build requirements before going offline.
+          uv run --locked --isolated --no-dev --python 3.12 --project "Domain extension" python -I -c "import knowledge_catalog"
+      - name: Check the extracted extension through its declared offline launcher
+        working-directory: ${{ runner.temp }}
+        run: |
+          export UV_CACHE_DIR="$(uv cache dir)" UV_PYTHON_INSTALL_DIR="$(uv python dir)"
+          mkdir -p "Empty profile"
+          export HOME="$PWD/Empty profile" KC_HOME="$PWD/Empty profile/catalog" UV_OFFLINE=1
+          sha256sum --check knowledge-catalog-domains.mcpb.sha256
+          "Domain extension/.venv/bin/python" -I - <<'PY'
+          import asyncio
+          import json
+          import os
+          import tomllib
+          from importlib.metadata import version
+          from pathlib import Path
+          from mcp import ClientSession, StdioServerParameters, stdio_client
+
+          root = Path("Domain extension").resolve()
+          manifest = json.loads((root / "manifest.json").read_text())
+          project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+          assert manifest["manifest_version"] == "0.4"
+          assert manifest["name"] == "knowledge-catalog-domains"
+          assert manifest["version"] == project["version"] == version(project["name"])
+          server = manifest["server"]
+          assert server["type"] == "uv" and (root / server["entry_point"]).is_file()
+          config = server["mcp_config"]
+          params = StdioServerParameters(
+              command=config["command"], args=[arg.replace("${__dirname}", str(root)) for arg in config["args"]],
+              cwd=str(root), env={key: os.environ[key] for key in
+                                  ("HOME", "PATH", "KC_HOME", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_OFFLINE")},
+          )
+
+          async def verify():
+              async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
+                  await session.initialize()
+                  tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                  routes = {"structured-scans": "read_google_data_scans", "glossaries": "read_google_glossary",
+                            "data-products": "read_google_data_product", "lineage": "read_google_lineage"}
+                  result = await session.call_tool("catalog_capabilities", {})
+                  assert not result.isError
+                  inventory = {row["id"]: row for row in result.structuredContent["capabilities"]}
+                  for capability, tool in routes.items():
+                      assert tool in inventory[capability].values() and tools[tool].annotations.readOnlyHint
+                  directory = await session.call_tool("list_domains", {})
+                  assert not directory.isError and directory.structuredContent["domains"] == []
+                  uri = tools["open_domain"].meta["ui"]["resourceUri"]
+                  assert uri == f"ui://kc/domain-workspace-{manifest['version']}.html"
+                  resource, = (await session.read_resource(uri)).contents
+                  assert resource.mimeType == "text/html;profile=mcp-app" and "Knowledge Catalog" in resource.text
+                  print(f"Verified {manifest['name']} {manifest['version']} with {len(tools)} tools")
+
+          asyncio.run(verify())
+          PY
+      - name: Upload the validated domain extension
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: knowledge-catalog-domains-mcpb
+          path: |
+            ${{ runner.temp }}/knowledge-catalog-domains.mcpb
+            ${{ runner.temp }}/knowledge-catalog-domains.mcpb.sha256
           if-no-files-found: error
