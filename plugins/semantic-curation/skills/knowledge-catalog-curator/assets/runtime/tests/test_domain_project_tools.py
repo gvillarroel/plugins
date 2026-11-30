@@ -69,7 +69,7 @@ def test_project_discovery_limits_and_error_handling(tmp_path, monkeypatch):
         tool(discover=True, page_token="next")
 
 
-def test_chat_publication_uses_selected_home_and_confirmation(tmp_path, monkeypatch):
+def test_chat_publication_uses_selected_home_and_confirmation(tmp_path):
     store = DomainStore(tmp_path / "domains.sqlite3")
     api = domain_tools(store)
     api["request_domain"]("alpha", "Alpha", project="catalog-west", location="us-west1")
@@ -83,12 +83,8 @@ def test_chat_publication_uses_selected_home_and_confirmation(tmp_path, monkeypa
     with pytest.raises(ValueError, match="revision"):
         publish("alpha", 2, plan["confirmation"])
     with pytest.raises(ValueError, match="confirmation"):
-        publish("alpha", 1, "other-destination")
-    applied = {"mode": "published", "project": "catalog-west", "revision": 1}
-    importer = Mock(side_effect=[plan, applied])
-    monkeypatch.setattr("knowledge_catalog.domain_google_import.import_google", importer)
-    assert publish("alpha", 1, plan["confirmation"]) == applied
-    assert importer.call_args.kwargs == dict(project="catalog-west", location="us-west1",
-                                            scope_mode="entry_group", confirmation=plan["confirmation"])
+        publish("alpha", 1, "f" * 64)
+    with pytest.raises(ValueError, match="enable writes"):
+        publish("alpha", 1, plan["confirmation"])
     assigned = api["assign_domain_home"]("legacy", "catalog-east", "us-east1", 1)
     assert assigned["domain"]["project"] == "catalog-east"

@@ -327,6 +327,9 @@ class GoogleImport:
             "domain_id": self.domain["id"],
             "revision": self.domain["revision"],
             "confirmation": self.plan["confirmation"],
+            "scope_mode": "data_domain",
+            "project": self.project,
+            "location": self.location,
             "binding": self.binding,
             "uid": remote["uid"],
             "parent_uid": self.parent_uid,
@@ -396,6 +399,13 @@ class GoogleImport:
             self.number,
         }:
             raise CatalogError("Could not verify the numeric project identity.")
+        if self.plan.get("nativeEntries"):
+            from .domain_google_entries import check_index_available
+
+            check_index_available(
+                self.session, project=self.project, location=self.location, domain_id=self.domain["id"],
+                revision=self.domain["revision"], snapshot=self.plan["sha256"][:24], dataset=self.dataset,
+            )
         parent = self.parent()
         remote = self.ensure_domain(parent)
         self.ensure_dataset()
@@ -447,12 +457,16 @@ def import_google(
     include_published_projection=False,
     scope_mode="data_domain",
     native_entries=False,
+    expected_revision=None,
     session=None,
 ):
     plan, files = google_package(
         store, domain_id, project, location, google_domain_id=google_domain_id, owner_name=owner_name,
         include_published_projection=include_published_projection, scope_mode=scope_mode, native_entries=native_entries,
     )
+    if expected_revision is not None:
+        _revision(plan["sourceDomain"], expected_revision)
+    scope_mode = plan["scopeMode"]
     project, location = plan["destination"]["project"], plan["destination"]["location"]
     target = plan["targetEntryGroup"]["name"] if scope_mode == "entry_group" else plan["targetDomain"]["check"]["url"].removeprefix(KC + "/")
     if confirmation is None:
@@ -473,15 +487,23 @@ def import_google(
     if not isinstance(confirmation, str) or not re.fullmatch(r"[0-9a-f]{64}", confirmation):
         raise ValueError("Enter the full SHA-256 digest for the revision and destination.")
     with store._transaction() as conn:
-        domain_home.resolve(store._summary(conn, domain_id), project, location)
+        current = store._summary(conn, domain_id)
+        domain_home.resolve(current, project, location)
+        if expected_revision is not None:
+            _revision(current, expected_revision)
         previous = conn.execute(
             "SELECT value FROM google_import_receipts WHERE domain_id=? AND binding=? AND step=?",
             (domain_id, target, "complete/" + confirmation),
         ).fetchone()
-        if previous:
+        if previous and (expected_revision is None or confirmation == plan["confirmation"]):
             return {**json.loads(previous[0]), "mode": "previously_published"}
     if confirmation != plan["confirmation"]:
-        raise ValueError("The digest does not match the current content, owner or destination.")
+        raise ValueError("The confirmation digest does not match the current content, options, owner or destination.")
+    if plan["gates"].get("nativeIndexConflict"):
+        raise ValueError(
+            "A different snapshot already uses this revision’s native entry index. "
+            "Use the original publication options or publish a new editorial revision."
+        )
     if not plan["gates"]["projectAndLocationWriteEnabled"]:
         raise ValueError("Configure the project and location and enable writes before synchronizing the domain.")
     # Pin the first confirmed destination before making any Google writes.

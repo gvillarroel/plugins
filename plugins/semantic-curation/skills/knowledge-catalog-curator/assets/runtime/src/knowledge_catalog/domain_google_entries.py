@@ -110,11 +110,14 @@ class _Scope:
                 if exc.status != 409:
                     raise
             actual = _get(self.session, name)
+        return self.check_resource(name, actual, body["labels"])
+
+    def check_resource(self, name, actual, labels):
         if not actual or self.canonical(actual.get("name")) != self.canonical(name):
             raise CatalogError(
                 "The expected native catalog resource is missing or belongs to a different scope."
             )
-        if any(actual.get("labels", {}).get(k) != v for k, v in body["labels"].items()):
+        if any(actual.get("labels", {}).get(k) != v for k, v in labels.items()):
             raise CatalogError(f"Refusing to use a foreign or differently versioned catalog resource: {name}")
         return actual
 
@@ -134,6 +137,15 @@ def ensure_group(session, *, project, location, domain_id, revision, snapshot, d
     """Create or verify only the deterministically named group for this immutable snapshot."""
     scope = _Scope(session, project, location, domain_id, revision, snapshot, dataset)
     return scope.group_identity(create=True)
+
+
+def check_index_available(session, *, project, location, domain_id, revision, snapshot, dataset):
+    """Check for an occupied index before writing a DataDomain or its dedicated dataset."""
+    scope = _Scope(session, project, location, domain_id, revision, snapshot, dataset)
+    existing = _get(session, scope.group, missing=True)
+    if existing is not None:
+        scope.check_resource(scope.group, existing, scope.labels)
+        required(existing, "uid")
 
 
 def verify_group(

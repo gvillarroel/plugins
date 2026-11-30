@@ -16,7 +16,8 @@ from knowledge_catalog.gcp import CatalogError
 
 
 class Catalog:
-    def __init__(self):
+    def __init__(self, project="my-project", number="1234567890"):
+        self.project, self.number = project, number
         self.resources = {}
         self.posts = []
         self.list_pages = 0
@@ -24,11 +25,11 @@ class Catalog:
     def request(self, session, step, *, missing=False):
         parts = urlsplit(step["url"])
         if parts.hostname == "cloudresourcemanager.googleapis.com":
-            return {"projectNumber": "1234567890", "projectId": "my-project"}
+            return {"projectNumber": self.number, "projectId": self.project}
         name = parts.path.removeprefix("/v1/")
         method = step["method"]
         query = parse_qs(parts.query)
-        canonical = name.replace("projects/my-project/", "projects/1234567890/", 1)
+        canonical = name.replace(f"projects/{self.project}/", f"projects/{self.number}/", 1)
         if method == "GET":
             if canonical.endswith("/entries"):
                 keys = sorted(k for k in self.resources if k.startswith(canonical + "/"))
@@ -61,7 +62,7 @@ class Catalog:
             return resource
         return {
             "done": True,
-            "name": "projects/1234567890/locations/us-central1/operations/test-op",
+            "name": f"projects/{self.number}/locations/us-central1/operations/test-op",
             "response": resource,
         }
 

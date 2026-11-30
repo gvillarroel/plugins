@@ -207,6 +207,27 @@ def _load(files, project, location, dataset, table, rows, schema, stamp):
     }
 
 
+def _registered_index_conflict(store, domain_id, revision, project, location, resource):
+    """Check completed local receipts for the immutable native group of this domain revision."""
+    from . import domain_home
+
+    with store._transaction() as conn:
+        rows = conn.execute(
+            """SELECT value FROM google_import_receipts WHERE domain_id=? AND step LIKE 'complete/%'
+               AND json_extract(value,'$.revision')=? AND json_extract(value,'$.resource')<>?
+               AND json_type(value,'$.native_entries')='object' ORDER BY step""",
+            (domain_id, revision, resource),
+        )
+        for row in rows:
+            receipt = json.loads(row[0])
+            if domain_home.receipt_home(receipt) == (project, location):
+                return {
+                    "resource": receipt["resource"],
+                    "include_published_projection": "published_projection" in receipt,
+                }
+    return None
+
+
 def google_package(store, domain_id, project=None, location=None, *, google_domain_id=None, owner_name=None,
                    include_published_projection=False, scope_mode="data_domain", native_entries=False):
     """Build the trusted REST requests and data bytes from one consistent local revision."""
@@ -215,6 +236,10 @@ def google_package(store, domain_id, project=None, location=None, *, google_doma
 
     domain, items, docs, ontologies, support, content, history = _rows(
         store, domain_id, include_ontologies=True, include_support=True, include_editorial=True)
+    if scope_mode is None:
+        if not domain.get("project") or not domain.get("location"):
+            raise ValueError("Assign this domain a hosting project and location before synchronization.")
+        scope_mode = "data_domain" if domain["binding"] else "entry_group"
     project, location = domain_home.resolve(domain, project, location)
     target_id = google_domain_id or (domain["binding"].rsplit("/", 1)[1] if domain["binding"] else domain_id)
     parent = f"projects/{project}/locations/{location}"
@@ -341,6 +366,10 @@ def google_package(store, domain_id, project=None, location=None, *, google_doma
         plan.pop("dataDomainBinding")
         plan["gates"].pop("ownerContactProvided")
         plan["gates"].pop("verifiedLocalGoogleUid")
+    if plan["nativeEntries"]:
+        conflict = _registered_index_conflict(store, domain_id, domain["revision"], project, location, resource)
+        if conflict:
+            plan["gates"]["nativeIndexConflict"] = conflict
     plan["resource"] = resource
     if include_published_projection:
         plan["published_projection"] = manifest
@@ -371,6 +400,7 @@ def export_google(store, domain_id, project=None, location=None, output=None, *,
         store, domain_id, project, location, google_domain_id=google_domain_id, owner_name=owner_name,
         include_published_projection=include_published_projection, scope_mode=scope_mode, native_entries=native_entries,
     )
+    scope_mode = plan["scopeMode"]
     files["plan.json"] = _bytes(plan, pretty=True)
     guide = GROUP_GUIDE if scope_mode == "entry_group" else GUIDE
     if native_entries and scope_mode == "data_domain":

@@ -3193,44 +3193,93 @@
     });
     void home.load();
   }
-  async function saveDomainToGoogle(d) {
-    if (model.busy) return;
-    const ticket = model.epoch;
-    const args = {domain_id:d.id, expected_revision:d.revision};
-    const matches = result => result.domain_id === d.id && result.revision === d.revision &&
-      result.project === d.project && result.location === d.location;
-    setBusy(true);
-    message("Checking Google destination…");
-    try {
+  function publicationOptions(group) {
+    const fields = el("fieldset", "fields");
+    fields.append(el("legend", "", "Snapshot contents"));
+    const option = text => {
+      const label = el("label", "inline"), input = el("input");
+      input.type = "checkbox";
+      label.append(input, document.createTextNode(text));
+      fields.append(label);
+      return input;
+    };
+    const projection = option("Include published ontology table");
+    const native = option("Index editorial records as native Google entries");
+    function setGroup(required) {
+      native.disabled = required;
+      native.checked = required;
+    }
+    setGroup(group);
+    return {fields, setGroup, args: () => ({
+      include_published_projection: projection.checked,
+      native_entries: native.checked,
+    })};
+  }
+  function indexConflictNote(conflict) {
+    const original = conflict.include_published_projection ? "included" : "omitted";
+    return el("p", "details", "The registered native index for this revision " + original +
+      " the published ontology table. Keep the original publication options or publish a new editorial revision.");
+  }
+  function saveDomainToGoogle(d) {
+    const group = !d.binding;
+    const scope = group ? "entry_group" : "data_domain";
+    const home = "projects/" + d.project + "/locations/" + d.location;
+    const options = publicationOptions(group);
+    const checkSelection = () => {
+      if (current()?.domain.id !== d.id || current().domain.revision !== d.revision)
+        throw Error("Reopen this action for the current domain revision.");
+    };
+    openDialog("Save to Google", scopeOf(d), [
+      el("p", "details", group ? "Destination · revision-specific entry group" : "Destination · bound Google DataDomain"),
+      el("p", "mono", d.binding || home), options.fields,
+    ], "Preview snapshot", async () => {
+      checkSelection();
+      const args = {domain_id:d.id, expected_revision:d.revision, ...options.args()};
       const plan = await call("publish_google_snapshot", args);
-      if (ticket !== model.epoch) return;
-      if (plan.mode !== "preview" || !matches(plan) || !plan.confirmation || !plan.target)
-        throw Error("The preview does not match this domain and its hosting project.");
-      const body = [
-        el("p", "details", "Hosting project · " + homeLabel(d)),
+      checkSelection();
+      const targetValid = group ? (plan.target?.split("/").slice(0, -1).join("/") === home + "/entryGroups" &&
+        plan.target.split("/").at(-1).startsWith("kc-"))
+        : plan.target === d.binding && plan.gates?.verifiedLocalGoogleUid === d.google_uid;
+      if (plan.mode !== "preview" || plan.scope_mode !== scope || plan.domain_id !== d.id || plan.revision !== d.revision ||
+          plan.project !== d.project || plan.location !== d.location || !targetValid || !/^[0-9a-f]{64}$/.test(plan.confirmation) ||
+          plan.native_entries !== args.native_entries || !!plan.planned_projection !== args.include_published_projection)
+        throw Error("The preview does not match this domain, destination and publication options.");
+      const notes = [
+        el("p", "details", group ? "Google entry group" : "Google DataDomain"),
         el("p", "mono", plan.target),
         el("p", "details", counted(plan.rows.editorial_content_v1, "editorial record")),
+        el("p", "details", "Native editorial index · " + (plan.native_entries ? "Included" : "Omitted")),
+        el("p", "details", "Published ontology table · " + (plan.planned_projection
+          ? counted(plan.planned_projection.rows, "row") : "Omitted")),
       ];
-      const allowed = plan.gates.projectAndLocationWriteEnabled;
-      if (!allowed) body.push(el("p", "details", "Enable writes for this project and region to save the snapshot."));
-      message();
-      openDialog("Save snapshot to Google", scopeOf(d), body, allowed ? "Save snapshot" : null, allowed ? async () => {
-        if (current()?.domain.id !== d.id || current()?.domain.revision !== d.revision)
-          throw Error("Reopen this action for the current domain revision.");
+      const conflict = plan.gates.nativeIndexConflict;
+      if (conflict) notes.push(indexConflictNote(conflict));
+      const writes = plan.gates.projectAndLocationWriteEnabled;
+      if (!writes) notes.push(el("p", "details", "Enable writes for this project and region to save the snapshot."));
+      const allowed = writes && !conflict;
+      openDialog("Save snapshot to Google", scopeOf(d), notes, allowed ? "Save snapshot" : null, allowed ? async () => {
+        checkSelection();
         const receipt = await call("publish_google_snapshot", {...args, confirmation:plan.confirmation});
-        if (!matches(receipt) || !["published", "previously_published"].includes(receipt.mode) ||
-            receipt.entry_group !== plan.target || !receipt.entry_group_uid)
-          throw Error("Google returned a different snapshot destination.");
+        checkSelection();
+        // Earlier formal DataDomain receipts identify their home through the binding itself.
+        const destination = group ? receipt.entry_group : receipt.binding;
+        const uidValid = group ? receipt.entry_group_uid : (receipt.uid === d.google_uid && receipt.assignment_uid);
+        const index = receipt.native_entries;
+        if ((receipt.scope_mode ?? "data_domain") !== scope || receipt.domain_id !== d.id || receipt.revision !== d.revision ||
+            (receipt.project ?? destination?.split("/")[1]) !== d.project || (receipt.location ?? destination?.split("/")[3]) !== d.location ||
+            !["published", "previously_published"].includes(receipt.mode) || receipt.confirmation !== plan.confirmation ||
+            receipt.resource !== plan.resource || destination !== plan.target || !uidValid || !!index !== plan.native_entries ||
+            (index && (index.verified_count !== plan.rows.editorial_content_v1 ||
+              index.table_resource !== plan.resource + "/tables/editorial_content_v1")) ||
+            (receipt.published_projection?.row_sha256 ?? null) !== (plan.planned_projection?.row_sha256 ?? null))
+          throw Error("Google returned a receipt for a different snapshot destination or publication plan.");
         const detail = validDetail(await call("open_domain", {domain_id:d.id}), d.id);
+        checkSelection();
         applyDetail(detail);
         dlg.close();
         message("Saved revision " + d.revision + " to " + homeLabel(d) + ".");
       } : null);
-    } catch (err) {
-      if (ticket === model.epoch) notifyError(err);
-    } finally {
-      if (ticket === model.epoch) setBusy(false);
-    }
+    });
   }
   function requestDomain(remote) {
     if (model.busy || !model.available) return;
@@ -3479,18 +3528,22 @@
   }
   function prepareGooglePlan(d) {
     const binding = d.binding?.split("/") || [];
+    const scope = field("scope_mode", "Google catalog scope", {type:"select", choices:[
+      ["data_domain", "Data domain"], ["entry_group", "Entry group"]],
+      value: d.project && !d.binding ? "entry_group" : "data_domain"});
+    const select = scope.querySelector("select");
+    const options = publicationOptions(select.value === "entry_group");
+    select.addEventListener("change", () => options.setGroup(select.value === "entry_group"));
     openDialog("Prepare Google Cloud plan", scopeOf(d), [
       field("project", "Target project", { value: d.project || binding[1], readOnly: !!(d.project || binding[1]), hint: "Google Cloud project ID" }),
       field("location", "Target region", { value: d.location || binding[3], readOnly: !!(d.location || binding[3]), hint: "Google Cloud region" }),
-      field("scope_mode", "Google catalog scope", {type:"select", choices:[
-        ["data_domain", "Data domain"], ["entry_group", "Entry group"]],
-        value: d.project && !d.binding ? "entry_group" : "data_domain"}),
+      scope, options.fields,
       field("owner_name", "Google owner’s name", { hint: "Optional when preparing the plan", limit: 200 }),
     ], "Preview", async ({ project, location, owner_name, scope_mode }) => {
       const plan = await call("prepare_google_publication", {
         domain_id: d.id, expected_revision: d.revision,
         project: project || null, location: location || null, owner_name: owner_name || null,
-        ...(scope_mode === "entry_group" && {scope_mode}),
+        scope_mode, ...options.args(),
       });
       if (model.selected !== d.id || plan.domain_id !== d.id || plan.revision !== d.revision)
         throw Error("The domain revision has changed. Refresh the catalog.");
@@ -3504,7 +3557,8 @@
       ];
       if (!plan.gates.currentRevisionPublished) notes.push(el("p", "details", "Editorial publication pending."));
       if (!plan.gates.projectAndLocationWriteEnabled) notes.push(el("p", "details", "Google Cloud is read-only for this target."));
-      if (scope_mode !== "entry_group" && !plan.gates.ownerContactProvided) notes.push(el("p", "details", "Enter the owner’s name to prepare domain creation in Google Cloud."));
+      if (plan.gates.nativeIndexConflict) notes.push(indexConflictNote(plan.gates.nativeIndexConflict));
+      if (scope_mode !== "entry_group" && !d.binding && !plan.gates.ownerContactProvided) notes.push(el("p", "details", "Enter the owner’s name to prepare domain creation in Google Cloud."));
       showDownload("Google Cloud publication plan", scopeOf(d), plan, "application/zip", notes);
     });
   }

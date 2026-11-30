@@ -25,6 +25,16 @@ The server verifies the bound DataDomain UID and searches with that DataDomain a
 
 To authorize real domain creation, an administrator uses `kc --home DIRECTORY configure --project PROJECT --location REGION --allow-project PROJECT --enable-writes`. The Google identity needs `dataplex.dataDomains.create`. Review the target project, location, domain ID and owner contact before submitting **Create domain in Google Cloud**. Check the operation from the directory, including after reopening the card. A workspace domain request creates a local editorial record. [Google DataDomain creation](https://docs.cloud.google.com/knowledge-catalog/docs/reference/rest/v1/projects.locations.dataDomains/create)
 
+## Save a domain snapshot to Google
+
+Open a domain in the chat card and choose **Save to Google**. A domain linked to a formal Google DataDomain uses its verified binding and UID, even when its editorial ID differs from the Google resource ID. An unbound domain uses a revision-specific entry group in its registered project and region. Each snapshot keeps the approval state of every editorial version.
+
+1. Choose **Include published ontology table** to add the published classes, relationships and omissions. The default snapshot omits this optional table. **Index editorial records as native Google entries** is optional for a DataDomain and included for an entry group.
+2. Choose **Preview snapshot**. The offline preview shows the destination resource, editorial row count, ontology table and indexing options. It checks completed receipts in this workspace. Each native index belongs to one domain and revision. An existing index with a different snapshot requires the original options or a new editorial revision.
+3. Choose **Save snapshot** to confirm this exact plan. The server checks the Google identity, resources and write authorization before reporting the receipt. Repeating the same confirmation returns the saved receipt. A different domain, revision, destination or set of effective options requires its own preview.
+
+A chat agent can call `publish_google_snapshot` with `domain_id`, `expected_revision` and the optional booleans `include_published_projection` and `native_entries`. Supply `project` and `location` to check the registered home. Repeat the same arguments and add the returned `confirmation` to apply. For a downloadable plan, call `prepare_google_publication` with those options and the preview’s `scope_mode`. The CLI equivalents are `kc domains export-google` and `kc domains import-google` with `--scope-mode data-domain` or `--scope-mode entry-group`, plus `--include-published-projection` and `--native-entries` when selected.
+
 ## Claude Desktop Chat
 
 From the repository root, with `uv` installed, register the server. The installer preserves other local connectors. Pass `--home DIRECTORY` to select a custom catalog.

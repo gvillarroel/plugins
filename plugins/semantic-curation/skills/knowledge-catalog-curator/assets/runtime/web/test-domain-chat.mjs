@@ -174,7 +174,7 @@ try {
   const creationPath = `projects/${project}/locations/${region}/operations/test-audit`;
   let creation = null;
   const snapshotCalls = [];
-  let savedZoneRevision;
+  let savedZoneRevision, failBoundUid = true;
   let holdSales = false;
   await page.exposeFunction("callCatalog", async (params) => {
     if (params.name === "list_catalog_projects") {
@@ -184,21 +184,31 @@ try {
     }
     if (params.name === "publish_google_snapshot") {
       snapshotCalls.push(params.arguments);
-      const plan = await client.callTool({name:"publish_google_snapshot", arguments:{
-        domain_id:params.arguments.domain_id, expected_revision:params.arguments.expected_revision,
-      }});
+      const {confirmation, ...options} = params.arguments;
+      const plan = await client.callTool({name:"publish_google_snapshot", arguments:options});
       assert.ok(!plan.isError);
       const preview = plan.structuredContent;
-      assert.equal(preview.project, secondProject);
-      assert.equal(preview.location, secondRegion);
-      assert.equal(preview.domain_id, "zones");
-      if (!params.arguments.confirmation) {
+      const group = options.domain_id === "zones";
+      assert.equal(preview.project, group ? secondProject : project);
+      assert.equal(preview.location, group ? secondRegion : region);
+      assert.equal(preview.scope_mode, group ? "entry_group" : "data_domain");
+      if (!confirmation) {
         preview.gates.projectAndLocationWriteEnabled = true;
         return plan;
       }
-      assert.equal(params.arguments.confirmation, preview.confirmation);
-      savedZoneRevision = preview.revision;
-      return {content:[], structuredContent:{...preview, mode:"published", entry_group:preview.target, entry_group_uid:"test-zone-uid"}};
+      assert.equal(confirmation, preview.confirmation);
+      if (group) savedZoneRevision = preview.revision;
+      const receipt = {
+        mode:"published", domain_id:options.domain_id, revision:preview.revision, confirmation, resource:preview.resource,
+        ...(group ? {scope_mode:"entry_group", project:preview.project, location:preview.location,
+          entry_group:preview.target, entry_group_uid:"test-zone-uid"} :
+          {binding:preview.target, uid:failBoundUid ? "wrong" : "fixture-sales", assignment_uid:"test-assignment"}),
+        ...(preview.native_entries && {native_entries:{verified_count:preview.rows.editorial_content_v1,
+          table_resource:preview.resource + "/tables/editorial_content_v1"}}),
+        ...(preview.planned_projection && {published_projection:preview.planned_projection}),
+      };
+      failBoundUid = false;
+      return {content:[], structuredContent:receipt};
     }
     if (projectedGraphPage && params.name === "read_domain_ontology" && params.arguments.view === "graph")
       return projectedGraphPage(params.arguments);
@@ -528,6 +538,20 @@ try {
   ].join("\n"), home, storedSalesBinding], { env });
   await app.getByRole("button", { name: "Refresh catalog" }).click();
   await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+  await select(salesTitle);
+  await inspector.getByRole("button", {name:"Save to Google"}).click();
+  await dialog.getByText(storedSalesBinding, {exact:true}).waitFor();
+  await dialog.getByLabel("Include published ontology table").check();
+  await dialog.getByLabel("Index editorial records as native Google entries").check();
+  await dialog.getByRole("button", {name:"Preview snapshot"}).click();
+  await dialog.getByText("Google DataDomain", {exact:true}).waitFor();
+  await dialog.getByRole("button", {name:"Save snapshot"}).click();
+  await dialog.getByText("Google returned a receipt for a different snapshot destination or publication plan.").waitFor();
+  await dialog.getByRole("button", {name:"Save snapshot"}).click();
+  await dialog.waitFor({state:"hidden"});
+  assert.equal(snapshotCalls[0].include_published_projection, true);
+  assert.equal(snapshotCalls[1].confirmation, snapshotCalls[2].confirmation);
+  await select(supportTitle);
   const openDirectory = async () => {
     await app.getByRole("button", { name: "Google Cloud", exact: true }).click();
     await dialog.getByText("Google Knowledge Catalog REST API is available · Authentication via gcloud").waitFor();
@@ -707,11 +731,15 @@ try {
   await dialog.waitFor({ state: "hidden" });
   await inspector.getByText("Hosting project · " + secondProject + " / " + secondRegion, {exact:true}).waitFor();
   await inspector.getByRole("button", {name:"Save to Google"}).click();
-  await dialog.getByRole("heading", {name:"Save snapshot to Google"}).waitFor();
+  assert.equal(await dialog.getByLabel("Index editorial records as native Google entries").isDisabled(), true);
+  assert.equal(await dialog.getByLabel("Index editorial records as native Google entries").isChecked(), true);
+  assert.equal(await dialog.getByLabel("Include published ontology table").isChecked(), false);
+  await dialog.getByRole("button", {name:"Preview snapshot"}).click();
+  await dialog.getByText("Google entry group", {exact:true}).waitFor();
   await dialog.getByRole("button", {name:"Save snapshot"}).click();
   await dialog.waitFor({state:"hidden"});
   await inspector.getByText("Saved to Google · revision 1", {exact:true}).waitFor();
-  assert.equal(snapshotCalls.length, 2);
+  assert.equal(snapshotCalls.length, 5);
   await inspector.getByRole("button", { name:"Governance", exact:true }).click();
   await dialog.waitFor({state:"hidden"});
   await app.getByRole("button", {name:"Prepare Google Cloud plan"}).click();
@@ -1306,7 +1334,7 @@ try {
   assert.equal(hostedZone.domain.location, secondRegion);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS — Domain navigation, Google bindings, Colorset 1, report editions, evidence archives, document discovery, RDF graphs, scoped chat, pinned evidence, delayed domain switches, reviewed alignments, subject evidence and editorial approval.",
+    "PASS — Domain navigation, bound and unbound Google snapshot destinations, Colorset 1, report editions, evidence archives, document discovery, RDF graphs, scoped chat, pinned evidence, delayed domain switches, reviewed alignments, subject evidence and editorial approval.",
   );
 } finally {
   await browser?.close();

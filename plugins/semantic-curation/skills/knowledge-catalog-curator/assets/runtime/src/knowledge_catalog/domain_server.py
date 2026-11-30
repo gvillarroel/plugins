@@ -29,6 +29,7 @@ RESOURCE = f"ui://kc/domain-workspace-{__version__}.html"
 LEGACY_RESOURCE = "ui://kc/domain-workspace.html"
 # Saved conversations keep the exact resource URI that their tool call advertised.
 SAVED_WORKSPACES = {
+    "ui://kc/domain-workspace-0.41.0.html",
     "ui://kc/domain-workspace-0.40.0.html",
     "ui://kc/domain-workspace-0.39.0.html",
     "ui://kc/domain-workspace-0.36.2.html",
@@ -352,27 +353,30 @@ def domain_tools(store, *, local_project_discovery=True):
         return store.execute("assign_domain_home", dict(domain_id=domain_id, project=project,
                              location=location, expected_revision=expected_revision))
 
-    def publish_google_snapshot(domain_id: str, expected_revision: StrictInt,
-                                confirmation: str | None = None) -> dict[str, Any]:
-        """Preview or sync a revision into its registered home project's Google entry group.
+    def publish_google_snapshot(
+        domain_id: str,
+        expected_revision: StrictInt,
+        confirmation: str | None = None,
+        include_published_projection: StrictBool = False,
+        native_entries: StrictBool = False,
+        project: str | None = None,
+        location: str | None = None,
+    ) -> dict[str, Any]:
+        """Preview or save a snapshot to the domain's registered Google project and location.
 
-        Omit confirmation to inspect the destination and row counts. Apply the returned confirmation to
-        the same domain and revision to save approved and pending records with their review state.
+        A verified DataDomain binding is the destination when present. An unbound domain uses its
+        revision-specific entry group, which always indexes editorial records. Set native_entries
+        to also index a bound domain. Set include_published_projection to include its published
+        ontology table. Preview offline first, then repeat the same arguments with the confirmation
+        digest to save approved and pending records through Google REST. Optional project and
+        location check the registered home.
         """
         from .domain_google_import import import_google
 
-        domain = store.open_domain(domain_id)["domain"]
-        if not domain.get("project") or not domain.get("location"):
-            raise ValueError("Assign this domain a hosting project and location before synchronization.")
-        options = dict(project=domain["project"], location=domain["location"], scope_mode="entry_group")
-        preview = import_google(store, domain_id, **options)
-        if preview["revision"] != expected_revision:
-            raise ValueError("The domain revision changed. Reopen it before synchronizing.")
-        if confirmation is None:
-            return preview
-        if confirmation != preview["confirmation"]:
-            raise ValueError("The confirmation does not match this domain revision and destination.")
-        return import_google(store, domain_id, confirmation=confirmation, **options)
+        return import_google(
+            store, domain_id, project, location, scope_mode=None, expected_revision=expected_revision, confirmation=confirmation,
+            include_published_projection=include_published_projection, native_entries=native_entries,
+        )
 
     def domain_action(
         domain_id: str, action: Action, expected_revision: int, payload: dict[str, Any] | None = None
