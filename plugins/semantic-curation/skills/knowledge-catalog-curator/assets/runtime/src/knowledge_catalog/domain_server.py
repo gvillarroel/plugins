@@ -805,7 +805,8 @@ def make_mcp(store, **settings):
         With a portable receipt, pass its project, location, scope_uid and confirmation in portable_scope
         to verify Google directly from any profile. Legacy confirmation digests come from the supplied receipt.
         Google reports re-read the catalog scope, its dataset, sources and approval values at export time.
-        For a workspace report, use the ID and revision from open_domain. Drafts and published domains can both be exported.
+        For a workspace report, use the ID and revision from open_domain. Every download identifies its
+        source as workspace or google. Each PDF shows that origin on its opening page, alongside the domain context.
         Download the file from the domain workspace or save it with the local CLI's domains report command.
         """
         from .domain_google_query import domain_report_from_source

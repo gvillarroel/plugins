@@ -1,10 +1,14 @@
 """Exercise Google-backed reports and reads with independent cloud and workspace data."""
 
 import argparse
+import asyncio
+import base64
 import io
 from urllib.parse import parse_qs, urlsplit
+from zipfile import ZipFile
 
 import pytest
+from mcp.shared.memory import create_connected_server_and_client_session
 from pypdf import PdfReader
 from test_content_approval import approve
 from test_domain_google_entries import Catalog
@@ -15,7 +19,7 @@ from knowledge_catalog.domain_google_import import import_google
 from knowledge_catalog.domain_google_query import domain_report_from_source, read_google_domain_content
 from knowledge_catalog.domain_google_restore import restore_google
 from knowledge_catalog.domain_scans import read_google_data_scans
-from knowledge_catalog.domain_server import domain_tools
+from knowledge_catalog.domain_server import domain_tools, make_mcp
 from knowledge_catalog.domains import DomainStore, domain_path
 from knowledge_catalog.gcp import CatalogError
 from knowledge_catalog.workflow import Workflow
@@ -151,6 +155,46 @@ def test_report_and_cli_use_selected_cloud_revision_or_fail_without_output(catal
     with pytest.raises(CatalogError, match="403"):
         domain_cli.run(args)
     assert not args.output.exists()
+
+
+@pytest.mark.parametrize("source", ["workspace", "google"])
+def test_report_mcp_identifies_the_export_origin_for_each_edition_and_the_glossary(catalog, source):
+    store, cloud, _ = catalog
+    current = store.open_domain("alpha")["domain"]["revision"]
+    old_url, new_url = "https://example.org/alpha/v1", "https://example.org/alpha/v2"
+    guide = {"kind": "source", "id": "guide", "title": "Reference guide", "reference": old_url}
+    store.domain_action("alpha", "add", current, guide)
+    approve(store, "alpha", current + 1, keys=["record/source/guide"])
+    store.domain_action("alpha", "edit", current + 2, {**guide, "reference": new_url})
+    receipt = import_google(store, "alpha", PROJECT, REGION, session=cloud, **confirmed(store, "alpha"))
+    revision = receipt["revision"] if source == "google" else store.open_domain("alpha")["domain"]["revision"]
+    args = {"domain_id": "alpha", "expected_revision": revision, "source": source}
+    label, other = ("Google BigQuery editorial ledger", "Editorial workspace") if source == "google" else (
+        "Editorial workspace", "Google BigQuery editorial ledger")
+    async def run():
+        async with create_connected_server_and_client_session(make_mcp(store)) as client:
+            async def download(**options):
+                response = await client.call_tool("export_domain_report", {**args, **options})
+                assert not response.isError, response.content
+                metadata = response.structuredContent
+                assert (metadata["source"], metadata["revision"]) == (source, revision)
+                if source == "google":
+                    assert metadata["google_snapshot"]["dataset"] == receipt["resource"]
+                else:
+                    assert "google_snapshot" not in metadata
+                return io.BytesIO(base64.b64decode(response.meta["content_base64"], validate=True))
+            for format in ("pdf", "pdf_with_specimens"):
+                for mode in ("approved", "pending_changes", "all"):
+                    pdf = PdfReader(await download(format=format, approval_filter=mode))
+                    opening = pdf.pages[0].extract_text()
+                    assert opening.count(label) == 1 and other not in opening
+                    # The export origin and the underlying evidence links answer different questions.
+                    urls = {a.get_object().get("/A", {}).get("/URI") for page in pdf.pages for a in page.get("/Annots", [])}
+                    assert (old_url in urls) == (mode in {"approved", "pending_changes"})
+                    assert (new_url in urls) == (mode in {"all", "pending_changes"})
+            with ZipFile(await download(format="glossary_zip")) as archive:
+                assert "glossary/supporting-passages.json" in archive.namelist()
+    asyncio.run(run())
 
 
 def test_native_entry_group_and_dataset_verify_together_after_restore(tmp_path):

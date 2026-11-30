@@ -1725,8 +1725,6 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
     state = _text(domain.get("status")).capitalize()
     story = [_p(f"{domain['title']}   /   REVISION {revision}   /   EDITORIAL STATE · {state.upper()}", "eyebrow")]
     report_source = _report_source(google_table, google_location)
-    if include_specimens:
-        story.append(report_source)
     ont, tax = groups["ontology"], groups["taxonomy"]
     catalog_graph = _catalog_graph(ont, sources, snapshot.get("catalog_class_witnesses", {}))
     visible_ids = {n["id"] for n in catalog_graph["nodes"]}

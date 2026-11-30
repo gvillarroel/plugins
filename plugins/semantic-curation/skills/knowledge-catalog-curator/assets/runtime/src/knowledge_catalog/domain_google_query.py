@@ -267,7 +267,8 @@ def domain_report_from_source(store, domain_id, expected_revision=None, *, forma
 
     with _export_store(store, domain_id, expected_revision, source, receipt, session, portable_scope) as (selected, revision, origin):
         if origin is None:
-            return export_report(selected, domain_id, revision, format=format, approval_filter=approval_filter)
+            data, metadata = export_report(selected, domain_id, revision, format=format, approval_filter=approval_filter)
+            return data, {**metadata, "source": "workspace"}
         data, metadata = export_report(selected, domain_id, revision, format=format, approval_filter=approval_filter,
                                        google_table=origin["dataset"] + "/tables/" + origin["table"],
                                        google_location=origin["location"])
