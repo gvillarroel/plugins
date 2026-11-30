@@ -7,6 +7,7 @@ import random
 import re
 import shutil
 import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -29,14 +30,26 @@ def _gcloud_path() -> str | None:
             raise CatalogError("KC_GCLOUD_PATH must be the absolute path to the gcloud executable.")
         return configured
     found = shutil.which("gcloud")
-    if not found and os.name == "nt":
+    if found:
+        return found
+    if sys.platform == "win32":
         for root in ("LOCALAPPDATA", "ProgramFiles(x86)", "ProgramFiles"):
             directory = os.environ.get(root)
             if directory:
                 candidate = Path(directory, "Google", "Cloud SDK", "google-cloud-sdk", "bin", "gcloud.cmd")
                 if candidate.is_file():
                     return str(candidate)
-    return found
+        return None
+    # GUI hosts may start without the shell PATH set by the Cloud SDK installer.
+    candidates = [str(Path.home() / "google-cloud-sdk" / "bin" / "gcloud")]
+    if sys.platform == "darwin":
+        candidates.extend(("/opt/homebrew/bin/gcloud", "/usr/local/bin/gcloud"))
+    elif sys.platform.startswith("linux"):
+        candidates.extend(("/usr/lib/google-cloud-sdk/bin/gcloud", "/snap/bin/gcloud"))
+    for candidate in candidates:
+        if shutil.which(candidate):
+            return candidate
+    return None
 
 
 def google_auth_mode() -> str:

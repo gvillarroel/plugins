@@ -2,6 +2,8 @@
 
 import json
 import subprocess
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -188,6 +190,31 @@ def test_handoffs_bind_verified_assets_and_do_not_start_jobs():
         dp.skill_handoff(SALES, "curate-context", references=[ANOTHER], session=Queue({"results": [hit()]}))
     with pytest.raises(ValueError):
         dp.skill_handoff(SALES, "domain-discovery")
+
+
+@pytest.mark.parametrize(
+    ("platform", "installed"),
+    [("darwin", "/opt/homebrew/bin/gcloud"), ("darwin", "/usr/local/bin/gcloud"),
+     ("linux", "/snap/bin/gcloud"), ("linux", "/usr/lib/google-cloud-sdk/bin/gcloud")],
+)
+def test_desktop_google_cli_outside_shell_path(monkeypatch, tmp_path, platform, installed):
+    monkeypatch.delenv("KC_GCLOUD_PATH", raising=False)
+    monkeypatch.setattr(identity, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    home_cli = str(tmp_path / "google-cloud-sdk" / "bin" / "gcloud")
+    executables = {installed: installed}
+    monkeypatch.setattr(identity.shutil, "which", lambda command: executables.get(command))
+    assert identity._gcloud_path() == installed
+    executables[home_cli] = home_cli
+    assert identity._gcloud_path() == home_cli
+    executables["gcloud"] = "/path/gcloud"
+    assert identity._gcloud_path() == "/path/gcloud"
+    override = str(tmp_path / "operator-gcloud")
+    monkeypatch.setenv("KC_GCLOUD_PATH", override)
+    with pytest.raises(CatalogError, match="KC_GCLOUD_PATH"):
+        identity._gcloud_path()
+    executables[override] = override
+    assert identity._gcloud_path() == override
 
 
 def test_gcloud_session_reuses_credential_per_page_and_refreshes_after_401(monkeypatch):
