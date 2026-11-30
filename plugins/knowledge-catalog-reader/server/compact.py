@@ -5,13 +5,18 @@ import json
 
 from mcp.types import CallToolResult, TextContent
 from google_api import with_current_gcloud
+from reader import REQUEST_CONNECTION
 
 
 def json_tool(server, **options):
     def register(handler):
         @wraps(handler)
         async def scoped(*args, **kwargs):
-            return await with_current_gcloud(handler, *args, **kwargs)
+            token = REQUEST_CONNECTION.set(kwargs.get("connection", "configured"))
+            try:
+                return await with_current_gcloud(handler, *args, **kwargs)
+            finally:
+                REQUEST_CONNECTION.reset(token)
 
         @wraps(handler)
         async def invoke(*args, **kwargs):

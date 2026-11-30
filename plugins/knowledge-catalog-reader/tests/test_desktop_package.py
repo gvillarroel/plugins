@@ -96,6 +96,13 @@ def test_extracted_desktop_bundle(tmp_path, local_catalog):
                             counts = await session.call_tool("get_catalog_counts", {"reference": domain["reference"],
                                 "revision": domain["revision"], "connection": "google"})
                             assert not counts.isError and counts.structuredContent["origin"] == "google_bigquery_counts"
+                            analysis = await session.call_tool("get_domain_consumption", {"reference": domain["reference"],
+                                "revision": domain["revision"], "kind": "analysis", "status": "pending", "connection": "google"})
+                            assert not analysis.isError, analysis.content
+                            graph_call = analysis.structuredContent["records"][0]["read_graph"]
+                            assert graph_call["arguments"]["connection"] == "google"
+                            graph = await session.call_tool(graph_call["tool"], graph_call["arguments"])
+                            assert not graph.isError and graph.structuredContent["state"] == "ontology_graph"
                 else:
                     assert result.isError
                     assert "KC_READER_MCP_URL" in result.content[0].text

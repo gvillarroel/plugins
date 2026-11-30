@@ -286,10 +286,18 @@ function datasetMatches(data, dataset) {
   return typeof dataset === "string" && dataset.startsWith(prefix) && /^[0-9a-f]{12}$/.test(dataset.slice(prefix.length));
 }
 
+function matchesActionArguments(actual, expected, exact = true) {
+  if (!actual) return false;
+  const scope = Object.hasOwn(actual, "connection") ? {...expected, connection} : expected;
+  const keys = Object.keys(actual);
+  return (!exact || keys.length === Object.keys(scope).length)
+    && keys.every(key => Object.hasOwn(scope, key) && actual[key] === scope[key]);
+}
+
 function detailButton(title, name, route, args) {
   if (route?.tool !== name) return null;
   const btn = action(title, () => {
-    if (!route.arguments || Object.keys(route.arguments).some(k=>args[k] !== route.arguments[k])
+    if (!matchesActionArguments(route.arguments, args, false)
         || (route.server && route.server !== "knowledge-catalog-reader")) {
       notice("The catalog action does not match this domain and revision.");
       return;
@@ -305,8 +313,7 @@ function inventoryChanged(data) {
       || !/^[a-f0-9]{64}$/.test(data.expected_inventory) || data.expected_inventory===data.inventory_fingerprint
       || !Number.isSafeInteger(data.limit) || data.limit<1 || data.limit>100 || !restart?.arguments
       || restart.tool!==assetsTool || restart.server!=="knowledge-catalog-reader"
-      || Object.keys(restart.arguments).length!==Object.keys(args).length
-      || Object.entries(args).some(([k,v])=>restart.arguments[k]!==v))
+      || !matchesActionArguments(restart.arguments, args))
     throw Error("The table inventory restart does not match the selected publication.");
   directoryReturn=undefined;
   detailReturn=undefined;
@@ -376,8 +383,7 @@ function checkedCounts(data) {
   const route=data.read_category, scope={...publicationScope(data.domain,data.revision),origin:"google"};
   const expected={...scope,kind:"all",status:"approved"};
   if (route?.tool!==read || route.server!=="knowledge-catalog-reader" || !route.arguments
-      || Object.keys(route.arguments).length!==Object.keys(expected).length
-      || Object.entries(expected).some(([key,value])=>route.arguments[key]!==value))
+      || !matchesActionArguments(route.arguments, expected))
     throw Error("The category read does not match this domain and revision.");
   return {totals,groups,scope};
 }
@@ -623,8 +629,7 @@ function publicationChoices(data,choose) {
         || !["entry_group","data_domain"].includes(variant.scope_mode)
         || variant.project!==data.domain.project || variant.location!==data.domain.location || variant.revision!==data.revision
         || variant.read?.tool!==read || variant.read?.server!=="knowledge-catalog-reader" || !variant.read.arguments
-        || Object.keys(variant.read.arguments).length!==Object.keys(args).length
-        || Object.entries(args).some(([k,v])=>variant.read.arguments[k]!==v)) throw Error("A publication choice belongs to another domain or revision.");
+        || !matchesActionArguments(variant.read.arguments, args)) throw Error("A publication choice belongs to another domain or revision.");
     seen.add(guard);
     const item=el("li"), button=action("Open "+variant.dataset,()=>choose(args));
     if (data.domain.selected_publication?.fingerprint===guard) {

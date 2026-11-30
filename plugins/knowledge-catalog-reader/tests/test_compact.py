@@ -12,6 +12,29 @@ from mcp.shared.memory import create_connected_server_and_client_session
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 import main
 from hosted_reader import oauth_settings
+from reader import _tool
+
+
+def test_only_generated_reader_actions_gain_the_active_connection(monkeypatch):
+    reference = {"reference": "@research"}
+
+    async def value(*args, **kwargs):
+        external = _tool("read_domain_document", {"source_id": "book"})
+        recorded = {"server": "knowledge-catalog-reader", "tool": "read_catalog_graph", "arguments": reference.copy()}
+        return {"external": external, "recorded_value": recorded,
+                "action": _tool("read_catalog_graph", reference, server="knowledge-catalog-reader")}
+
+    monkeypatch.setattr(main, "read_catalog_value", value)
+
+    async def run():
+        async with create_connected_server_and_client_session(main.create_server()) as client:
+            result = await client.call_tool("read_catalog_record", {**reference, "revision": 1,
+                "content_key": "record/source/book", "status": "pending", "connection": "google"})
+            data = result.structuredContent
+            assert data["action"]["arguments"] == {**reference, "connection": "google"}
+            assert data["recorded_value"]["arguments"] == reference
+            assert data["external"]["arguments"] == {"source_id": "book"}
+    asyncio.run(run())
 
 
 def test_compact_tools_preserve_protocol_schemas_metadata_and_every_json_value(monkeypatch):

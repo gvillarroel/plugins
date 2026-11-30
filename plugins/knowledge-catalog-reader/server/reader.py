@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass
 from unicodedata import normalize, combining
 
@@ -20,6 +21,7 @@ KINDS = {"all", "definition", "source", "ontology", "taxonomy", "glossary", "con
 GOOGLE = "read_google_domain_content"
 LOCAL = "review_domain_content"
 REFERENCE_LIMIT = 12
+REQUEST_CONNECTION = ContextVar("reader_connection", default="configured")
 QUOTE_PREVIEW = 400
 
 
@@ -275,6 +277,8 @@ def _resolve(reference, directory):
 
 
 def _tool(name, args, server="catalog-domains"):
+    if server == "knowledge-catalog-reader" and REQUEST_CONNECTION.get() == "google":
+        args = {**args, "connection": "google"}
     return {"server": server, "tool": name, "arguments": args}
 
 

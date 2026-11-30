@@ -42,8 +42,13 @@ def test_page_actions_pin_the_catalog_identity_without_extra_iam(monkeypatch, fo
                 assert not response.isError, response.content[0].text
                 return response.structuredContent
 
-            first = await call("get_domain_consumption", {"reference": ref, "status": "pending", "limit": 1})
+            first = await call("get_domain_consumption", {"reference": ref, "status": "pending", "limit": 1,
+                                                         "connection": "google"})
             empty = await call("get_domain_consumption", {"reference": ref, "status": "approved"})
+            for action in (first["next_page"], first["targets"]["mcp"], first["read_counts"], first["read_assets"],
+                           first["records"][0]["read_record"]):
+                assert action["arguments"]["connection"] == "google"
+            assert "connection" not in empty["read_counts"]["arguments"]
             fingerprint = first["domain"]["selected_publication"]["fingerprint"]
             assert len(fingerprint) == 64 and empty["read_counts"]["arguments"]["expected_publication"] == fingerprint
             assert first["records"][0]["read_record"]["arguments"]["expected_publication"] == fingerprint
