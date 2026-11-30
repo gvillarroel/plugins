@@ -124,7 +124,7 @@ def restore_content(store, conn, domain_id, items, docs):
             raise CatalogError("The quotation does not occur in the specified passage and version.")
         relation, target = ev["relation"], ev["target_id"]
         if (
-            kind not in {"ontology", "taxonomy", "glossary"}
+            kind not in {"ontology", "taxonomy", "glossary", "context"}
             or bool(relation) != bool(target)
             or (relation and {"ontology": "is_a", "taxonomy": "broader"}.get(kind) != relation)
         ):
@@ -182,25 +182,43 @@ def restore_google(store, receipt, *, session=None):
     return _restore_google(store,receipt,session=session)
 
 
-def _restore_google(store, receipt, *, session=None, read_projection=False):
+def _restore_google(store, receipt, *, session=None, read_projection=False, read_content=False):
+    from . import domain_google_editorial as editorial
     from . import domain_google_projection as projection
 
     if not isinstance(receipt, dict):
         raise ValueError("Provide the JSON publication receipt.")
     domain_id = _id(receipt.get("domain_id"))
-    binding = google.validate_binding(receipt.get("binding"))
-    project, location = binding.split("/")[1:4:2]
     revision = receipt.get("revision")
-    uid = _string(receipt.get("uid"), "domain UID", 256, True)
-    assignment_uid = _string(receipt.get("assignment_uid"), "binding UID", 256, True)
+    mode = receipt.get("scope_mode", "data_domain")
     if (
         type(revision) is not int
         or revision < 1
         or receipt.get("mode") not in {"published", "previously_published"}
     ):
         raise ValueError("Select a revision published to Google.")
-    with store._transaction() as conn:
-        check_available(conn, domain_id, binding, uid)
+    if mode == "data_domain":
+        binding = google.validate_binding(receipt.get("binding"))
+        project, location = binding.split("/")[1:4:2]
+        uid = _string(receipt.get("uid"), "domain UID", 256, True)
+        assignment_uid = _string(receipt.get("assignment_uid"), "binding UID", 256, True)
+    elif mode == "entry_group":
+        project, location = receipt.get("project"), receipt.get("location")
+        if not isinstance(project, str) or not re.fullmatch(google._PROJECT,project) or not isinstance(location,str) or not re.fullmatch(google._LOCATION,location):
+            raise ValueError("The entry group receipt has an invalid Google project or location.")
+        binding, uid = "", ""
+    else:
+        raise ValueError("Unsupported Knowledge Catalog scope in receipt.")
+
+    def check_target(conn):
+        if mode == "data_domain":
+            check_available(conn, domain_id, binding, uid)
+        elif conn.execute("SELECT 1 FROM domains WHERE id=?", (domain_id,)).fetchone():
+            raise ValueError("This domain already exists in the workspace. Restore into a catalog that does not contain it.")
+
+    if not read_content:
+        with store._transaction() as conn:
+            check_target(conn)
     session = session or google.google_session(project)
 
     def get(url):
@@ -218,20 +236,28 @@ def _restore_google(store, receipt, *, session=None, read_projection=False):
             else ""
         )
 
-    remote = get(KC + "/" + binding)
-    if remote.get("uid") != uid or canonical(remote.get("name")) != canonical(binding):
-        raise CatalogError("The domain UID does not match the receipt.")
-    assignment = canonical(receipt.get("assignment"))
-    match = re.fullmatch(re.escape(canonical(binding)) + r"/bindings/dataset-([a-f0-9]{24})", assignment)
-    if not match:
-        raise ValueError("The binding in the receipt belongs to a different domain.")
-    stamp = match[1]
+    if mode == "entry_group":
+        from .domain_google_group import verify_group_receipt
+
+        stamp = receipt.get("snapshot")
+        if not isinstance(stamp,str) or not re.fullmatch(r"[a-f0-9]{24}",stamp):
+            raise ValueError("Invalid entry group snapshot in the receipt.")
+        remote, assignment = {}, receipt.get("entry_group")
+    else:
+        domain_url = KC + "/" + binding
+        remote = get(domain_url)
+        if remote.get("uid") != uid or canonical(remote.get("name")) != canonical(binding):
+            raise CatalogError("The domain UID does not match the receipt.")
+        assignment = canonical(receipt.get("assignment"))
+        match = re.fullmatch(re.escape(canonical(binding)) + r"/bindings/dataset-([a-f0-9]{24})", assignment)
+        if not match:
+            raise ValueError("The binding in the receipt belongs to a different domain.")
+        stamp = match[1]
+        assignment_url = domain_url + "/bindings/dataset-" + stamp
     expected_set = f"kc_{domain_id.replace('-', '_')}_r{revision}_{stamp[:12]}"
     resource = f"//bigquery.googleapis.com/projects/{project}/datasets/{expected_set}"
-    if resource != receipt.get("resource"):
+    if resource != receipt.get("resource") or (mode == "entry_group" and expected_set != receipt.get("dataset")):
         raise ValueError("The dataset in the receipt does not belong to the specified domain and revision.")
-    domain_url = KC + "/" + binding
-    assignment_url = domain_url + "/bindings/dataset-" + stamp
     ds_url = BQ + "/projects/" + project + "/datasets/" + expected_set
 
     includes_ontologies = "ontologies" in receipt.get("counts", {})
@@ -239,6 +265,14 @@ def _restore_google(store, receipt, *, session=None, read_projection=False):
     if any(("glossary_support_v1" in receipt.get(k,{}))!=includes_support for k in ("row_sha256","tables")):
         raise ValueError("The glossary attribution receipt is incomplete.")
     declared = "published_projection" in receipt
+    has_editorial = "editorial_content_version" in receipt
+    if any((name in receipt.get(k,{})) != has_editorial for k in ("counts","row_sha256","tables")
+           for name in (editorial.TABLE,editorial.HISTORY)):
+        raise ValueError("The editorial content declaration and receipt tables disagree.")
+    if has_editorial and receipt["editorial_content_version"] != editorial.VERSION:
+        raise ValueError("Unsupported editorial content version in receipt.")
+    if not has_editorial and (read_content or mode == "entry_group"):
+        raise ValueError("This legacy receipt has no editorial approval table. Synchronize the domain again.")
     if any((projection.TABLE in receipt.get(k,{})) != declared for k in ("counts","row_sha256","tables")):
         raise ValueError("The published projection declaration and receipt tables disagree.")
     if declared and (not isinstance(receipt["published_projection"],dict) or
@@ -246,16 +280,18 @@ def _restore_google(store, receipt, *, session=None, read_projection=False):
         raise ValueError("Unsupported published ontology projection version.")
 
     def verify_scope():
-        domain = get(domain_url)
-        linked = get(assignment_url)
+        if mode == "entry_group":
+            verify_group_receipt(receipt,session)
+        else:
+            domain = get(domain_url)
+            linked = get(assignment_url)
+            if (canonical(domain.get("name")) != canonical(binding) or domain.get("uid") != uid
+                or linked.get("uid") != assignment_uid or canonical(linked.get("name")) != assignment
+                or linked.get("resource") != resource):
+                raise CatalogError("The domain or binding identity does not match the receipt.")
         ds = get(ds_url)
         if (
-            canonical(domain.get("name")) != canonical(binding)
-            or domain.get("uid") != uid
-            or linked.get("uid") != assignment_uid
-            or canonical(linked.get("name")) != assignment
-            or linked.get("resource") != resource
-            or ds.get("datasetReference") != {"projectId": project, "datasetId": expected_set}
+            ds.get("datasetReference") != {"projectId": project, "datasetId": expected_set}
             or required(ds, "creationTime") != receipt.get("dataset_created")
             or ds.get("location", "").lower() != location.lower()
             or ds.get("labels", {}).get("kc_domain") != domain_id
@@ -263,6 +299,7 @@ def _restore_google(store, receipt, *, session=None, read_projection=False):
             or ds.get("labels", {}).get("kc_ontology") != ("v1" if includes_ontologies else None)
             or ds.get("labels",{}).get("kc_glossary_support") != ("v1" if includes_support else None)
             or ds.get("labels", {}).get("kc_projection") != (projection.VERSION if declared else None)
+            or ds.get("labels", {}).get("kc_editorial") != (editorial.VERSION if has_editorial else None)
         ):
             raise CatalogError("The domain, binding or dataset identity does not match the receipt.")
 
@@ -277,6 +314,10 @@ def _restore_google(store, receipt, *, session=None, read_projection=False):
         schemas["glossary_support_v1"] = GLOSSARY_SUPPORT_SCHEMA
     if declared:
         schemas[projection.TABLE] = projection.SCHEMA
+    if has_editorial:
+        schemas.update({editorial.TABLE: editorial.SCHEMA, editorial.HISTORY: editorial.HISTORY_SCHEMA})
+    if read_content:
+        schemas = {editorial.TABLE: editorial.SCHEMA}
     for name, fields in schemas.items():
         url = ds_url + "/tables/" + name
         table = get(url)
@@ -301,6 +342,11 @@ def _restore_google(store, receipt, *, session=None, read_projection=False):
         if any(r["domain_id"] != domain_id or r[revision_field] != revision for r in rows[name]):
             raise CatalogError("The table contains rows from another domain or revision.")
     verify_scope()
+    if has_editorial:
+        editorial.validate_content(rows[editorial.TABLE],revision)
+    if read_content:
+        return {"rows": rows[editorial.TABLE], "origin": "verified_bigquery_table"}
+    groups = editorial.read_history(rows[editorial.HISTORY]) if has_editorial else {}
     parent = remote.get("parentDataDomain", "")
     if parent:
         google.validate_binding(parent)
@@ -310,7 +356,7 @@ def _restore_google(store, receipt, *, session=None, read_projection=False):
         ) != receipt.get("parent_uid"):
             raise CatalogError("The parent domain UID does not match the publication.")
     with store._transaction(write=True) as conn:
-        check_available(conn, domain_id, binding, uid)
+        check_target(conn)
         parent_name = canonical(parent)
         if parent:
             row = conn.execute(
@@ -322,26 +368,32 @@ def _restore_google(store, receipt, *, session=None, read_projection=False):
                 if row["uid"] != receipt["parent_uid"] or canonical(row["canonical_binding"]) != parent_name:
                     raise CatalogError("The local parent has a different identity from the published parent.")
                 parent_name = row["canonical_binding"]
-        if conn.execute(
+        if binding and conn.execute(
             "SELECT 1 FROM google_import_receipts WHERE step=? AND value<>?",
             ("restore-parent/" + canonical(binding), uid),
         ).fetchone():
             raise CatalogError("A restored subdomain identifies a different UID for this parent.")
+        header = groups.get("domain",[{}])[0]
+        domain_status = header.get("status","published")
+        if domain_status not in {"requested","draft","reviewed","published"}:
+            raise CatalogError("The snapshot has an unknown domain review status.")
         conn.execute(
-            "INSERT INTO domains VALUES (?,?,?,?,?,'published',?)",
+            "INSERT INTO domains VALUES (?,?,?,?,?,?,?)",
             (
                 domain_id,
-                _string(remote.get("displayName"), "name", 200, True),
-                _string(remote.get("description", ""), "description"),
+                _string(header.get("title",remote.get("displayName")), "name", 200, True),
+                _string(header.get("description",remote.get("description", "")), "description"),
                 binding,
                 revision,
+                domain_status,
                 receipt.get("example") is True,
             ),
         )
-        conn.execute("INSERT INTO google_identities VALUES (?,?)", (domain_id, uid))
-        conn.execute(
-            "INSERT INTO google_hierarchy VALUES (?,?,?)", (domain_id, canonical(binding), parent_name)
-        )
+        if binding:
+            conn.execute("INSERT INTO google_identities VALUES (?,?)", (domain_id, uid))
+            conn.execute(
+                "INSERT INTO google_hierarchy VALUES (?,?,?)", (domain_id, canonical(binding), parent_name)
+            )
         if parent:
             conn.execute(
                 "INSERT INTO google_import_receipts VALUES (?,?,?,?)",
@@ -362,10 +414,22 @@ def _restore_google(store, receipt, *, session=None, read_projection=False):
             if declared and (receipt["published_projection"] != manifest or
                              receipt["row_sha256"][projection.TABLE] != manifest["row_sha256"]):
                 raise ValueError("The materialized projection differs from the verified editorial evidence.")
-        _log(conn, domain_id, revision, "restore-google", assignment)
+        if has_editorial:
+            editorial.restore_history(conn,domain_id,revision,groups)
+        if not conn.execute("SELECT 1 FROM history WHERE domain_id=? AND revision=?", (domain_id,revision)).fetchone():
+            _log(conn, domain_id, revision, "restore-google", assignment)
         snapshot = store._snapshot(conn, domain_id)
-        snapshot["domain"]["published_revision"] = revision
+        if has_editorial:
+            actual = editorial.content_rows(conn,store,snapshot["domain"])
+            def versions(records):
+                return {(r["content_key"], r["approval_status"]): r for r in records}
+            if versions(actual) != versions(rows[editorial.TABLE]):
+                raise CatalogError("The restored approval values differ from the verified editorial content.")
+        if domain_status == "published":
+            snapshot["domain"]["published_revision"] = revision
         release = {k: snapshot[k] for k in ("domain", "items")}
+        if has_editorial:
+            release["content_review"] = snapshot["content_review"]
         if includes_support:
             from .domain_glossary_support import glossary_support_rows
 
@@ -373,17 +437,22 @@ def _restore_google(store, receipt, *, session=None, read_projection=False):
         if includes_ontologies:
             from .domain_ontology import current_ontology_models
             release["ontology_models"] = current_ontology_models(conn, domain_id)
-        conn.execute(
-            "INSERT INTO releases VALUES (?,?,?)",
-            (domain_id, revision, json.dumps(release, ensure_ascii=False)),
-        )
+        if domain_status == "published":
+            conn.execute("INSERT INTO releases VALUES (?,?,?)",
+                         (domain_id, revision, json.dumps(release, ensure_ascii=False)))
+        if has_editorial:
+            confirmation = receipt.get("confirmation")
+            if not isinstance(confirmation,str) or not re.fullmatch(r"[a-f0-9]{64}",confirmation):
+                raise CatalogError("The synchronized receipt has no valid confirmation digest.")
+            conn.execute("INSERT INTO google_import_receipts VALUES (?,?,?,?)",
+                         (domain_id,binding or assignment,"complete/"+confirmation,json.dumps(receipt)))
     if read_projection:
         return {"origin":"verified_bigquery_table" if declared else "derived_from_verified_legacy_snapshot",
                 "manifest":manifest,"rows":published_rows}
     return {
         "domain": snapshot["domain"],
         "mode": "restored",
-        "assignment": assignment,
+        ("entry_group" if mode=="entry_group" else "assignment"): assignment,
         "documents": len(rows["documents"]),
         "items": len(rows["items"]),
     }

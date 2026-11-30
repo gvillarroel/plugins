@@ -1484,7 +1484,7 @@ def _reader_classifications(story, tree, records, sources, anchors):
         story.append(_record(item, sources, anchor=anchors[key], reader_connections=relations))
 
 
-def export_report(store, domain_id, expected_revision=None, *, format="pdf", approval_filter=None):
+def export_report(store, domain_id, expected_revision=None, *, format="pdf", approval_filter=None, google_table=None):
     """Produce a domain download from a single revision-pinned snapshot."""
     if format == "glossary_zip":
         from .domain_glossary_export import build_glossary_archive
@@ -1501,7 +1501,8 @@ def export_report(store, domain_id, expected_revision=None, *, format="pdf", app
         snapshot = report_snapshot(store, domain_id, expected_revision)
         detailed = format == "pdf_with_specimens"
         revision = snapshot["domain"]["revision"]
-        data = build_domain_report(snapshot, include_specimens=detailed, approval_filter=approval_filter)
+        data = build_domain_report(snapshot, include_specimens=detailed, approval_filter=approval_filter,
+                                   google_table=google_table)
         suffix, media_type = ("specimen-review.pdf" if detailed else "report.pdf"), "application/pdf"
         if approval_filter == "pending_changes":
             suffix = suffix.removesuffix(".pdf") + "-pending-changes.pdf"
@@ -1517,6 +1518,13 @@ def export_report(store, domain_id, expected_revision=None, *, format="pdf", app
         "domain_id": domain_id, "revision": revision, "filename": f"{domain_id}-r{revision}-{suffix}",
         "content_type": media_type, "size_bytes": len(data), **edition,
     }
+
+
+def _empty_inventory_message(review):
+    pending = review.get("counts", {}).get("pending", 0)
+    if pending:
+        return f"This edition has no approved records. Awaiting review: {pending}."
+    return "This revision has no records."
 
 
 def _domain_context(story, domain, groups, topics, models, sources, anchors, review, context_state):
@@ -1557,7 +1565,7 @@ def _domain_context(story, domain, groups, topics, models, sources, anchors, rev
             for question in models[topic["id"]]["model"].get("questions", []):
                 story.append(_p(question, "small"))
     if not (has_description or groups["context"] or topics):
-        message = "A domain description or context has yet to be recorded." if any(groups.values()) else "This revision has no records."
+        message = "A domain description or context has yet to be recorded." if any(groups.values()) else _empty_inventory_message(review)
         story.append(_p(message, "deck"))
         return False
     return True
@@ -1614,12 +1622,12 @@ def _taxonomy_map(story, domain, topics, roots, tax, tax_anchors, *, technical):
         _complete_tree(story, domain["title"], roots, tax_anchors, ("Domain", "Classification", "Member"))
 
 
-def build_domain_report(snapshot: dict, *, include_specimens=False, approval_filter="approved") -> bytes:
+def build_domain_report(snapshot: dict, *, include_specimens=False, approval_filter="approved", google_table=None) -> bytes:
     """Serialize one already-read snapshot. All diagrams use only local, explicitly stored edges."""
     if approval_filter in ("pending_changes", "all"):
         from .domain_report_delta import build_change_report
 
-        return build_change_report(snapshot, detailed=include_specimens)
+        return build_change_report(snapshot, detailed=include_specimens, google_table=google_table)
     if approval_filter != "approved":
         raise ValueError("Choose approved or pending_changes as the PDF approval filter.")
     snapshot, approval = project_edition(snapshot, approval_filter)
@@ -1658,6 +1666,7 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
         bottomMargin=47,
         title=f"{domain['title']} | Knowledge Catalog {report_label.lower()}",
         author="Knowledge Catalog",
+        subject=google_table,
         invariant=True,
         lang="en",
     )
@@ -1668,7 +1677,7 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
         canvas.rect(LEFT, PAGE_H - 32, 12, 3, fill=1, stroke=0)
         canvas.setFont(BOLD, 8)
         canvas.setFillColor(INK)
-        canvas.drawString(LEFT + 18, PAGE_H - 33, "KNOWLEDGE CATALOG")
+        canvas.drawString(LEFT + 18, PAGE_H - 33, "GOOGLE KNOWLEDGE CATALOG" if google_table else "KNOWLEDGE CATALOG")
         canvas.setFillColor(MUTED)
         canvas.setFont(FONT, 8)
         canvas.drawRightString(PAGE_W - LEFT, PAGE_H - 33, running_title)
@@ -1988,7 +1997,12 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
         parent_name = parent.get("title") or domain.get("parent_id") or domain.get("parent_binding")
         binding = domain.get("binding")
         scope = [f"Domain ID: {domain_id}", "Parent: " + (parent_name or "None")]
-        scope.append("Google binding: " + binding if binding else "Workspace only")
+        if binding:
+            scope.append("Google binding: " + binding)
+        elif google_table:
+            scope.append("Google Knowledge Catalog entry group")
+        else:
+            scope.append("Workspace only")
         if domain.get("published_revision") and domain["published_revision"] != revision:
             scope.append(f"Last published revision: {domain['published_revision']}")
         story.append(_p("   ·   ".join(scope), "small"))
@@ -1996,7 +2010,7 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
         if any(groups.values()):
             story.append(_Inventory(groups, reviewed_topics=reviewed_topics))
         else:
-            story.append(_p("This revision has no records.", "lead"))
+            story.append(_p(_empty_inventory_message(approval), "lead"))
     for n, topic in enumerate(topics):
         _alignment_report(
             story, models[topic["id"]], topic, sources, report.width - 12, n, atlases[n].evidence_anchors,

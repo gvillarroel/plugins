@@ -351,12 +351,18 @@ class DomainStore:
                 raise ValueError("The specified domain does not exist in this catalog.")
             return dict(row)
 
-    def open_domain(self, domain_id, *, expected_revision=None):
+    def open_domain(self, domain_id, *, expected_revision=None, include_google_revision=False):
         with self._transaction() as conn:
             snapshot = self._snapshot(conn, domain_id)
             if expected_revision is not None:
                 _revision(snapshot["domain"], expected_revision)
-            return snapshot
+        if include_google_revision:
+            from .domain_google_query import _published_receipt
+
+            receipt, _ = _published_receipt(self, domain_id, None, None, required=False)
+            if receipt:
+                snapshot["domain"]["google_snapshot_revision"] = receipt["revision"]
+        return snapshot
 
     @staticmethod
     def catalog_capabilities():

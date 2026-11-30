@@ -62,6 +62,9 @@ def arguments(commands):
                         help="PDF content: approved (default) or pending_changes for additions, edits and removals. "
                              "The older all selector also exports pending changes only.")
     report.add_argument("--expected-revision", type=int, help="Export only if the domain is at this revision")
+    report.add_argument("--source", choices=("workspace", "google"), default="workspace",
+                        help="Read a local revision or a verified snapshot from the domain's Google dataset")
+    report.add_argument("--receipt", type=Path, help="Select a specific Google publication receipt")
     export = actions.add_parser(
         "export-google", help="Prepare an offline BigQuery and Knowledge Catalog import ZIP for one revision"
     )
@@ -83,10 +86,27 @@ def arguments(commands):
     apply.add_argument("--include-published-projection",action="store_true",help="Include the published ontology table in the confirmed import")
     apply.add_argument("--owner-name")
     apply.add_argument("--confirm", help="Exact SHA-256 of the reviewed plan; omission previews offline")
+    for parser in (apply, export):
+        parser.add_argument("--scope-mode", type=lambda mode: mode.replace("-", "_"),
+                            choices=("data_domain", "entry_group"), default="data_domain",
+                            help="Use a Google DataDomain or an isolated Knowledge Catalog entry group (entry-group)")
+        parser.add_argument("--native-entries", action="store_true",
+                            help="Index each editorial version as a native entry (always enabled for entry-group)")
     restore = actions.add_parser(
         "restore-google", help="Recover a published domain into a fresh local workspace"
     )
     restore.add_argument("--receipt", type=Path, required=True, help="JSON receipt returned by import-google")
+    content = actions.add_parser("read-google-content", help="Query approved or pending content in one Google domain")
+    content.add_argument("domain_id")
+    content.add_argument("--expected-revision", type=int, help="Pin an uploaded revision; default is the latest registered snapshot")
+    content.add_argument("--receipt", type=Path, help="Select a specific Google publication receipt")
+    content.add_argument("--status", choices=("all", "approved", "pending"), default="all")
+    content.add_argument("--kind", default="all", help="Filter by category, or definition for every definition category")
+    content.add_argument("--change", choices=("all", "added", "modified", "deleted"), default="all")
+    content.add_argument("--content-key", help="Return only this exact key within the selected domain")
+    content.add_argument("--include-values", action="store_true", help="Return the saved value for each version")
+    content.add_argument("--offset", type=int, default=0)
+    content.add_argument("--limit", type=int, default=25)
     projection = actions.add_parser("read-google-projection",help="Read one verified Google snapshot's published ontology")
     projection.add_argument("domain_id")
     projection.add_argument("--expected-revision",type=int,required=True)
@@ -140,10 +160,13 @@ def run(args):
         return api["read_domain_ontology"](**common, **filters)
     if args.domain_command in {"report", "ontology-export"}:
         if args.domain_command == "report":
-            from .domain_report import export_report
+            from .domain_google_query import domain_report_from_source
 
-            data, metadata = export_report(workspace, args.domain_id, args.expected_revision,
-                                           format=args.format, approval_filter=args.approval_filter)
+            data, metadata = domain_report_from_source(
+                workspace, args.domain_id, args.expected_revision, format=args.format,
+                approval_filter=args.approval_filter, source=args.source,
+                receipt=json.loads(args.receipt.read_text(encoding="utf-8-sig")) if args.receipt else None,
+            )
         else:
             from .domain_ontology_bundle import export_ontology_bundle
 
@@ -165,6 +188,15 @@ def run(args):
         from .domain_google_restore import restore_google
 
         return restore_google(workspace, json.loads(args.receipt.read_text(encoding="utf-8-sig")))
+    if args.domain_command == "read-google-content":
+        from .domain_google_query import read_google_domain_content
+
+        return read_google_domain_content(
+            workspace, args.domain_id, args.expected_revision,
+            json.loads(args.receipt.read_text(encoding="utf-8-sig")) if args.receipt else None,
+            status=args.status, kind=args.kind, change=args.change, content_key=args.content_key,
+            include_values=args.include_values, offset=args.offset, limit=args.limit,
+        )
     if args.domain_command == "read-google-projection":
         from .domain_google_projection import read_google_projection
 
@@ -183,6 +215,8 @@ def run(args):
             owner_name=args.owner_name,
             confirmation=args.confirm,
             include_published_projection=args.include_published_projection,
+            scope_mode=args.scope_mode,
+            native_entries=args.native_entries,
         )
     if args.domain_command == "export-google":
         from .domain_google_export import export_google
@@ -196,6 +230,8 @@ def run(args):
             google_domain_id=args.google_domain_id,
             owner_name=args.owner_name,
             include_published_projection=args.include_published_projection,
+            scope_mode=args.scope_mode,
+            native_entries=args.native_entries,
         )
     if args.domain_command == "demo":
         return example_workspace(workspace)

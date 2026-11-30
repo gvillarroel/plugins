@@ -125,12 +125,16 @@ def read_google_projection(
         or (domain_id, expected_revision) != (receipt.get("domain_id"), receipt.get("revision"))
     ):
         raise ValueError("The receipt must match the requested domain and revision.")
-    local = store.open_domain(domain_id)["domain"]
-    if not local.get("google_uid") or (local["google_uid"], local["binding"]) != (
-        receipt.get("uid"),
-        receipt.get("binding"),
-    ):
-        raise ValueError("The receipt must match the Google identity registered to this local domain.")
+    if receipt.get("scope_mode") == "entry_group":
+        from .domain_google_query import _published_receipt
+
+        receipt, _ = _published_receipt(store, domain_id, expected_revision, receipt)
+    else:
+        local = store.open_domain(domain_id)["domain"]
+        if not local.get("google_uid") or (local["google_uid"], local["binding"]) != (
+            receipt.get("uid"), receipt.get("binding")
+        ):
+            raise ValueError("The receipt must match the Google identity registered to this local domain.")
     if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 50:
         raise ValueError("Use a nonnegative offset and a limit between 1 and 50.")
     if layer not in {"topics", "classes", "relations", "omissions", "graph"}:

@@ -75,6 +75,7 @@ async def check_protocol(reader, writer):
             "compare_domains",
             "prepare_google_publication",
             "read_google_published_ontology",
+            "read_google_domain_content",
             "export_domain_report",
             "read_catalog_skill",
         }
@@ -108,13 +109,16 @@ async def check_protocol(reader, writer):
         assert tools["google_mcp_entry"].annotations.openWorldHint is True
         assert tools["read_google_published_ontology"].annotations.readOnlyHint is True
         assert tools["read_google_published_ontology"].annotations.openWorldHint is True
+        assert tools["read_google_domain_content"].annotations.readOnlyHint
+        assert tools["read_google_domain_content"].annotations.openWorldHint
         assert set(tools["google_mcp_entry"].inputSchema["required"]) == {"domain_id", "source_id"}
         assert not tools["create_google_domain"].annotations.readOnlyHint
         assert not tools["create_google_domain"].annotations.destructiveHint
         assert tools["google_domain_creation_status"].annotations.readOnlyHint
         assert "expected_revision" in tools["domain_action"].inputSchema["required"]
         report_tool = tools["export_domain_report"]
-        assert report_tool.annotations.readOnlyHint and not report_tool.annotations.openWorldHint
+        assert report_tool.annotations.readOnlyHint and report_tool.annotations.openWorldHint
+        assert "source" in report_tool.inputSchema["properties"]
         assert set(report_tool.inputSchema["required"]) == {"domain_id", "expected_revision"}
         assert (await session.call_tool("list_domains", {})).structuredContent == {"domains": []}
         created = await session.call_tool("request_domain", {"id": "ventas", "title": "Ventas"})

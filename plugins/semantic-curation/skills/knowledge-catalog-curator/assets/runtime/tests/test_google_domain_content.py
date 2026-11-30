@@ -1,0 +1,164 @@
+"""Exercise Google-backed reports and reads with independent cloud and workspace data."""
+
+import argparse
+import io
+from urllib.parse import urlsplit
+
+import pytest
+from pypdf import PdfReader
+from test_content_approval import approve
+from test_domain_google_entries import Catalog
+from test_domain_google_import import Cloud, PROJECT, REGION, Reply, confirmed
+
+from knowledge_catalog import domain_cli, domain_provider
+from knowledge_catalog.domain_google_import import import_google
+from knowledge_catalog.domain_google_query import domain_report_from_source, read_google_domain_content
+from knowledge_catalog.domain_google_restore import restore_google
+from knowledge_catalog.domain_server import domain_tools
+from knowledge_catalog.domains import DomainStore, domain_path
+from knowledge_catalog.gcp import CatalogError
+from knowledge_catalog.workflow import Workflow
+
+
+@pytest.fixture
+def catalog(tmp_path, monkeypatch):
+    store = DomainStore(domain_path(tmp_path))
+    Workflow(store.path.parent).configure(project=PROJECT, location=REGION, allowed_projects=[PROJECT], writes_enabled=True)
+    cloud = Cloud()
+    monkeypatch.setattr(domain_provider, "google_session", lambda project: cloud)
+    receipts = {}
+    for domain in ("alpha", "beta"):
+        store.request_domain(domain, domain.title(), description=f"Scope for {domain}.")
+        term = {"kind": "glossary", "id": "shared", "title": "Shared term"}
+        store.domain_action(domain, "add", 1, {**term, "description": f"Approved {domain} definition."})
+        store.domain_action(domain, "add", 2, {**term, "id": "removed", "description": f"Obsolete {domain} definition."})
+        approve(store, domain, 3, baseline=True)
+        store.domain_action(domain, "edit", 4, {**term, "description": f"Proposed {domain} definition."})
+        store.domain_action(domain, "remove", 5, {"kind": "glossary", "id": "removed"})
+        store.domain_action(domain, "add", 6, {**term, "id": "new", "description": f"New {domain} definition."})
+        receipts[domain] = import_google(store, domain, PROJECT, REGION, session=cloud, **confirmed(store, domain))
+    # Edit the same key after the remote revision has been sealed.
+    store.domain_action("alpha", "edit", store.open_domain("alpha")["domain"]["revision"],
+                        {**term, "description": "Local unpublished change."})
+    return store, cloud, receipts
+
+
+def test_google_queries_filter_domain_approval_and_both_sides_of_changes(catalog):
+    store, cloud, receipts = catalog
+    read = domain_tools(store)["read_google_domain_content"]
+    assert domain_tools(store)["open_domain"]("alpha")["domain"]["google_snapshot_revision"] == 7
+    alpha = read("alpha", status="approved", kind="definition")
+    assert alpha["revision"] == 7 and alpha["total"] == 2
+    assert alpha["local_revision"] == 9 and alpha["newer_local_revision"] is True
+    assert alpha["scope_mode"] == "data_domain" and alpha["assignment"] == receipts["alpha"]["assignment"]
+    assert {r["description"] for r in alpha["rows"]} == {"Approved alpha definition.", "Obsolete alpha definition."}
+    assert all("value" not in r and "value_json" not in r for r in alpha["rows"])
+    beta = read("beta", status="pending", change="added", kind="glossary", include_values=True)
+    assert beta["total"] == 1 and beta["rows"][0]["value"][0]["description"] == "New beta definition."
+    assert beta["dataset"] != alpha["dataset"]
+    key = "record/glossary/shared"
+    first = read("alpha", 7, content_key=key, limit=1, include_values=True)
+    second = read("alpha", 7, content_key=key, limit=1, offset=first["next_offset"], include_values=True)
+    assert first["total"] == second["total"] == 2 and second["next_offset"] is None
+    assert first["rows"][0]["value"][0]["description"] == "Approved alpha definition."
+    assert second["rows"][0]["value"][0]["description"] == "Proposed alpha definition."
+    assert second["rows"][0]["change"] == "modified"
+    deleted = read("alpha", 7, status="pending", change="deleted", include_values=True)
+    assert deleted["total"] == 1 and deleted["rows"][0]["value"] is None
+    assert deleted["rows"][0]["content_key"] == "record/glossary/removed"
+    assert not read("alpha", 7, kind="source")["rows"]
+    with pytest.raises(ValueError, match="selected domain"):
+        read("alpha", 7, receipts["beta"])
+    with pytest.raises(ValueError, match="revision"):
+        read("alpha", 2, receipts["alpha"])
+    with pytest.raises(ValueError, match="revision"):
+        read("alpha", 10)
+    with pytest.raises(ValueError, match="predates"):
+        read("alpha", receipt={**receipts["alpha"], "confirmation": "", "editorial_content_version": None})
+    cloud.wrong_rows = True
+    with pytest.raises(CatalogError):
+        read("alpha", status="pending")
+
+
+def test_report_and_cli_use_selected_cloud_revision_or_fail_without_output(catalog, tmp_path):
+    store, cloud, receipts = catalog
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--home", default=tmp_path)
+    domain_cli.arguments(parser.add_subparsers())
+    query = domain_cli.run(parser.parse_args(["domains", "read-google-content", "alpha", "--status", "pending",
+                                              "--change", "modified", "--include-values"]))
+    assert query["rows"][0]["description"] == "Proposed alpha definition."
+    output = tmp_path / "alpha.pdf"
+    args = parser.parse_args(["domains", "report", "alpha", "--output", str(output), "--source", "google",
+                              "--approval-filter", "pending_changes", "--expected-revision", "7"])
+    result = domain_cli.run(args)
+    assert result["revision"] == 7 and result["google_snapshot"]["dataset"] == receipts["alpha"]["resource"]
+    exported = PdfReader(output)
+    assert exported.metadata.subject == query["dataset"] + "/tables/" + query["table"]
+    assert all("GOOGLE KNOWLEDGE CATALOG" in page.extract_text() for page in exported.pages)
+    pdf = " ".join(page.extract_text() for page in exported.pages)
+    assert "Proposed alpha definition." in pdf and "New alpha definition." in pdf
+    assert "beta definition" not in pdf and "Local unpublished" not in pdf
+    data, meta = domain_report_from_source(store, "alpha", source="google", approval_filter="approved", session=cloud)
+    approved_file = PdfReader(io.BytesIO(data))
+    assert approved_file.metadata.subject == exported.metadata.subject
+    assert all("GOOGLE KNOWLEDGE CATALOG" in page.extract_text() for page in approved_file.pages)
+    approved = " ".join(page.extract_text() for page in approved_file.pages)
+    assert "Approved alpha definition." in approved and "Proposed alpha definition." not in approved
+    assert meta["source"] == "google" and meta["approval_filter"] == "approved"
+    assert store.open_domain("alpha")["domain"]["revision"] == 9
+    cloud.forbid_read = True
+    args.output = tmp_path / "unreadable.pdf"
+    with pytest.raises(CatalogError, match="403"):
+        domain_cli.run(args)
+    assert not args.output.exists()
+
+
+def test_native_entry_group_and_dataset_verify_together_after_restore(tmp_path):
+    # Join the existing HTTP fixtures at the same routing boundary as the Google APIs.
+    catalog = Catalog()
+
+    class GroupCloud(Cloud):
+        def request(self, method, url, **kwargs):
+            if urlsplit(url).hostname == "bigquery.googleapis.com":
+                return super().request(method, url, **kwargs)
+            step = dict(method=method, url=url, body=kwargs.get("json"))
+            resource = catalog.request(self, step, missing=True)
+            return Reply(resource or {}, 200 if resource is not None else 404)
+
+    session = GroupCloud()
+    store = DomainStore(tmp_path / "workspace.db")
+    project = "my-project"
+    Workflow(store.path.parent).configure(project=project, location=REGION, allowed_projects=[project], writes_enabled=True)
+    updated = {}
+    for domain in ("alpha", "beta"):
+        store.request_domain(domain, domain.title(), description=f"Scope for {domain}.")
+        store.domain_action(domain, "add", 1, {"kind":"glossary", "id":"shared", "title":"Shared term",
+                            "description":f"Definition for {domain}."})
+        plan = import_google(store, domain, project, REGION, scope_mode="entry_group")
+        updated[domain] = import_google(store, domain, project, REGION, scope_mode="entry_group",
+                                       confirmation=plan["confirmation"], session=session)
+    restored = DomainStore(tmp_path / "clean.db")
+    restore_google(restored, updated["alpha"], session=session)
+    assert not restored.open_domain("alpha")["domain"]["binding"]
+    args = dict(status="pending", kind="glossary", session=session)
+    page = read_google_domain_content(restored, "alpha", **args)
+    assert len(page["rows"]) == 1 and page["rows"][0]["description"] == "Definition for alpha."
+    assert page["entry_group_uid"] == updated["alpha"]["entry_group_uid"]
+    assert page["catalog_index"]["verified_counts"] == {"pending":2, "approved":0}
+    entry = page["rows"][0]["catalog_entry"]
+    assert entry.startswith(page["catalog_index"]["entry_group"] + "/entries/")
+    with pytest.raises(ValueError, match="selected domain"):
+        read_google_domain_content(restored, "alpha", receipt=updated["beta"], **args)
+    no_registration = DomainStore(tmp_path / "other.db")
+    no_registration.request_domain("alpha", "Unrelated workspace")
+    with pytest.raises(ValueError, match="not registered"):
+        read_google_domain_content(no_registration, "alpha", receipt=updated["alpha"], **args)
+    pdf, info = domain_report_from_source(restored, "alpha", approval_filter="pending_changes", source="google", session=session)
+    assert info["google_snapshot"]["catalog_index"] == page["catalog_index"]
+    assert "Definition for alpha." in " ".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
+    # The other domain remains readable when an entry in this group is modified independently.
+    catalog.resources[entry]["entrySource"]["displayName"] = "Incorrect native data"
+    with pytest.raises(CatalogError, match="differs"):
+        read_google_domain_content(restored, "alpha", **args)
+    assert read_google_domain_content(store, "beta", **args)["rows"][0]["description"] == "Definition for beta."

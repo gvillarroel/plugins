@@ -171,10 +171,10 @@ def test_published_tree_retries_iam_loads_once_and_preserves_identifiers(workspa
     cloud.forbid_binding = True
     with pytest.raises(CatalogError, match="403"):
         import_google(store, "padre", PROJECT, REGION, session=cloud, **parent)
-    assert len(cloud.datasets) == len(cloud.jobs) == 1
+    assert len(cloud.datasets) == 1 and len(cloud.jobs) == 3
     cloud.forbid_binding = False
     first = import_google(store, "padre", PROJECT, REGION, session=cloud, **parent)
-    assert first["mode"] == "published" and len(cloud.datasets) == len(cloud.jobs) == 1
+    assert first["mode"] == "published" and len(cloud.datasets) == 1 and len(cloud.jobs) == 3
     assert store.open_domain("padre")["hierarchy"]["subdomains"] == [{"id": "hijo", "title": "Hijo"}]
     previous_writes = len(cloud.writes)
     again = import_google(store, "padre", PROJECT, REGION, session=cloud, **parent)

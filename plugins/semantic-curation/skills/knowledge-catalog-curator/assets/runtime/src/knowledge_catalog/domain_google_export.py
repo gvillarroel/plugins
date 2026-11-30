@@ -99,7 +99,7 @@ def ontology_rows(common, bundles):
     return result
 
 
-def _rows(store, domain_id, *, include_ontologies=False, include_support=False):
+def _rows(store, domain_id, *, include_ontologies=False, include_support=False, include_editorial=False):
     from .domain_glossary_support import glossary_support_rows
     from .domain_ontology import current_ontology_models, ontology_document_versions
 
@@ -111,10 +111,7 @@ def _rows(store, domain_id, *, include_ontologies=False, include_support=False):
         for item in snapshot["items"]:
             items.append({**common, **{f["name"]: item[f["name"]] for f in ASSESSMENT_SCHEMA if f["name"] in item}})
         docs = conn.execute(
-            """SELECT d.* FROM domain_documents d WHERE d.domain_id=? AND (
-                            d.current=1 OR EXISTS (SELECT 1 FROM semantic_evidence e
-                            WHERE e.domain_id=d.domain_id AND e.source_id=d.source_id AND e.sha256=d.sha256))
-                            ORDER BY d.source_id,d.sha256""",
+            """SELECT d.* FROM domain_documents d WHERE d.domain_id=? ORDER BY d.source_id,d.sha256""",
             (domain_id,),
         )
         versions = {(d["source_id"], d["sha256"]): d for d in docs}
@@ -141,6 +138,10 @@ def _rows(store, domain_id, *, include_ontologies=False, include_support=False):
             result += (ontology_rows(common,current_ontology_models(conn,domain_id)),)
         if include_support:
             result += ([{**common,**r} for r in support],)
+        if include_editorial:
+            from .domain_google_editorial import content_rows, history_rows
+
+            result += (content_rows(conn, store, domain), history_rows(conn, domain))
         return result
 
 
@@ -207,21 +208,30 @@ def _load(files, project, location, dataset, table, rows, schema, stamp):
 
 
 def google_package(store, domain_id, project, location, *, google_domain_id=None, owner_name=None,
-                   include_published_projection=False):
+                   include_published_projection=False, scope_mode="data_domain", native_entries=False):
     """Build the trusted REST requests and data bytes from one consistent local revision."""
-    domain, items, docs, ontologies, support = _rows(store,domain_id,include_ontologies=True,include_support=True)
+    from . import domain_google_editorial as editorial
+
+    domain, items, docs, ontologies, support, content, history = _rows(
+        store, domain_id, include_ontologies=True, include_support=True, include_editorial=True)
     target_id = google_domain_id or (domain["binding"].rsplit("/", 1)[1] if domain["binding"] else domain_id)
     parent = f"projects/{project}/locations/{location}"
     binding = validate_binding(f"{parent}/dataDomains/{target_id}")
-    if domain["binding"] and binding != domain["binding"]:
+    if scope_mode not in {"data_domain", "entry_group"}:
+        raise ValueError("Select data_domain or entry_group as the Google scope.")
+    if scope_mode == "entry_group" and google_domain_id:
+        raise ValueError("A Google DataDomain ID applies only to the data_domain scope.")
+    if scope_mode == "data_domain" and domain["binding"] and binding != domain["binding"]:
         raise ValueError("The destination must match the Google domain already linked to this workspace.")
     if owner_name is not None:
         owner_name = _string(owner_name, "owner", 200, True)
-    identity = [binding, domain, items, docs]
+    scope = binding if scope_mode == "data_domain" else {"entry_group": parent, "editorial_domain": domain_id}
+    identity = [scope, domain, items, docs]
     if ontologies:
         identity.append(ontologies)
     if support:
         identity.append({"glossary_support_v1":support})
+    identity.append({editorial.TABLE: content, editorial.HISTORY: history})
     if include_published_projection:
         from . import domain_google_projection as projection
 
@@ -244,6 +254,8 @@ def google_package(store, domain_id, project, location, *, google_domain_id=None
         tables["ontologies"] = _load(files, project, location, dataset, "ontologies", ontologies, ONTOLOGY_SCHEMA, stamp)
     if support:
         tables["glossary_support_v1"] = _load(files,project,location,dataset,"glossary_support_v1",support,GLOSSARY_SUPPORT_SCHEMA,stamp)
+    for name, rows, schema in ((editorial.TABLE, content, editorial.SCHEMA), (editorial.HISTORY, history, editorial.HISTORY_SCHEMA)):
+        tables[name] = _load(files, project, location, dataset, name, rows, schema, stamp)
     if include_published_projection:
         from .domain_google_restore import decode_ontology_rows
 
@@ -269,7 +281,10 @@ def google_package(store, domain_id, project, location, *, google_domain_id=None
         )
     plan = {
         "mode": "offline",
+        "scopeMode": scope_mode,
+        "nativeEntries": scope_mode == "entry_group" or bool(native_entries),
         "sourceDomain": domain,
+        "editorial_content_version": editorial.VERSION,
         "sha256": fingerprint,
         "gates": {
             "currentRevisionPublished": domain["status"] == "published"
@@ -295,7 +310,7 @@ def google_package(store, domain_id, project, location, *, google_domain_id=None
                 {
                     "datasetReference": {"projectId": project, "datasetId": dataset},
                     "location": location,
-                    "labels": {"kc_domain": domain_id, "kc_snapshot": stamp,
+                    "labels": {"kc_domain": domain_id, "kc_snapshot": stamp, "kc_editorial": editorial.VERSION,
                                **({"kc_ontology": "v1"} if ontologies else {}),
                                **({"kc_glossary_support":"v1"} if support else {}),
                                **({"kc_projection": projection.VERSION} if include_published_projection else {})},
@@ -310,16 +325,27 @@ def google_package(store, domain_id, project, location, *, google_domain_id=None
             "verify": _request("GET", f"{remote}/bindings/{binding_id}"),
         },
     }
+    if scope_mode == "entry_group":
+        from .domain_google_group import group_plan
+
+        plan["targetEntryGroup"] = group_plan(domain_id,domain["revision"],project,location,stamp,dataset)
+        plan.pop("targetDomain")
+        plan.pop("dataDomainBinding")
+        plan["gates"].pop("ownerContactProvided")
+        plan["gates"].pop("verifiedLocalGoogleUid")
+    plan["resource"] = resource
     if include_published_projection:
         plan["published_projection"] = manifest
     plan["confirmation"] = hashlib.sha256(
         _bytes(
             {
                 "content": fingerprint,
-                "domain": plan["targetDomain"],
+                "scope": scope_mode,
+                "native_entries": plan["nativeEntries"],
+                "domain": plan.get("targetDomain") or plan["targetEntryGroup"],
                 "dataset": plan["dedicatedDataset"],
                 "tables": plan["tables"],
-                "assignment": plan["dataDomainBinding"],
+                "assignment": plan.get("dataDomainBinding"),
                 **({"published_projection":manifest} if include_published_projection else {}),
                 "files": {name: hashlib.sha256(content).hexdigest() for name, content in files.items()},
             }
@@ -329,14 +355,17 @@ def google_package(store, domain_id, project, location, *, google_domain_id=None
 
 
 def export_google(store, domain_id, project, location, output, *, google_domain_id=None, owner_name=None,
-                  include_published_projection=False):
+                  include_published_projection=False, scope_mode="data_domain", native_entries=False):
     """Generate a ZIP atomically under a new filename. All operations in its plan are offline descriptions."""
     plan, files = google_package(
         store, domain_id, project, location, google_domain_id=google_domain_id, owner_name=owner_name,
-        include_published_projection=include_published_projection,
+        include_published_projection=include_published_projection, scope_mode=scope_mode, native_entries=native_entries,
     )
     files["plan.json"] = _bytes(plan, pretty=True)
-    files["README.md"] = (GUIDE + (PROJECTION_GUIDE if include_published_projection else "")).encode()
+    guide = GROUP_GUIDE if scope_mode == "entry_group" else GUIDE
+    if native_entries and scope_mode == "data_domain":
+        guide += "\nThis plan includes the native editorial entry index. Apply it with `--native-entries`.\n"
+    files["README.md"] = (guide + (PROJECTION_GUIDE if include_published_projection else "")).encode()
     output = Path(output).expanduser().absolute()
     output.parent.mkdir(exist_ok=True, parents=True)
     # Same-volume hard linking provides exclusive, atomic publication on both Windows and POSIX.
@@ -356,13 +385,23 @@ def export_google(store, domain_id, project, location, output, *, google_domain_
         "mode": "offline",
         "items": plan["tables"]["items"]["rows"],
         "document_versions": plan["tables"]["documents"]["rows"],
-        "target": plan["targetDomain"]["check"]["url"].removeprefix(KC + "/"),
+        "scope_mode": scope_mode,
+        "target": plan["targetEntryGroup"]["name"] if scope_mode == "entry_group" else plan["targetDomain"]["check"]["url"].removeprefix(KC + "/"),
         "proposed_dataset": plan["dedicatedDataset"]["create"]["body"]["datasetReference"]["datasetId"],
         "confirmation": plan["confirmation"],
         "gates": plan["gates"],
         **({"planned_projection":plan["published_projection"]} if include_published_projection else {}),
     }
 
+
+GROUP_GUIDE = """# Synchronize a domain through a Knowledge Catalog entry group
+
+The plan identifies the dedicated entry group, dataset and editorial revision. Verify those three destinations
+before applying the confirmation with `kc domains import-google --scope-mode entry_group`. Each revision has a
+dedicated group and a dedicated BigQuery dataset. The receipt records the Google group UID and dataset creation
+time. The editorial content table contains approved and pending values. The history table preserves approval
+decisions and archived values for restoration. Keep the receipt to verify or restore this revision.
+"""
 
 PROJECTION_GUIDE = """
 ## Optional published ontology table
@@ -379,7 +418,7 @@ GUIDE = """# Import a domain revision into Google Cloud
 
 The ZIP contains the proposed destinations and REST requests in `plan.json`. Each NDJSON file stores one UTF-8 record per line. Each sourced class, category and term identifies a document version by its SHA-256 digest, passage locator and quotation. The documents table preserves the cited passages when a newer version of a source is captured.
 
-1. Verify the domain, revision, owner and destination in the plan. Check the operator's authorization, the current revision and the `currentRevisionPublished` and `projectAndLocationWriteEnabled` gates. Prepare a new plan if the revision changes. Use the approved gcloud identity for REST calls.
+1. Verify the domain, revision, owner and destination in the plan. Check the operator's authorization, the current revision and the `projectAndLocationWriteEnabled` gate. Draft and published snapshots keep their per-record approval states. Query `editorial_content_v1` by `domain_id`, `revision` and `approval_status`. A proposed edit or deletion preserves the last approved version alongside its pending row. The `editorial_history_v1` table supports restoring the approval decisions. Prepare a new plan if the revision changes. Use the configured gcloud identity for REST calls.
 2. Read `targetDomain.check`. For an existing domain, compare its UID with its local binding or creation receipt. For a new domain, verify the owner and parent. A 404 means the domain is absent. A 403 leaves its existence unresolved. In that case a confirmed plan permits validating the create-only request and then requesting the exact ID. Stop on a 409 conflict. Before loading any data, read the created domain and verify its UID against the successful creation operation.
 3. Check the dedicated dataset before creating it. A new dataset requires a 404 followed by successful creation. Stop on a conflict. To resume, compare the project, location, dataset ID, creation time and labels with the original creation receipt. Each domain revision has a dedicated dataset.
 4. For each nonempty table, send the exact multipart bytes to the load URL, using the plan's Content-Type and the operator's bearer token. An empty table uses `tables.insert`. On a retry, look up the job ID and verify its destination. Wait for DONE and inspect errorResult. Verify the schema and row count with `tables.get` and the location with `datasets.get`.

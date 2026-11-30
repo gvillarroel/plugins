@@ -330,6 +330,7 @@ class GoogleImport:
             "parent_uid": self.parent_uid,
             "assignment": assignment["name"],
             "assignment_uid": assignment["uid"],
+            "editorial_content_version": self.plan["editorial_content_version"],
             "tables": urls,
             "resource": self.plan["dataDomainBinding"]["resource"],
             **({"published_projection":self.plan["published_projection"]} if "published_projection" in self.plan else {}),
@@ -344,6 +345,10 @@ class GoogleImport:
             },
             "example": self.domain["example"],
         }
+        if self.plan.get("nativeEntries"):
+            from .domain_google_entries import sync_native_entries
+
+            result["native_entries"] = sync_native_entries(self.session, receipt=result)
         with self.store._transaction(write=True) as conn:
             self.current(conn)
             if not self.domain["binding"]:
@@ -438,22 +443,26 @@ def import_google(
     owner_name=None,
     confirmation=None,
     include_published_projection=False,
+    scope_mode="data_domain",
+    native_entries=False,
     session=None,
 ):
     plan, files = google_package(
         store, domain_id, project, location, google_domain_id=google_domain_id, owner_name=owner_name,
-        include_published_projection=include_published_projection,
+        include_published_projection=include_published_projection, scope_mode=scope_mode, native_entries=native_entries,
     )
-    target = plan["targetDomain"]["check"]["url"].removeprefix(KC + "/")
+    target = plan["targetEntryGroup"]["name"] if scope_mode == "entry_group" else plan["targetDomain"]["check"]["url"].removeprefix(KC + "/")
     if confirmation is None:
         return {
             "mode": "preview",
+            "scope_mode": scope_mode,
+            "native_entries": plan["nativeEntries"],
             "domain_id": domain_id,
             "revision": plan["sourceDomain"]["revision"],
             "confirmation": plan["confirmation"],
             "target": target,
             "gates": plan["gates"],
-            "resource": plan["dataDomainBinding"]["resource"],
+            "resource": plan["resource"],
             "rows": {k: v["rows"] for k, v in plan["tables"].items()},
             **({"planned_projection":plan["published_projection"]} if include_published_projection else {}),
         }
@@ -468,11 +477,14 @@ def import_google(
             return {**json.loads(previous[0]), "mode": "previously_published"}
     if confirmation != plan["confirmation"]:
         raise ValueError("The digest does not match the current content, owner or destination.")
-    if not all(plan["gates"][key] for key in ("currentRevisionPublished", "projectAndLocationWriteEnabled")):
-        raise ValueError(
-            "Publish the editorial revision and enable writes for this project and location."
-        )
-    client = GoogleImport(
+    if not plan["gates"]["projectAndLocationWriteEnabled"]:
+        raise ValueError("Configure the project and location and enable writes before synchronizing the domain.")
+    importer = GoogleImport
+    if scope_mode == "entry_group":
+        from .domain_google_group import GoogleGroupImport
+
+        importer = GoogleGroupImport
+    client = importer(
         store, plan, files, project, location, session or domain_provider.google_session(project)
     )
     return client.run()

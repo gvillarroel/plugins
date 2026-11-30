@@ -5,6 +5,8 @@ description: "Navigate the Knowledge Catalog plugin's native domain workspace an
 
 # Knowledge Catalog Domains
 
+For an authenticated Google read, call `read_google_domain_content(domain_id, expected_revision, status="pending", kind="context")`. Use `status="approved"` for effective approved values. Inspect the Google resource and revision in the response. For an export sourced from that snapshot, use `export_domain_report` with `source="google"`, the same domain ID and revision.
+
 ## Review and export one domain
 
 1. Open the domain by ID. Read its revision, pending definition count and context counts. The domain's publication state and the approval of individual records answer different questions.

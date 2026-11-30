@@ -325,7 +325,7 @@ def _item(story, row, index, sources, detailed):
         story.append(_p("The recorded content version changed. The available fields have the same values.", "small"))
 
 
-def build_change_report(snapshot, *, detailed=False):
+def build_change_report(snapshot, *, detailed=False, google_table=None):
     from .domain_approval import snapshot_approval_delta
 
     review = content_review(snapshot)
@@ -349,7 +349,7 @@ def build_change_report(snapshot, *, detailed=False):
     stream = BytesIO()
     doc = _Report(stream, leftMargin=LEFT, rightMargin=LEFT, topMargin=52, bottomMargin=52,
                   pagesize=(PAGE_W, PAGE_H), invariant=True, lang="en", author="Knowledge Catalog",
-                  title=f"{domain['title']} | Pending changes")
+                  title=f"{domain['title']} | Pending changes", subject=google_table)
 
     def frame(c, report):
         c.saveState()
@@ -357,7 +357,7 @@ def build_change_report(snapshot, *, detailed=False):
         c.rect(LEFT, PAGE_H - 32, 12, 3, fill=1, stroke=0)
         c.setFont(BOLD, 8)
         c.setFillColor(INK)
-        c.drawString(LEFT + 18, PAGE_H - 33, "KNOWLEDGE CATALOG")
+        c.drawString(LEFT + 18, PAGE_H - 33, "GOOGLE KNOWLEDGE CATALOG" if google_table else "KNOWLEDGE CATALOG")
         c.setFont(FONT, 8)
         c.drawRightString(PAGE_W - LEFT, PAGE_H - 33, _short(f"{domain['title']} · Pending changes", 320, FONT, 8))
         c.setStrokeColor(RULE)

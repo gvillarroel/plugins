@@ -5,6 +5,8 @@ description: Open the English Knowledge Catalog workspace in Codex, Claude or Ch
 
 # Knowledge Catalog Domains
 
+For an authenticated Google read, call `read_google_domain_content(domain_id, expected_revision, status="pending", kind="context")`. Use `status="approved"` for effective approved values. Inspect the Google resource and revision in the response. For an export sourced from that snapshot, use `export_domain_report` with `source="google"`, the same domain ID and revision.
+
 For the pending definition and context counts, call `review_domain_content` at the selected revision. Follow the [review and export steps](../kc-knowledge-catalog-domains/SKILL.md#review-and-export-one-domain) to approve selected records or export a PDF containing just the proposed changes.
 
 When working in the Semantic Curation plugin, use its editable [domain workspace instructions](../kc-knowledge-catalog-domains/SKILL.md). Desktop MCP clients can read the same instructions at `kc://skills/kc-knowledge-catalog-domains/SKILL.md`.

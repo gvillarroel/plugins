@@ -149,6 +149,7 @@ try {
   const statusCalls = [];
   let preparedArchive;
   const reportCalls = [];
+  let snapshotReport;
   const ontologyExportCalls = [];
   let ontologyArchiveFault;
   const reportStarted = deferred(), releaseReport = deferred();
@@ -199,7 +200,20 @@ try {
       creation = { ...creation, status: "created", done: true };
       return { content: [], structuredContent: creation };
     }
-    const result = await client.callTool(params);
+    const cloudReport = params.name === "export_domain_report" && params.arguments.source === "google";
+    if (cloudReport) assert.deepEqual(params.arguments, {
+      domain_id:"soporte", expected_revision:support.domain.revision, source:"google",
+    });
+    const result = cloudReport ? structuredClone(snapshotReport) : await client.callTool(params);
+    if (!snapshotReport && params.name === "export_domain_report" && !result.isError && params.arguments.domain_id === "soporte") {
+      snapshotReport = structuredClone(result);
+      Object.assign(snapshotReport.structuredContent, {source:"google", google_snapshot:{
+        domain_id:"soporte", revision:support.domain.revision, origin:"verified_bigquery_table",
+      }});
+    }
+    if (snapshotReport && params.name === "open_domain" && result.structuredContent?.domain.id === "soporte") {
+      result.structuredContent.domain.google_snapshot_revision = support.domain.revision;
+    }
     if (params.name === "export_domain_ontology" && !result.isError) {
       ontologyExportCalls.push(params.arguments);
       if (ontologyArchiveFault === "legacy") delete result.structuredContent.includes_documents;
@@ -421,6 +435,9 @@ try {
   await dialog.waitFor({ state: "hidden" });
   await select(supportTitle);
   await app.getByText(supportSourceLabel, { exact: true }).waitFor();
+  // The registered snapshot still matches this workspace revision.
+  assert.equal(await inspector.getByLabel("Report source").inputValue(), "google");
+  await inspector.getByLabel("Report source").selectOption("workspace");
   const changeParent = async (id) => {
     await inspector.getByRole("button", { name: "Governance" }).click();
     await app.getByRole("button", { name: "Update", exact: true }).click();
@@ -744,6 +761,19 @@ try {
   assert.equal(preparedArchive.approval_filter,"pending_changes");
   await dialog.getByRole("button",{name:"Close"}).click();
   await runCommand("/domain soporte");
+  assert.equal(await inspector.getByLabel("Report source").inputValue(), "workspace");
+  await inspector.getByLabel("Report source").selectOption("google");
+  await inspector.getByRole("button",{name:"Export PDF report", exact:true}).click();
+  const googleNotice = "Google Knowledge Catalog · revision " + support.domain.revision +
+    ". Current workspace revision " + (pendingRevision + 2) + ".";
+  await dialog.getByText(googleNotice,{exact:true}).waitFor();
+  assert.equal(reportCalls.at(-1).expected_revision, support.domain.revision);
+  await dialog.getByRole("button",{name:"Close"}).click();
+  // A pinned historical cloud artifact also opens from a conversational result.
+  await page.evaluate(result => window.deliverCatalogResult(result), snapshotReport);
+  await dialog.getByText(googleNotice,{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Close"}).click();
+  await inspector.getByLabel("Report source").selectOption("workspace");
   await runCommand("/sources");
   await app.getByRole("button", { name: "Discover documents", exact: true }).click();
   const seed = "https://docs.example.org/guides/";

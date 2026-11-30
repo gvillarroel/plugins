@@ -78,3 +78,40 @@ kc domains import-google DOMAIN_ID --project PROJECT --location REGION --owner-n
 After reviewing the destination and contents, an authorized operator runs the import with `--confirm DIGEST`. Import the parent first for linked domains. The importer verifies the Google identities, data and assignment. Save the confirmed JSON result for each domain as its own receipt.
 
 To restore to a different workspace, run `kc --home DIRECTORY domains restore-google --receipt receipt.json` with read access to the domain, its assignment and both BigQuery tables. The target ID must be available in the directory. Restore verifies the UIDs, table contents, citations and relationships before saving the revision atomically. Connect Claude or ChatGPT to that workspace to explore it.
+
+## Store and query editorial content in Google
+
+Choose one domain ID, one Google project and one region. A revision can be synchronized while its content is still under review. The importer preserves the editorial state and the exact value of each approved or proposed record.
+
+| Google resource | What it contains |
+| --- | --- |
+| Entry group | One immutable domain revision, identified by its Google UID, domain ID, revision and snapshot labels. |
+| Entry and required editorial aspect | One version per content key and approval state. The aspect stores the category, label, change, content fingerprint and value. A large value uses compression or ordered child entries under the same parent, domain and approval state. The reader verifies the parts and reassembles the full value. |
+| Dedicated BigQuery dataset | The complete values, source passages and versions, evidence, ontology relationships and approval history for this revision. The receipt pins the dataset creation time, row counts and hashes. |
+
+Use the native entry-group scope for a project without a Google Cloud organization. A project attached to an organization can also use a formal DataDomain and a DataDomainBinding. Access to the catalog and access to the data follow their respective IAM policies. Use group and dataset IAM when users need different access across domains. An approval-status filter selects records within the reader's existing permissions.
+
+```sh
+kc domains import-google DOMAIN_ID --project PROJECT --location REGION --scope-mode entry-group
+kc domains import-google DOMAIN_ID --project PROJECT --location REGION --scope-mode entry-group --confirm DIGEST
+kc domains read-google-content DOMAIN_ID --expected-revision N --status pending --kind context --include-values
+kc domains read-google-content DOMAIN_ID --expected-revision N --status approved --kind definition
+kc domains report DOMAIN_ID --expected-revision N --source google --approval-filter pending_changes --output pending.pdf
+```
+
+In Claude, ChatGPT or Codex, call `read_google_domain_content` with the same domain ID, revision and filters. Follow `next_offset` to page the result. Every cloud read reports the selected resource and revision. A pending modification keeps the previous approved value alongside the proposal. A pending deletion keeps the approved value alongside a deletion marker. An approved-only query continues to return the approved version until the decision changes.
+
+For SQL, bind the domain ID, revision and status as parameters and use the table named in that domain's receipt.
+
+```sql
+SELECT content_key, category, label, change, value_json
+FROM `PROJECT.DATASET.editorial_content_v1`
+WHERE domain_id = @domain_id AND revision = @revision AND approval_status = @status
+ORDER BY category, content_key
+```
+
+For ongoing synchronization, enable the worker for the selected domain and destination. A saved revision change marks that domain pending in the workspace, including while the worker is offline. Run `--once` from a scheduler or keep the process running with `--watch`. It retries incomplete uploads and records the revision whose values Google verified. A delayed upload is visible as a newer local revision when reading the previous Google snapshot.
+
+```sh
+python -m knowledge_catalog.domain_google_sync --home WORKSPACE --domain DOMAIN_ID --project PROJECT --location REGION --scope-mode entry_group --once
+```

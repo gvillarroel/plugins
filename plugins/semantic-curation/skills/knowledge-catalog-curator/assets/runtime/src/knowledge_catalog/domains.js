@@ -141,6 +141,7 @@
     width: 0,
     search: "",
     reportFilter: "approved",
+    reportSource: null,
     catalog: "Knowledge Catalog",
   };
   const fmt = new Intl.NumberFormat("en");
@@ -320,6 +321,7 @@
     model.proofPage = 0;
     model.selected = id;
     model.reportFilter = "approved";
+    model.reportSource = null;
     model.search = "";
     queueContext(null);
   }
@@ -909,6 +911,15 @@
       nav.prepend(button("Compare features", () => compareFeatures(), { icon: "taxonomy" }));
     box.append(nav);
     const exports = el("div", "actions report-actions");
+    const googleRevision = detail.domain.google_snapshot_revision;
+    const source = field("report-source", "Report source", {type:"select", value:reportSourceFor(d),
+      choices:[["workspace", "Workspace · r" + detail.domain.revision],
+               ["google", googleRevision ? "Google Knowledge Catalog · r" + googleRevision : "Google · no registered snapshot"]]});
+    const select = source.querySelector("select");
+    select.setAttribute("aria-label", "Report source");
+    select.options[1].disabled = !googleRevision;
+    select.addEventListener("change", () => { model.reportSource = select.value; });
+    exports.append(source);
     if (review) exports.append(pdfContentsField("report-filter"));
     exports.append(button("Export PDF report", () => exportDomainReport(), { icon: "download" }));
     box.append(exports);
@@ -3306,11 +3317,14 @@
     openDialog("Prepare Google Cloud plan", scopeOf(d), [
       field("project", "Target project", { value: binding[1], hint: "Configured project" }),
       field("location", "Target region", { value: binding[3], hint: "Configured region" }),
+      field("scope_mode", "Google catalog scope", {type:"select", choices:[
+        ["data_domain", "Data domain"], ["entry_group", "Entry group"]]}),
       field("owner_name", "Google owner’s name", { hint: "Optional when preparing the plan", limit: 200 }),
-    ], "Preview", async ({ project, location, owner_name }) => {
+    ], "Preview", async ({ project, location, owner_name, scope_mode }) => {
       const plan = await call("prepare_google_publication", {
         domain_id: d.id, expected_revision: d.revision,
         project: project || null, location: location || null, owner_name: owner_name || null,
+        ...(scope_mode === "entry_group" && {scope_mode}),
       });
       if (model.selected !== d.id || plan.domain_id !== d.id || plan.revision !== d.revision)
         throw Error("The domain revision has changed. Refresh the catalog.");
@@ -3324,7 +3338,7 @@
       ];
       if (!plan.gates.currentRevisionPublished) notes.push(el("p", "details", "Editorial publication pending."));
       if (!plan.gates.projectAndLocationWriteEnabled) notes.push(el("p", "details", "Google Cloud is read-only for this target."));
-      if (!plan.gates.ownerContactProvided) notes.push(el("p", "details", "Enter the owner’s name to prepare domain creation in Google Cloud."));
+      if (scope_mode !== "entry_group" && !plan.gates.ownerContactProvided) notes.push(el("p", "details", "Enter the owner’s name to prepare domain creation in Google Cloud."));
       showDownload("Google Cloud publication plan", scopeOf(d), plan, "application/zip", notes);
     });
   }
@@ -3339,11 +3353,20 @@
     const base = format === "pdf_with_specimens" ? "-specimen-review" : "-report";
     return base + editionInfo[filter].suffix + ".pdf";
   }
+  function reportSourceFor(d) {
+    return model.reportSource ?? (d.google_snapshot_revision === d.revision ? "google" : "workspace");
+  }
   async function exportDomainReport(received, format = "pdf") {
     const d = current()?.domain;
     if (!d) return message("Select a domain to export its report.", true);
     if (model.busy) return;
-    if (received && (received.domain_id !== d.id || received.revision !== d.revision))
+    const google = received ? received.source === "google" : reportSourceFor(d) === "google";
+    const revision = google ? (received?.revision ?? d.google_snapshot_revision) : d.revision;
+    const sameGoogleSnapshot = file => file.source === "google" && file.google_snapshot?.domain_id === d.id &&
+      file.google_snapshot.revision === revision && file.google_snapshot.origin === "verified_bigquery_table";
+    if (google && (!Number.isSafeInteger(revision) || revision < 1 || (received && !sameGoogleSnapshot(received))))
+      return message("Select a verified Google snapshot for this domain.", true);
+    if (received && (received.domain_id !== d.id || received.revision !== revision))
       return message("This export belongs to an earlier domain revision. Export it again from the current domain.", true);
     const ticket = model.epoch;
     const inScope = () => ticket === model.epoch && model.selected === d.id && current()?.domain.revision === d.revision;
@@ -3351,7 +3374,7 @@
     const glossary = format === "glossary_zip";
     const specimen = format === "pdf_with_specimens";
     const filter = glossary ? null : (received ? received.approval_filter || "approved" : model.reportFilter);
-    const prefix = d.id + "-r" + d.revision;
+    const prefix = d.id + "-r" + revision;
     const suffix = reportSuffix(format, filter);
     if (!suffix || (received && received.filename !== prefix + suffix)) {
       setBusy(false);
@@ -3361,17 +3384,19 @@
     message("Preparing " + title.toLowerCase() + " for " + d.title + "…");
     try {
       const file = received?.content_base64 ? received :
-        await call("export_domain_report", { domain_id: d.id, expected_revision: d.revision,
+        await call("export_domain_report", { domain_id: d.id, expected_revision: revision, ...(google && {source:"google"}),
           ...(format !== "pdf" && {format}), ...(filter && filter !== "approved" && {approval_filter:filter}) });
       if (!inScope()) return;
       const delivered = glossary ? null : file.approval_filter || "approved";
       const regenerated = filter === "all" && !received?.content_base64 && delivered === "pending_changes";
-      if (file.domain_id !== d.id || file.revision !== d.revision ||
+      if (file.domain_id !== d.id || file.revision !== revision || (google && !sameGoogleSnapshot(file)) ||
           (delivered !== filter && !regenerated) || file.filename !== prefix + reportSuffix(format, delivered))
         throw Error("The report belongs to a different domain or revision. Refresh the catalog and try again.");
       const notes = delivered && file.approval_filter ? [el("p", "details", editionInfo[delivered].description)] : [];
+      if (google) notes.push(el("p", "details", "Google Knowledge Catalog · revision " + revision +
+        (d.revision > revision ? ". Current workspace revision " + d.revision + "." : ".")));
       if (regenerated) notes.push(el("p", "details", "The original combined file was unavailable. This download contains the pending changes for this revision."));
-      showDownload(title, scopeOf(d), file,
+      showDownload(title, scopeOf({...d, revision}), file,
         glossary ? "application/zip" : "application/pdf", notes, inScope);
       message();
     } catch (error) {
