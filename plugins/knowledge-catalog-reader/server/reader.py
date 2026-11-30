@@ -377,6 +377,8 @@ async def consumption(call, reference, project=None, revision=None, status="appr
             scope["project"] = domain["project"]
         if cloud:
             record["read_record"] = _tool("read_catalog_record", scope, server="knowledge-catalog-reader")
+            if category == "analysis" and not deleted:
+                record["read_graph"] = _tool("read_catalog_graph", scope, server="knowledge-catalog-reader")
         if pins:
             read = {**scope, "citation_index": 0}
             record["read_citation"] = _tool("read_catalog_citation", read, server="knowledge-catalog-reader")
@@ -408,6 +410,9 @@ async def consumption(call, reference, project=None, revision=None, status="appr
     result["next_page"] = None
     if direct:
         result.update(backend="gcloud", domain=domain)
+        result["read_assets"] = _tool("list_catalog_assets", {"reference": domain["reference"],
+                                     "project": domain["project"], "revision": page_revision},
+                                     server="knowledge-catalog-reader")
         if directory.summary.get("complete") is False:
             result.update(directory.summary)
         result.pop("newer_local_revision")

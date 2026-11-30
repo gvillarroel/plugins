@@ -8,6 +8,7 @@ from mcp.types import ToolAnnotations
 
 from mentions import register_mentions
 from citations import read_citation
+from assets import catalog_assets
 from compact import json_tool
 from documents import read_record_document
 from records import read_catalog_value
@@ -69,6 +70,21 @@ def create_server(*, connector=None, **settings):
         read_upstream = server.get_context().request_context.lifespan_context
         return await read_record_document(read_upstream, reference, content_key, citation_index, revision,
                                           status, origin, project, offset, limit)
+
+    @json_tool(server, title="List a domain's Google assets", annotations=read, meta={**CARD_META, **security})
+    async def list_catalog_assets(reference: str, project: str | None = None, revision: int | None = None,
+                                  limit: int = 25, offset: int = 0) -> dict[str, Any]:
+        """List verified BigQuery tables for one domain revision, with metadata URLs and approval semantics."""
+        read_upstream = server.get_context().request_context.lifespan_context
+        return await catalog_assets(read_upstream, reference, project, revision, limit, offset)
+
+    @json_tool(server, title="Read the domain ontology graph", annotations=read, meta={**CARD_META, **security})
+    async def read_catalog_graph(reference: str, content_key: str, revision: int, status: str,
+                                 origin: str = "google", project: str | None = None) -> dict[str, Any]:
+        """Follow an analysis record's read_graph to view its connected, witnessed RDF schema and review state."""
+        from graphs import read_catalog_graph as project_analysis
+        read_upstream = server.get_context().request_context.lifespan_context
+        return await project_analysis(read_upstream, reference, content_key, revision, status, origin, project)
 
     register_mentions(server, find_catalog_domains, security)
     register_card(server)

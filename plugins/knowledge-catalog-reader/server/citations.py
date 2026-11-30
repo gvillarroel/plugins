@@ -34,8 +34,9 @@ async def _document_match(call, pin):
     quote, locator = pin.get("quote"), pin.get("locator")
     if not args or not quote or not locator:
         return {"state": "no_pinned_quotation"}
-    scope = ({"origin": "google_snapshot", "revision": args["expected_revision"]} if direct else
-             {"origin": "editorial_workspace", "workspace_revision": args["expected_revision"]})
+    if direct:
+        return await call("read_domain_witness", {**args, "quote": quote, "locator": locator})
+    scope = {"origin": "editorial_workspace", "workspace_revision": args["expected_revision"]}
     scope.update(source_id=args["source_id"], sha256=args["sha256"], locator=locator)
     offset, length = 0, None
     tail, last_end, match, saw_locator = "", None, None, False
@@ -49,8 +50,6 @@ async def _document_match(call, pin):
                 return {**scope, "state": state}
             raise
         length = _fragments(page, args, offset, length)
-        if direct and page.get("document_table"):
-            scope["document_table"] = page["document_table"]
         for part in page["passages"]:
             if part["locator"] != locator:
                 continue

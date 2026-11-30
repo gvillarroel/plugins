@@ -8,6 +8,7 @@ import json
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from test_google_content import Documents, Source, snapshot, version
+from test_google_witness import Document as WitnessQuery
 from test_google_directory import API, CRM, DATAPLEX, binding, dataset, datasets_url, domains_url, error, group, groups_url, native, project
 from google_catalog import GoogleCatalog
 from main import create_server
@@ -99,6 +100,9 @@ class ConcurrentGoogle(API):
         if (project, operation) in self.deny:
             raise error()
         provider = home.documents if operation == "document" else home.content
+        if "INSTR(passage.text, @quote" in sql:
+            provider = WitnessQuery(home.documents.paragraphs)
+            provider.snapshot = home.snapshot
         return await provider.query(project, location, sql, parameters)
 
 
