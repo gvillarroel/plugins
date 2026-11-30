@@ -12,10 +12,13 @@ import re
 import shutil
 from urllib.parse import urlsplit
 
+from anyio import BrokenResourceError, ClosedResourceError, EndOfStream
 import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.exceptions import McpError
+from mcp.types import CONNECTION_CLOSED
 
 
 READ_TOOLS = frozenset({"list_domains", "open_domain", "review_domain_content", "read_google_domain_content"})
@@ -154,7 +157,7 @@ async def call_read(session, name, args):
 
 @asynccontextmanager
 async def connect():
-    """Keep every read in a request on the same initialized MCP session."""
+    """Open one authenticated upstream MCP session."""
     remote = hosted_settings()
     local = None if remote else await asyncio.to_thread(local_parameters)
     stack = AsyncExitStack()
@@ -186,3 +189,71 @@ async def connect():
         yield call
     finally:
         await stack.aclose()
+
+
+class _Connection:
+    """The transport's owner enters and exits all MCP task groups in the same task."""
+
+    def __init__(self, connector):
+        self.ready = asyncio.Event()
+        self.stop = asyncio.Event()
+        self.call = None
+        self.error = None
+        self.task = asyncio.create_task(self._run(connector))
+
+    async def _run(self, connector):
+        try:
+            async with connector() as call:
+                self.call = call
+                self.ready.set()
+                await self.stop.wait()
+        except Exception as exc:
+            self.error = exc
+        finally:
+            self.ready.set()
+
+
+@asynccontextmanager
+async def shared_connection(connector):
+    """Share a lazy upstream session in one host lifespan, never its query results."""
+    current = None
+    owners = set()
+    closing = False
+
+    async def read(name, args):
+        nonlocal current
+        for attempt in range(2):
+            if closing:
+                raise RuntimeError("The catalog reader is shutting down.")
+            # There is no await between selection and assignment. Concurrent reads share startup.
+            if current is None or current.task.done() or current.stop.is_set():
+                current = _Connection(connector)
+                owners.add(current.task)
+                current.task.add_done_callback(owners.discard)
+            connection = current
+            await connection.ready.wait()
+            if connection.error is not None:
+                raise connection.error
+            if connection.call is None:
+                raise RuntimeError("The catalog connection closed during startup.")
+            try:
+                return await connection.call(name, args)
+            except (BrokenResourceError, ClosedResourceError, EndOfStream, McpError) as exc:
+                if isinstance(exc, McpError) and exc.error.code != CONNECTION_CLOSED:
+                    raise
+                connection.stop.set()
+                if attempt:
+                    raise
+
+    try:
+        yield read
+    finally:
+        closing = True
+        if current is not None:
+            if current.ready.is_set():
+                current.stop.set()
+            else:
+                current.task.cancel()
+                current.ready.set()
+        if owners:
+            await asyncio.gather(*owners, return_exceptions=True)

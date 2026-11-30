@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 
@@ -62,12 +63,12 @@ class ClientBehavior(unittest.IsolatedAsyncioTestCase):
             yield AsyncMock(return_value={"domains": []})
 
         with patch.object(main, "connect", scoped_connection):
-            server = main.create_server()
-            tools = {tool.name: tool for tool in await server.list_tools()}
-            for tool in ("find_catalog_domains", "get_domain_consumption"):
-                self.assertEqual(tools[tool].outputSchema["type"], "object")
-            _, result = await server.call_tool("find_catalog_domains", {"query": "missing"})
-            self.assertEqual(result["domains"], [])
+            async with create_connected_server_and_client_session(main.create_server()) as client:
+                tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+                for tool in ("find_catalog_domains", "get_domain_consumption"):
+                    self.assertEqual(tools[tool].outputSchema["type"], "object")
+                result = await client.call_tool("find_catalog_domains", {"query": "missing"})
+                self.assertEqual(result.structuredContent["domains"], [])
 
     async def test_mutation_never_reaches_upstream(self):
         session = AsyncMock()
