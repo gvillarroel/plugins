@@ -234,6 +234,8 @@ def test_never_adopts_foreign_resources_and_read_denial_is_not_missing(workspace
             store, "padre", PROJECT, REGION, session=cloud, **confirmed(store, "padre", owner_name=None)
         )
     assert not cloud.writes
+    with store._transaction() as conn:
+        assert not conn.execute("SELECT 1 FROM google_import_receipts WHERE step LIKE 'completion-v1/%'").fetchone()
     cloud.forbid_read = False
     plan, _ = google_package(store, "padre", PROJECT, REGION, owner_name="Ana")
     resource = plan["targetDomain"]["check"]["url"].split("/v1/")[-1]

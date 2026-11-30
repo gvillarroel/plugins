@@ -175,7 +175,13 @@ def test_duplicate_locator_blocks_primary_and_secondary(domains):
     assert result["review_issues"][0]["reason"] == "locator_missing_or_ambiguous"
 
 
-def test_google_roundtrip_and_rejects_forged_quote(domains, tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy", [True, False])
+def test_google_roundtrip_and_rejects_forged_quote(domains, tmp_path, monkeypatch, legacy):
+    from knowledge_catalog import domain_google_completion
+    from knowledge_catalog.gcp import CatalogError
+
+    if legacy:
+        monkeypatch.setattr(domain_google_completion, "planned", lambda *args: False)
     monkeypatch.setattr(domain_create, "can_create", lambda *a: True)
     c = claim(domains)
     commit(domains, "rail", 3, [c])
@@ -198,6 +204,6 @@ def test_google_roundtrip_and_rejects_forged_quote(domains, tmp_path, monkeypatc
     rows[0]["witnesses"][0]["quote"] = "This is absent from the source."
     receipt["row_sha256"][table] = rows_digest(wire_row(GLOSSARY_SUPPORT_SCHEMA, r) for r in rows)
     fresh = DomainStore(tmp_path / "tampered.sqlite3")
-    with pytest.raises(ValueError, match="quotation_mismatch"):
+    with pytest.raises((ValueError, CatalogError), match="quotation_mismatch" if legacy else "completion marker"):
         restore_google(fresh, receipt, session=cloud)
     assert fresh.list_domains()["domains"] == []

@@ -98,8 +98,15 @@ class GoogleImport:
     def request(self, method, url, **kwargs):
         """Guard every Google mutation, including writes issued by the native index helper."""
         if method != "GET":
-            with self.store._transaction() as conn:
+            reserve = ("completionMarker" in self.plan and "validateOnly=true" not in url
+                       and not getattr(self, "_reserved_completion", False))
+            with self.store._transaction(write=reserve) as conn:
                 self.current(conn)
+                if reserve:
+                    domain_google_completion.reserve(conn, self.domain["id"], self.binding, self.dataset,
+                                                     self.plan["confirmation"])
+            if reserve:
+                self._reserved_completion = True
         return self.session.request(method, url, **kwargs)
 
     def call(self, step, *, missing=False, content=None):
@@ -548,7 +555,8 @@ def import_google(
         domain_home.claim(conn, domain_id, project, location)
         if "completionMarker" in plan:
             dataset = plan["resource"].rsplit("/", 1)[1]
-            domain_google_completion.reserve(conn, domain_id, target, dataset, confirmation)
+            if domain_google_completion.reserved(conn, domain_id, target, dataset):
+                domain_google_completion.reserve(conn, domain_id, target, dataset, confirmation)
     importer = GoogleImport
     if scope_mode == "entry_group":
         from .domain_google_group import GoogleGroupImport

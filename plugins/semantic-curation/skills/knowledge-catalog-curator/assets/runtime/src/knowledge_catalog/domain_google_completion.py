@@ -192,10 +192,11 @@ def publish(client, receipt):
     if remote is None:
         # An editor can advance the workspace after the inspected immutable data was saved.
         # The marker certifies only that earlier revision. It cannot write editorial content.
-        with client.store._transaction() as conn:
+        with client.store._transaction(write=True) as conn:
             owner(client.store, conn, client.domain, receipt)
             if not domain_create.can_create(client.store.path.parent, client.project, client.location):
                 raise ValueError("Writes are disabled for this project and location.")
+            reserve(conn, client.domain["id"], client.binding, client.dataset, receipt["confirmation"])
         try:
             google_request(client.session, {"method": "POST", "url": step["url"], "body": body})
         except GoogleHttpError as exc:
