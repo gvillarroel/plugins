@@ -1,5 +1,6 @@
 """Read a domain's registered Google snapshot and its editorial versions."""
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -270,6 +271,8 @@ def domain_report_from_source(store, domain_id, expected_revision=None, *, forma
         data, metadata = export_report(selected, domain_id, revision, format=format, approval_filter=approval_filter,
                                        google_table=origin["dataset"] + "/tables/" + origin["table"],
                                        google_location=origin["location"])
+        if portable_scope is not None:
+            metadata["artifact_sha256"] = hashlib.sha256(data).hexdigest()
     return data, {**metadata, "source": "google", "google_snapshot": origin}
 
 
@@ -279,4 +282,6 @@ def domain_ontology_from_source(store, domain_id, topic_id, expected_revision, *
 
     with _export_store(store, domain_id, expected_revision, source, receipt, session, portable_scope) as (selected, revision, origin):
         data, info = export_ontology_bundle(selected, domain_id, topic_id, revision, include_documents, google_snapshot=origin)
+        if portable_scope is not None:
+            info["artifact_sha256"] = hashlib.sha256(data).hexdigest()
     return data, {**info, "source": source, **({"google_snapshot": origin} if origin else {})}

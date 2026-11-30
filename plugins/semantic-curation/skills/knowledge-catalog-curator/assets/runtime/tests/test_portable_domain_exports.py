@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 from copy import deepcopy
 from io import BytesIO
 from zipfile import ZipFile
@@ -61,7 +62,10 @@ def test_mcp_downloads_use_portable_snapshot_without_inspecting_profile(workspac
                 assert origin["local_revision"] is origin["newer_local_revision"] is None
                 assert origin["confirmation_evidence"] == ("legacy_receipt_only" if legacy else "google_completion_marker")
                 assert origin["catalog_index"]["entry_group_uid"] == receipt["native_entries"]["entry_group_uid"]
-                return BytesIO(base64.b64decode(result.meta["content_base64"], validate=True))
+                data = base64.b64decode(result.meta["content_base64"], validate=True)
+                assert len(data) == result.structuredContent["size_bytes"]
+                assert hashlib.sha256(data).hexdigest() == result.structuredContent["artifact_sha256"]
+                return BytesIO(data)
             with monkeypatch.context() as patch:
                 def forbid_local(*args, **kwargs):
                     raise AssertionError("Portable export consulted the active profile")

@@ -109,6 +109,7 @@ active workspace can contain a domain with the same name in another project. Wit
 the result's `local_revision` is null because the export reads only Google. For the current publication
 protocol, Google verifies the confirmation against its completion marker. For older publications,
 `confirmation_evidence="legacy_receipt_only"` identifies the digest supplied by the publisher's receipt.
+Verify the downloaded PDF or ZIP against the result's `size_bytes` and `artifact_sha256`.
 
 To retain a local copy in a new directory, use
 `kc --home /path/to/fresh-profile domains restore-google --receipt /path/to/receipt.json`.
