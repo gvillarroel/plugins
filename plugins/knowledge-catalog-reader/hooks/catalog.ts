@@ -3,7 +3,7 @@ const PANE = "knowledge-catalog";
 const PAGE_SIZE = 5;
 const PROJECT = /^(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})$/;
 const LOCATION = /^[a-z][a-z0-9-]{0,62}$/;
-const HELP = "Use /catalog to open the domain map. Use /catalog-project PROJECT_ID [LOCATION] to browse a Google project.";
+const HELP = "Use /catalog to open the domain map. Use /catalog project PROJECT_ID [LOCATION] to browse a Google project.";
 
 interface Domain {
   id: string;
@@ -123,20 +123,17 @@ export function register(on) {
   const state = initialState();
   on("session.start", async ($, event, next) => {
     Object.assign(state, initialState(), { generation: state.generation + 1 });
-    await $.command.register({ name: "catalog", description: "Open the native Knowledge Catalog domain map" });
-    await $.command.register({ name: "catalog-project", description: "Select a GCP project for Knowledge Catalog", argumentHint: "[PROJECT_ID] [LOCATION]" });
+    await $.command.register({ name: "catalog", description: "Open the native Knowledge Catalog domain map", argumentHint: "[project [PROJECT_ID] [LOCATION]]" });
     return next(event);
   });
   on("command.run", { command: "catalog" }, async ($, event) => {
-    if (event.args?.trim()) return { text: HELP };
-    return await openPane($);
-  });
-  on("command.run", { command: "catalog-project" }, async ($, event) => {
     const args = event.args?.trim();
     if (!args) return await openPane($);
-    const [project, location = "", extra] = args.split(/\s+/);
+    const [action, project, location = "", extra] = args.split(/\s+/);
+    if (action !== "project" || extra) return { text: HELP };
+    if (!project) return await openPane($);
     const error = scopeError(project, location);
-    if (extra || error) return { text: error || HELP };
+    if (error) return { text: error };
     state.draftProject = project;
     state.draftLocation = location;
     const placement = await openPane($);

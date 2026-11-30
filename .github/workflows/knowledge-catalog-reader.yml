@@ -33,6 +33,29 @@ jobs:
       - run: echo "CLAUDE_CONFIG_DIR=$RUNNER_TEMP/catalog-claude" >> "$GITHUB_ENV"
       - run: claude plugin validate plugins/knowledge-catalog-reader --strict
       - run: claude plugin test plugins/knowledge-catalog-reader
+      - name: Check native command routing with the packaged skills loaded
+        env:
+          ANTHROPIC_BASE_URL: http://127.0.0.1:9
+          ANTHROPIC_API_KEY: offline-test
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 1
+          CLAUDE_CODE_MAX_RETRIES: 0
+          API_TIMEOUT_MS: 2000
+        run: |
+          python - <<'PY'
+          import json, os, subprocess, tempfile
+          from pathlib import Path
+          plugin = Path("plugins/knowledge-catalog-reader").resolve()
+          with tempfile.TemporaryDirectory() as cwd:
+              env = {**os.environ, "CLAUDE_CONFIG_DIR": str(Path(cwd) / "profile")}
+              for command, expected in [("/catalog", "native pane"), ("/catalog project invalid!", "valid GCP project")]:
+                  result = subprocess.check_output([
+                      "claude", "-p", command, "--plugin-dir", str(plugin), "--output-format", "json",
+                      "--no-session-persistence", "--max-turns", "1",
+                  ], cwd=cwd, env=env, text=True, timeout=45)
+                  receipt = json.loads(result)
+                  assert not receipt["is_error"] and receipt["num_turns"] == receipt["duration_api_ms"] == 0
+                  assert expected in receipt["result"], receipt["result"]
+          PY
   card:
     runs-on: ubuntu-24.04
     defaults:
