@@ -8,12 +8,14 @@ from pathlib import Path
 import random
 import re
 import shutil
+import signal
 import subprocess
 import time
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 import httpx
+import anyio
 
 
 SERVICES = {"dataplex.googleapis.com", "bigquery.googleapis.com", "cloudresourcemanager.googleapis.com"}
@@ -22,6 +24,7 @@ TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
 MAX_RETRIES = 2
 MAX_RETRY_DELAY = 10
 QUERY_TIMEOUT = 120
+GCLOUD_TIMEOUT = 35
 
 
 class GoogleAPIError(RuntimeError):
@@ -82,22 +85,38 @@ async def _gcloud(*args):
                     break
     if not command:
         raise GoogleAPIError("gcloud", None, "CLI_NOT_FOUND", "Install Google Cloud CLI and add gcloud to the reader's PATH.")
-    try:
-        proc = await asyncio.create_subprocess_exec(command, *args, "--quiet", stdout=asyncio.subprocess.PIPE,
-                                                  stderr=asyncio.subprocess.DEVNULL, stdin=asyncio.subprocess.DEVNULL,
-                                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except OSError:
-        raise GoogleAPIError("gcloud", None, "CLI_UNAVAILABLE", "Check the gcloud installation and KC_GCLOUD_PATH.") from None
-    try:
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=35)
-    except (TimeoutError, asyncio.CancelledError) as exc:
-        if proc.returncode is None:
-            proc.kill()
-            await proc.wait()
-        if isinstance(exc, asyncio.CancelledError):
-            raise
-        raise GoogleAPIError("gcloud", None, "CLI_TIMEOUT", "Check the active gcloud configuration and network.") from None
-    if proc.returncode:
+    # gcloud.cmd delegates to Python. The MCP SDK's Windows Job Object owns both
+    # the wrapper and its children; an isolated process group serves the same role on POSIX.
+    with open(os.devnull, "wb") as errors:
+        try:
+            if os.name == "nt":
+                from mcp.os.win32.utilities import create_windows_process, terminate_windows_process_tree
+                proc = await create_windows_process(command, [*args, "--quiet"], errlog=errors)
+            else:
+                proc = await anyio.open_process([command, *args, "--quiet"], stdin=subprocess.DEVNULL,
+                                               stderr=errors, start_new_session=True)
+        except OSError:
+            raise GoogleAPIError("gcloud", None, "CLI_UNAVAILABLE", "Check the gcloud installation and KC_GCLOUD_PATH.") from None
+        async with proc:
+            try:
+                async with asyncio.timeout(GCLOUD_TIMEOUT):
+                    if proc.stdin is not None:
+                        await proc.stdin.aclose()
+                    stdout = b"".join([part async for part in proc.stdout])
+                    exit_code = await proc.wait()
+            except (TimeoutError, asyncio.CancelledError) as exc:
+                if os.name != "nt":
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+                raise GoogleAPIError("gcloud", None, "CLI_TIMEOUT", "Check the active gcloud configuration and network.") from None
+            finally:
+                if os.name == "nt":
+                    await terminate_windows_process_tree(proc)
+    if exit_code:
         raise GoogleAPIError("gcloud", None, "CLI_AUTHENTICATION", "Run gcloud auth list and authenticate the active configuration.")
     return stdout.decode("utf-8").strip()
 
