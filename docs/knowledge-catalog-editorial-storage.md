@@ -63,7 +63,16 @@ kc --home "$WORKSPACE" domains import-google "$DOMAIN" --project "$PROJECT" --lo
 kc --home "$WORKSPACE" domains read-google-content "$DOMAIN" --expected-revision "$REVISION" --status pending --kind context --include-values
 kc --home "$WORKSPACE" domains report "$DOMAIN" --expected-revision "$REVISION" --source google --approval-filter approved --output approved.pdf
 kc --home "$WORKSPACE" domains report "$DOMAIN" --expected-revision "$REVISION" --source google --approval-filter pending_changes --output changes.pdf
+kc --home "$WORKSPACE" domains report "$DOMAIN" --expected-revision "$REVISION" --source google --approval-filter all --output proposed-domain.pdf
 ```
+
+The **approved** edition shows the effective baseline. **Pending changes** shows the affected context, additions, edits and proposed removals. The hierarchy diagram shows both parents when a pending change moves a classification. **Full domain with pending changes** shows how the domain would read if the proposed changes were accepted. Proposed removals disappear from that projection. Each edition starts with domain context and states the number of pending definitions on every page. For scripts using Curator runtime 0.51 or later, select `pending_changes` for the delta and `all` for the consolidated draft.
+
+### Explore a publication from chat
+
+Open **Use in Reader** in the Curator card for the selected domain. The generated read request includes the origin, domain identity and revision. A Google reference includes its project and location. A workspace-only reference opens the named local workspace. When a Google revision has more than one physical publication, select the required dataset and reuse the returned snapshot reference for later reads.
+
+The Reader map connects a project to the domains it hosts. Select two domains or revisions to compare their inventories. Each nonzero approval count opens the records for that column, category and state. **Taxonomy records** contains the classifications and their recorded broader links. **Topic groups** counts the groups used to organize an ontology analysis. **Topic concepts** and **Topic relations** count nodes and directed assertions in the topic model. The complete graph opens from the corresponding analysis record.
 
 In a connected chat, ask “Read the pending context items in the Knowledge Catalog domain at revision N from Google, and include their source passages.” The corresponding MCP tool is `read_google_domain_content`. Supply the exact domain ID, the verified revision and `include_values=true`. Follow `next_offset` to retrieve subsequent pages. The response identifies the remote revision and flags a newer local revision when one exists. [CLI and MCP query behavior](https://github.com/gvillarroel/plugins/blob/9403a6b09242129dd9e66b36899241630d8d9cff/plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime/src/knowledge_catalog/domain_google_query.py)
 
