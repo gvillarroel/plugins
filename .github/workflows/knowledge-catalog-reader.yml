@@ -172,7 +172,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: tools/check_catalog_desktop.py
+          sparse-checkout: |
+            /tools/check_catalog_desktop.py
+            /plugins/knowledge-catalog-reader/
+            /plugins/semantic-curation/
           sparse-checkout-cone-mode: false
       - uses: astral-sh/setup-uv@v7
       - uses: actions/download-artifact@v4
@@ -186,4 +189,11 @@ jobs:
           cd "$RUNNER_TEMP/desktop-extensions"
           for bundle in reader.mcpb knowledge-catalog-domains.mcpb; do
             uv run --python 3.12 "$GITHUB_WORKSPACE/tools/check_catalog_desktop.py" "$bundle" --sha256 "$(cut -d' ' -f1 "$bundle.sha256")"
+          done
+      - name: Open both marketplace plugins with their declared stdio commands
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          for plugin in knowledge-catalog-reader semantic-curation; do
+            uv run --python 3.13 "$GITHUB_WORKSPACE/tools/check_catalog_desktop.py" "$GITHUB_WORKSPACE/plugins/$plugin"
           done
