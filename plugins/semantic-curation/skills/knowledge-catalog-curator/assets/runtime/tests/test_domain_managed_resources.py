@@ -94,6 +94,7 @@ def test_product_assets_are_scoped_registered_links_and_do_not_expose_contacts_o
     assert page["resource_kind"] == "google_data_product" and page["resource"]["assetCount"] == 1
     assert page["items"][0]["resource"] == uri and "secret" not in str(page) and "ownerEmails" not in str(page)
     assert [call[1] for call in api.calls] == [ref, ref + "/dataAssets", ref]
+    assert api.calls[1][2]["params"]["fields"] == "dataAssets(name,uid,updateTime,resource),nextPageToken"
     read(store, Queue(parent, asset, parent), source="product", view="assets", item_id="table")
     with pytest.raises(CatalogError, match="outside"):
         read(store, Queue(parent, {**asset, "name": ref + "/dataAssets/different"}), source="product", view="assets", item_id="table")

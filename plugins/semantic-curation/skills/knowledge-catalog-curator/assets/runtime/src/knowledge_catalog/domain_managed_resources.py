@@ -15,6 +15,7 @@ VIEWS = {"glossaries": {"glossary": None, "terms": "terms", "categories": "categ
          "dataProducts": {"product": None, "assets": "dataAssets"}}
 COUNTS = {"glossaries": ("termCount", "categoryCount"), "dataProducts": ("assetCount",)}
 CARD_FIELDS = ("name", "uid", "displayName", "description", "updateTime")
+ASSET_FIELDS = ("name", "uid", "updateTime", "resource")
 
 
 def _linked_resource(store, domain_id, expected_revision, source_id, collection):
@@ -91,7 +92,7 @@ def _child(row, client, parents, collection, item_id):
     if not separator or not re.fullmatch(ID, child_id) or (item_id and child_id != item_id):
         raise CatalogError("Google returned a child outside the explicitly linked resource.")
     _require_parent(client, parents, parent)
-    result = {**_card(row, CARD_FIELDS), "id": child_id}
+    result = {**_card(row, ASSET_FIELDS if collection == "dataAssets" else CARD_FIELDS), "id": child_id}
     if collection == "dataAssets":
         target = row.get("resource")
         if not isinstance(target, str) or not target.startswith("//"):
@@ -144,7 +145,7 @@ def read_managed(store, domain_id, expected_revision, source_id, collection, vie
                   "approval_semantics": "live_google_metadata", "resource": parent_card, "view": view}
         if children:
             path = reference + "/" + children
-            fields = ",".join((*CARD_FIELDS, "resource" if children == "dataAssets" else "parent"))
+            fields = ",".join(ASSET_FIELDS if children == "dataAssets" else (*CARD_FIELDS, "parent"))
             token = None
             if item_id is not None:
                 rows = [client._request("GET", path + "/" + item_id, params={"fields": fields})]
