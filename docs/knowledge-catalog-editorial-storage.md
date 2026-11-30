@@ -4,6 +4,8 @@ The Semantic Curation plugin saves approved values and pending proposals in Goog
 
 ## Choose where a domain lives
 
+New publications record their completion after their Google tables and catalog entries have been verified. Older publications retain their original protocol. [Publication completion and Reader discovery](knowledge-catalog-publication-completion.md)
+
 Choose a Google Cloud project and location when requesting a domain in the embedded workspace. Different domains in the same directory can live in different projects. The selected destination is stored with the domain and used to build its Google publication plan. Changing the workspace default leaves existing destinations intact. Each domain ID identifies one domain throughout the directory.
 
 ```sh
