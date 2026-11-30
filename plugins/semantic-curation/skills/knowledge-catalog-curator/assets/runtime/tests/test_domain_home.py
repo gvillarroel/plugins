@@ -93,6 +93,7 @@ def test_legacy_receipts_in_multiple_projects_require_a_home_for_implicit_reads(
     assert store.open_domain("unambiguous")["domain"]["project"] == TWO
     assert store.open_domain("offline")["domain"]["project"] is None
     assert store.open_domain("several", include_google_revision=True)["domain"]["project"] is None
+    assert store.open_domain("several")["domain"]["storage"]["reason"] == "multiple_homes"
     with pytest.raises(ValueError, match="several projects"):
         _published_receipt(store, "several", None, None)
     with pytest.raises(ValueError, match="registered"):
@@ -121,4 +122,11 @@ def test_two_projects_publish_restore_and_read_their_own_versions(tmp_path, monk
         rows = read_google_domain_content(fresh, name, kind="glossary", status="pending", session=cloud)
         assert rows["project"] == project and rows["location"] == REGION
         assert [row["label"] for row in rows["rows"]] == [name.title()]
+        source = store.open_domain(name)["domain"]["storage"]
+        restored = fresh.open_domain(name)["domain"]["storage"]
+        assert source["state"] == "local_ahead" and restored["state"] == "at_google_revision"
+        assert source["scope_mode"] == restored["scope_mode"] == "data_domain"
+        assert source["project"] == restored["project"] == project
+        assert source["resource"] == restored["resource"] == receipt["resource"]
+        assert source["google_revision"] == restored["google_revision"] == receipt["revision"]
     assert {d["id"]: d["project"] for d in fresh.list_domains()["domains"]} == {"one": ONE, "two": TWO}

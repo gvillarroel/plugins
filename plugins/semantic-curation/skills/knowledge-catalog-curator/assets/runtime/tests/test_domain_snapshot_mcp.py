@@ -116,7 +116,13 @@ def test_mcp_publication_pins_scope_revision_options_and_receipt(tmp_path, monke
             assert cloud.calls == after
             rows = await call("read_google_domain_content", dict(domain_id="local", status="pending", kind="glossary"))
             assert [row["label"] for row in rows["rows"]] == ["Pending word"]
-            assert (await call("open_domain", {"domain_id": "local"}))["domain"]["google_snapshot_revision"] == 2
+            info = (await call("open_domain", {"domain_id": "local"}))["domain"]
+            assert info["google_snapshot_revision"] == 2 and info["storage"]["state"] == "at_google_revision"
+            verify = info["storage"]["verification"]
+            backed = await call(verify["tool"], verify["arguments"])
+            assert (backed["dataset"], backed["row_sha256"]) == (saved["resource"], info["storage"]["editorial_row_sha256"])
+            wrong = await client.call_tool(verify["tool"], {**verify["arguments"], "domain_id": "other"})
+            assert wrong.isError and "confirmation" in wrong.content[0].text
             assert "google_snapshot_revision" not in (await call("open_domain", {"domain_id": "other"}))["domain"]
 
     asyncio.run(scenario())

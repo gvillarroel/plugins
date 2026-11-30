@@ -345,17 +345,20 @@ def domain_tools(store, *, local_project_discovery=True):
                                    status: Literal["all", "approved", "pending"] = "all", kind: str = "all",
                                    change: Literal["all", "added", "modified", "deleted"] = "all",
                                    content_key: str | None = None, include_values: StrictBool = False,
-                                   offset: StrictInt = 0, limit: StrictInt = 25) -> dict[str, Any]:
+                                   offset: StrictInt = 0, limit: StrictInt = 25,
+                                   expected_confirmation: str | None = None) -> dict[str, Any]:
         """Read one verified Google snapshot by domain and approval status. Pin revision when paging.
 
         Omit the receipt to use the registered snapshot. Omit revision on the first page to discover the latest
         registered Google snapshot. An approved row preserves the last approved value through a pending edit
         or deletion; a pending deletion has no current value. Include values to see the saved content.
+        Use the domain storage header's verification arguments to check its exact publication in Google.
         """
         from .domain_google_query import read_google_domain_content as query
 
         return query(store, domain_id, expected_revision, receipt, status=status, kind=kind, change=change,
-                     content_key=content_key, include_values=include_values, offset=offset, limit=limit)
+                     content_key=content_key, include_values=include_values, offset=offset, limit=limit,
+                     expected_confirmation=expected_confirmation)
 
     def create_google_domain(
         project: str,

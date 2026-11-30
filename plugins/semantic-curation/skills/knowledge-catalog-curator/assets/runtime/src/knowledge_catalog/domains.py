@@ -335,7 +335,7 @@ class DomainStore:
                     "WHERE h.project=? ORDER BY d.title,d.id", (domain_home.project_id(project),)
                 )
             return {
-                "domains": [self._summary(conn, r[0]) for r in ids]
+                "domains": [self._visible_domain(conn, r[0]) for r in ids]
             }
 
     def mention_headers(self, query):
@@ -368,18 +368,23 @@ class DomainStore:
                 raise ValueError("The specified domain does not exist in this catalog.")
             return dict(row)
 
-    def open_domain(self, domain_id, *, expected_revision=None, include_google_revision=False):
+    def _visible_domain(self, conn, domain_id):
+        from .domain_google_query import with_storage
+
+        return with_storage(conn, self._summary(conn, domain_id))
+
+    @staticmethod
+    def _visible_snapshot(conn, snapshot):
+        from .domain_google_query import with_storage
+
+        return {**snapshot, "domain": with_storage(conn, snapshot["domain"])}
+
+    def open_domain(self, domain_id, *, expected_revision=None, include_google_revision=True):
         with self._transaction() as conn:
             snapshot = self._snapshot(conn, domain_id)
             if expected_revision is not None:
                 _revision(snapshot["domain"], expected_revision)
-        if include_google_revision:
-            from .domain_google_query import _published_receipt
-
-            receipt, _ = _published_receipt(self, domain_id, None, None, required=False)
-            if receipt:
-                snapshot["domain"]["google_snapshot_revision"] = receipt["revision"]
-        return snapshot
+            return self._visible_snapshot(conn, snapshot) if include_google_revision else snapshot
 
     @staticmethod
     def catalog_capabilities():
@@ -442,7 +447,7 @@ class DomainStore:
             except sqlite3.IntegrityError as exc:
                 raise ValueError("This catalog already contains that ID or Google domain.") from exc
             _log(conn, domain_id, 1, "request")
-            return self._snapshot(conn, domain_id)
+            return self._visible_snapshot(conn, self._snapshot(conn, domain_id))
 
     def assign_domain_home(self, domain_id, project, location, expected_revision=None):
         with self._transaction(write=True) as conn:
@@ -450,7 +455,7 @@ class DomainStore:
             if expected_revision is not None:
                 _revision(domain, expected_revision)
             domain_home.claim(conn, domain_id, project, location)
-            return self._snapshot(conn, domain_id)
+            return self._visible_snapshot(conn, self._snapshot(conn, domain_id))
 
     def explore_knowledge(self, domain_id, query=""):
         needle = _string(query, "query", 512).casefold()
@@ -720,4 +725,4 @@ class DomainStore:
                     SET revision=excluded.revision,snapshot=excluded.snapshot""",
                     (domain_id, revision, json.dumps(release, ensure_ascii=False)),
                 )
-            return snapshot
+            return self._visible_snapshot(conn, snapshot)

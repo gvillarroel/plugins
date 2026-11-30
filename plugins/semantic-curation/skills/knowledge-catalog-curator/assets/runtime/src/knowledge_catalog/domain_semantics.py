@@ -332,7 +332,7 @@ class DomainSemantics:
             if updated:
                 _advance(conn, domain_id, expected_revision, "crawl", ", ".join(updated))
             return {
-                "domain": self.store._summary(conn, domain_id),
+                "domain": self.store._visible_domain(conn, domain_id),
                 "documents": [h for h, _ in result],
                 "changed": updated,
             }
@@ -375,7 +375,7 @@ class DomainSemantics:
         if domain_id == other_domain_id:
             raise ValueError("Select two different domains.")
         with self.store._transaction() as conn:
-            left, right = (self.store._summary(conn, i) for i in (domain_id, other_domain_id))
+            left, right = (self.store._visible_domain(conn, i) for i in (domain_id, other_domain_id))
             return {
                 "domains": [left, right],
                 "difference": {k: right["counts"][k] - left["counts"][k] for k in domains.KINDS},
@@ -491,7 +491,7 @@ class DomainSemantics:
             proposal = self.reviewed_proposal(conn, domain_id, expected_revision, proposal_id)
             if proposal["applied_revision"] is not None:
                 return {
-                    "domain": domain,
+                    "domain": self.store._visible_domain(conn, domain_id),
                     "applied_revision": proposal["applied_revision"],
                     "already_applied": True,
                 }
@@ -540,7 +540,7 @@ class DomainSemantics:
             (revision, domain_id, proposal_id),
         )
         return {
-            "domain": self.store._summary(conn, domain_id),
+            "domain": self.store._visible_domain(conn, domain_id),
             "applied_revision": revision,
             "already_applied": False,
             "changed": len(diff),
