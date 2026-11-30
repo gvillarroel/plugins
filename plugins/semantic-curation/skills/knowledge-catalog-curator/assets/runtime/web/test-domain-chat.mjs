@@ -153,7 +153,8 @@ try {
   const reportCalls = [];
   let snapshotReport;
   const ontologyExportCalls = [];
-  let ontologyArchiveFault;
+  let ontologyArchiveFault, ontologyPublication;
+  const savedOntologies = new Map();
   const reportStarted = deferred(), releaseReport = deferred();
   let holdReport = false, holdGraph = false, projectedGraphPage;
   const graphStarted=deferred(), releaseGraph=deferred();
@@ -256,7 +257,13 @@ try {
     if (cloudReport) assert.deepEqual(params.arguments, {
       domain_id:"soporte", expected_revision:support.domain.revision, source:"google",
     });
-    const result = cloudReport ? structuredClone(snapshotReport) : await client.callTool(params);
+    const cloudOntology = params.name === "export_domain_ontology" && params.arguments.source === "google";
+    if (cloudOntology) {
+      assert.equal(params.arguments.domain_id,"ontology-lab");
+      assert.equal(params.arguments.expected_revision,ontologyPublication.revision);
+    }
+    const result = cloudReport ? structuredClone(snapshotReport) : cloudOntology ?
+      structuredClone(savedOntologies.get(!!params.arguments.include_documents)) : await client.callTool(params);
     const headers = result.structuredContent?.domains || [result.structuredContent?.domain];
     for (const d of headers.filter(header => header?.id === "zones")) {
       const revision = savedZoneReceipt?.revision ?? null;
@@ -277,8 +284,22 @@ try {
       // Older hosts expose only the flat receipt revision.
       delete result.structuredContent.domain.storage;
     }
+    if (ontologyPublication) for (const d of headers.filter(header => header?.id === "ontology-lab")) {
+      d.storage = {state:"local_ahead", workspace_revision:d.revision, google_revision:ontologyPublication.revision,
+        project:d.project, location:d.location, editorial_row_sha256:ontologyPublication.row_sha256, resource:ontologyPublication.dataset,
+        verification:{tool:"read_google_domain_content", arguments:{domain_id:d.id, expected_revision:ontologyPublication.revision,
+          expected_confirmation:"f".repeat(64), limit:1}}};
+    }
     if (params.name === "export_domain_ontology" && !result.isError) {
       ontologyExportCalls.push(params.arguments);
+      if (!ontologyArchiveFault && !cloudOntology && !savedOntologies.has(!!params.arguments.include_documents))
+        savedOntologies.set(!!params.arguments.include_documents,structuredClone(result));
+      if (cloudOntology) {
+        Object.assign(result.structuredContent,{source:"google",google_snapshot:{...ontologyPublication}});
+        if (ontologyArchiveFault === "wrong-table") result.structuredContent.google_snapshot.dataset="another-dataset";
+        if (ontologyArchiveFault === "wrong-project") result.structuredContent.google_snapshot.project=secondProject;
+        if (ontologyArchiveFault === "wrong-origin") result.structuredContent.source="workspace";
+      }
       if (ontologyArchiveFault === "legacy") delete result.structuredContent.includes_documents;
       if (ontologyArchiveFault === "stale") result.structuredContent.analysis_revision--;
       if (ontologyArchiveFault === "truncated") result._meta.content_base64 = result._meta.content_base64.slice(0, -4);
@@ -747,6 +768,14 @@ try {
   assert.equal(await hostingProject.inputValue(), "");
   await dialog.getByRole("button", { name:"Request", exact:true }).click();
   assert.equal(await hostingProject.evaluate(input => input.validity.valueMissing), true);
+  await hostingProject.selectOption("__manual__");
+  const projectId=dialog.getByRole("textbox",{name:"Project ID",exact:true});
+  await projectId.fill("bad_id");
+  await dialog.getByLabel("Hosting region",{exact:true}).fill("BAD REGION");
+  assert.equal(await projectId.evaluate(input=>input.validity.patternMismatch),true);
+  assert.equal(await dialog.getByLabel("Hosting region",{exact:true}).evaluate(input=>input.validity.patternMismatch),true);
+  await projectId.fill("1234567890");
+  assert.equal(await projectId.evaluate(input=>input.checkValidity()),true);
   await dialog.getByRole("button", {name:"Find more projects"}).click();
   await hostingProject.locator('option[value="' + secondProject + '"]').waitFor({state:"attached"});
   await hostingProject.focus();
@@ -757,6 +786,11 @@ try {
   assert.equal(await hostingProject.inputValue(), secondProject);
   assert.equal(await hostingProject.locator("option:checked").textContent(), "West catalog · " + secondProject);
   assert.equal(await dialog.getByLabel("Hosting region", {exact:true}).inputValue(), secondRegion);
+  await dialog.getByText("Hosting destination · "+secondProject+" / "+secondRegion,{exact:true}).waitFor();
+  for (const width of [320,390,1000]) {
+    await page.setViewportSize({width,height:900});
+    assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  }
   if (process.env.KC_QA_PROJECT_SCREENSHOT) {
     await page.evaluate(() => window.setCatalogTheme("light"));
     await frame.waitForFunction(() => getComputedStyle(document.querySelector(".main-pane")).backgroundColor === "rgb(255, 255, 255)");
@@ -1163,6 +1197,8 @@ try {
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   const openTopicForExport = () => app.getByRole("button",{name:/Topic ontology · Deployment vocabulary · r/}).click();
   await openTopicForExport();
+  const noCloud = dialog.getByLabel("Ontology archive source").locator('option[value="google"]');
+  assert.equal(await noCloud.evaluate(option => option.disabled),true,await noCloud.evaluate(option => option.outerHTML));
   await dialog.getByRole("button",{name:"Export ontologies",exact:true}).click();
   await dialog.getByRole("heading",{name:"Ontology archive",exact:true}).waitFor();
   await dialog.getByRole("link",{name:/-ontologies\.zip$/}).waitFor();
@@ -1411,6 +1447,75 @@ try {
   const hostedZone = await tool("open_domain", {domain_id:"zones"});
   assert.equal(hostedZone.domain.project, secondProject);
   assert.equal(hostedZone.domain.location, secondRegion);
+  // Keyboard users return to the same reviewed row and can immediately continue on the next page.
+  const reviewOwner="review-keyboard";
+  await tool("request_domain",{id:reviewOwner,title:"Review navigation",project,location:region});
+  for (let i=1;i<=9;i++) await tool("domain_action",{domain_id:reviewOwner,expected_revision:i,
+    action:"add",payload:{kind:"context",id:"claim-"+i,title:"Policy "+i}});
+  await app.getByRole("button",{name:"Refresh catalog",exact:true}).click();
+  await runCommand("/domain "+reviewOwner);
+  await inspector.getByRole("button",{name:"Review content",exact:true}).click();
+  const nextEntries=dialog.getByRole("button",{name:"Next entries",exact:true});
+  await nextEntries.press("Enter");
+  const firstOnPage=dialog.getByRole("button",{name:/^Inspect /}).first();
+  await frame.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")?.startsWith("Inspect "));
+  const focusedName=await firstOnPage.getAttribute("aria-label");
+  await firstOnPage.press("Enter");
+  await dialog.getByRole("button",{name:"Back to review",exact:true}).press("Enter");
+  await frame.waitForFunction(expected=>document.activeElement?.getAttribute("aria-label")===expected,focusedName);
+  for (const width of [320,390,1000]) {
+    await page.setViewportSize({width,height:900});
+    assert.ok(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+  }
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  // Reopen the selected topic from its saved revision after later local glossary and approval work.
+  const oldArchive = savedOntologies.get(true).structuredContent;
+  ontologyPublication={origin:"verified_bigquery_table",domain_id:analysisOwner,revision:oldArchive.revision,
+    project,location:region,dataset:"//bigquery.googleapis.com/projects/"+project+"/datasets/kc_ontology_lab_r"+oldArchive.revision+"_fixture",
+    table:"editorial_content_v1",row_sha256:"a".repeat(64)};
+  await runCommand("/domain "+analysisOwner);
+  await inspector.getByText("Local changes since the Google save",{exact:true}).waitFor();
+  await openTopicForExport();
+  const archiveOrigin=dialog.getByLabel("Ontology archive source");
+  assert.equal(await archiveOrigin.inputValue(),"workspace");
+  await archiveOrigin.selectOption("google");
+  for (const fault of ["wrong-table","wrong-project","wrong-origin"]) {
+    ontologyArchiveFault=fault;
+    await dialog.getByRole("button",{name:"Export with full source documents",exact:true}).click();
+    await dialog.getByText("The archive origin differs from the selected publication.",{exact:true}).waitFor();
+    assert.equal(await dialog.getByRole("link",{name:/-with-documents\.zip$/}).count(),0);
+  }
+  ontologyArchiveFault=null;
+  await dialog.getByRole("button",{name:"Export with full source documents",exact:true}).click();
+  await dialog.getByText("Google Knowledge Catalog · domain revision "+oldArchive.revision+
+    " · topic analysis revision "+oldArchive.analysis_revision+".",{exact:true}).waitFor();
+  await dialog.getByText(ontologyPublication.dataset+"/tables/editorial_content_v1",{exact:true}).waitFor();
+  assert.equal(ontologyExportCalls.at(-1).source,"google");
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+
+  // Titles can coincide across GCP projects. The chooser, table and scoped drilldown identify each owner.
+  const twins=[["ops-east",project,region],["ops-west",secondProject,secondRegion]];
+  for (const [id,project,location] of twins) {
+    await tool("request_domain",{id,title:"Operations",project,location});
+    await tool("domain_action",{domain_id:id,expected_revision:1,action:"add",payload:{kind:"glossary",id:"policy",title:id+" policy"}});
+  }
+  await app.getByRole("button",{name:"Refresh catalog",exact:true}).click();
+  await runCommand("/domain ops-east");
+  const comparison=app.getByRole("complementary",{name:"Domain comparison"});
+  const picker=comparison.getByLabel("Compare with");
+  await picker.selectOption("ops-west");
+  assert.equal(await picker.locator("option:checked").textContent(),"Operations · ops-west · "+secondProject+" / "+secondRegion);
+  const identities=comparison.locator("dl");
+  for (const [id,p,l] of twins) await identities.getByText(id+" · "+p+" / "+l,{exact:true}).waitFor();
+  for (const width of [320,390,1000]) {
+    await page.setViewportSize({width,height:900});
+    assert.ok(await comparison.evaluate(n=>n.scrollWidth <= n.clientWidth+1));
+  }
+  const peerTerms=compare.getByRole("button",{name:"Operations · ops-west · "+secondProject+" / "+secondRegion+" · Glossary terms · 1"});
+  await peerTerms.press("Enter");
+  await app.locator("#rows").getByText("ops-west policy",{exact:true}).waitFor();
+  assert.equal(await app.locator("#rows").getByText("ops-east policy",{exact:true}).count(),0);
+  assert.equal(await app.locator("#scope").textContent(),"Operations / ops-west");
   assert.deepEqual(errors, []);
   console.log(
     "PASS — Domain navigation, bound and unbound Google snapshot destinations, Colorset 1, report editions, evidence archives, document discovery, RDF graphs, scoped chat, pinned evidence, delayed domain switches, reviewed alignments, subject evidence and editorial approval.",

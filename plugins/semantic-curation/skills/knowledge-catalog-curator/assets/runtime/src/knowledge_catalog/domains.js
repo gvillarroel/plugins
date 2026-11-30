@@ -819,6 +819,18 @@
     const revision = storage ? storage.google_revision : domain.google_snapshot_revision;
     return Number.isSafeInteger(revision) && revision > 0 && revision <= domain.revision ? revision : null;
   }
+  function receiptVerification(d) {
+    const revision = snapshotRevision(d), verify = d.storage?.verification, args = verify?.arguments;
+    if (!revision || verify?.tool !== "read_google_domain_content" || args?.domain_id !== d.id ||
+        args.expected_revision !== revision || !/^[a-f0-9]{64}$/.test(args.expected_confirmation) ||
+        !/^[a-f0-9]{64}$/.test(d.storage.editorial_row_sha256) || !d.storage.resource) return null;
+    return args;
+  }
+  function matchesReceipt(d, data) {
+    return !!receiptVerification(d) && data?.origin === "verified_bigquery_table" && data.domain_id === d.id &&
+      data.revision === d.storage.google_revision && data.project === d.project && data.location === d.location &&
+      data.dataset === d.storage.resource && data.table === "editorial_content_v1" && data.row_sha256 === d.storage.editorial_row_sha256;
+  }
   function storagePanel(d) {
     const section = el("section", "storage-summary");
     section.setAttribute("aria-label", "Domain storage");
@@ -842,11 +854,8 @@
     section.append(actions);
     if (d.project) actions.append(button("Save to Google", () => saveDomainToGoogle(d), {icon:"cloud"}));
     else actions.append(button("Assign hosting project", () => assignHome(d), {icon:"cloud"}));
-    const verify = d.storage?.verification;
-    const args = verify?.arguments;
-    if (revision && verify?.tool === "read_google_domain_content" && args?.domain_id === d.id &&
-        args.expected_revision === revision && /^[a-f0-9]{64}$/.test(args.expected_confirmation) &&
-        /^[a-f0-9]{64}$/.test(d.storage.editorial_row_sha256) && d.storage.resource) {
+    const args = receiptVerification(d);
+    if (args) {
       const result = el("p", "details");
       result.setAttribute("role", "status");
       section.append(result);
@@ -857,10 +866,7 @@
           const data = await call("read_google_domain_content", {domain_id:d.id, expected_revision:revision,
             expected_confirmation:args.expected_confirmation, limit:1});
           if (!section.isConnected) return;
-          if (data.origin !== "verified_bigquery_table" || data.domain_id !== d.id || data.revision !== revision ||
-              data.dataset !== d.storage.resource || data.table !== "editorial_content_v1" ||
-              data.project !== d.project || data.location !== d.location || data.row_sha256 !== d.storage.editorial_row_sha256 ||
-              !Number.isSafeInteger(data.total) || data.total < 0)
+          if (!matchesReceipt(d, data) || !Number.isSafeInteger(data.total) || data.total < 0)
             throw Error("The Google response identifies a different snapshot from this publication receipt.");
           result.textContent = "Verified in Google · revision " + revision + " · " + counted(data.total, "editorial record") + ".";
         } catch (err) {
@@ -1298,23 +1304,48 @@
         input.select();
       }
     }
+    const googleRevision = receiptVerification(domain)?.expected_revision;
+    let archiveSource = googleRevision && reportSourceFor(domain) === "google" ? "google" : "workspace";
+    function archiveSourceField() {
+      const chooser = field("ontology-source", "Ontology archive source", {type:"select", value:archiveSource, choices:[
+        ["workspace", "Workspace · r" + domain.revision],
+        ["google", googleRevision ? "Google Knowledge Catalog · r" + googleRevision : "Google · no verified publication receipt"],
+      ]});
+      const select = chooser.querySelector("select");
+      select.setAttribute("aria-label", "Ontology archive source");
+      select.options[1].disabled = !googleRevision;
+      select.addEventListener("change", () => { archiveSource = select.value; ++request; });
+      return chooser;
+    }
     async function exportModel(includeDocuments) {
-      const selected = topic, ticket = ++request;
+      const selected = topic, ticket = ++request, google = archiveSource === "google";
+      const revision = google ? googleRevision : domain.revision;
+      if (!revision) return error(Error("Choose a domain revision with a registered Google publication."));
       try {
-        const zip = await call("export_domain_ontology", {domain_id: domain.id, topic_id: selected,
-          expected_revision: domain.revision, ...(includeDocuments && {include_documents:true})});
+        const zip = await call("export_domain_ontology", {domain_id:domain.id, topic_id:selected,
+          expected_revision:revision, ...(google && {source:"google"}), ...(includeDocuments && {include_documents:true})});
         if (!live() || request !== ticket) return;
-        if (zip.topic_id !== selected || zip.domain_id !== domain.id || zip.revision !== domain.revision)
+        const suffix = includeDocuments ? "-ontologies-with-documents.zip" : "-ontologies.zip";
+        if (zip.topic_id !== selected || zip.domain_id !== domain.id || zip.revision !== revision ||
+            zip.filename !== domain.id + "-" + selected + "-r" + revision + suffix)
           throw Error("The archive belongs to a different analysis.");
-        if ((includeDocuments && (zip.includes_documents !== true || zip.analysis_revision !== analysisRevision)) ||
-            (!includeDocuments && zip.includes_documents === true))
+        if (google ? zip.source !== "google" || !matchesReceipt(domain, zip.google_snapshot) :
+            !!zip.google_snapshot || (zip.source && zip.source !== "workspace"))
+          throw Error("The archive origin differs from the selected publication.");
+        if ((includeDocuments && zip.includes_documents !== true) || (!includeDocuments && zip.includes_documents === true) ||
+            !Number.isSafeInteger(zip.analysis_revision) || zip.analysis_revision < 1 ||
+            (revision === domain.revision && zip.analysis_revision !== analysisRevision))
           throw Error("The server did not confirm the requested archive and its source document selection.");
-        if (includeDocuments && (!Number.isSafeInteger(zip.size_bytes) || zip.size_bytes <= 0 ||
-            zip.content_base64?.length !== 4 * Math.ceil(zip.size_bytes / 3)))
+        if (!Number.isSafeInteger(zip.size_bytes) || zip.size_bytes <= 0 ||
+            zip.content_base64?.length !== 4 * Math.ceil(zip.size_bytes / 3))
           throw Error("The complete source archive did not reach the widget. Export it with the local ontology-export command.");
-        const notes = includeDocuments ? [el("p","details","This ZIP contains the full captured text of the sources in this topic analysis.")] : [];
+        const origin = (google ? "Google Knowledge Catalog" : "Editorial workspace") + " · domain revision " + revision +
+          " · topic analysis revision " + zip.analysis_revision + ".";
+        const notes = [el("p","details",origin)];
+        if (google) notes.push(el("p","details",domain.storage.resource + "/tables/editorial_content_v1"));
+        if (includeDocuments) notes.push(el("p","details","This ZIP contains the full captured text of the sources in this topic analysis."));
         showDownload(includeDocuments ? "Ontology archive with source documents" : "Ontology archive",
-          scopeOf(domain), zip, "application/zip", notes,
+          scopeOf({...domain,revision}), zip, "application/zip", notes,
           () => current()?.domain.id === domain.id && current()?.domain.revision === domain.revision);
       } catch (err) { if (live() && request === ticket) error(err); }
     }
@@ -1344,7 +1375,8 @@
         if (reviewed) nav.append(action("Specimen evidence graph",()=>openOntologyGraph(graphTopic,null,null,"catalogued")));
         nav.append(action("Catalogued concepts", () => load({view:"patterns"})),
         action("Subjects", () => load({view:"subjects"})), action("Specimen checks", () => load({view:"specimen_validation"})),
-        action("Catalogued relationships", () => load({view:"relations"})), action("Export ontologies", () => exportModel(false)),
+        action("Catalogued relationships", () => load({view:"relations"})), archiveSourceField(),
+        action("Export ontologies", () => exportModel(false)),
         action("Export with full source documents", () => exportModel(true)));
       }
       nav.append(action("Analyze topic in chat", chatRequest));
@@ -1746,7 +1778,7 @@
     not_reviewed: "Awaiting first approval", content_changed: "Changed since approval", approved: "Approved",
   };
   const changeLabels = {added:"Added", modified:"Modified", deleted:"Deleted"};
-  function openContentReview(kind = "all", status = "pending", offset = 0, change = "") {
+  function openContentReview(kind = "all", status = "pending", offset = 0, change = "", returnKey = null) {
     const domain = current()?.domain;
     if (!domain) return;
     const filters = el("div", "filters"), results = el("div"), pager = el("div", "actions"), summary = el("p", "details");
@@ -1770,7 +1802,7 @@
     let ticket = 0;
     const active = () => dlg.open && filters.isConnected && current()?.domain.id === domain.id &&
       current().domain.revision === domain.revision;
-    async function load(start) {
+    async function load(start, focusPage = false) {
       const run = ++ticket;
       const filter = category.querySelector("select").value, selected = state.querySelector("select").value;
       changes.hidden = selected !== "pending";
@@ -1790,17 +1822,21 @@
         const end = start + page.rows.length;
         summary.textContent = page.total ? (start + 1) + "–" + end + " of " + fmt.format(page.total) + " " + selected :
           "No " + selected + " entries in this selection.";
-        const back = () => openContentReview(filter, selected, start, type);
+        let focusTarget;
         for (const row of page.rows) {
           const card = el("article", "review-entry");
           card.append(el("span", "mono", row.category + (row.topic_id ? " · " + row.topic_id : "")),
             el("h3", "", row.label), el("p", "details", changeLabels[row.change] || approvalReasons[row.reason] || row.reason));
+          const back = () => openContentReview(filter, selected, start, type, row.key);
           const inspect = button("Inspect", () => { if (active()) inspectReviewEntry(domain, row, back); });
           inspect.setAttribute("aria-label", "Inspect " + row.label);
+          if (row.key === returnKey || (focusPage && !focusTarget)) focusTarget = inspect;
           card.append(inspect); results.append(card);
         }
-        if (start) pager.append(button("Previous entries", () => load(Math.max(0, start - 8))));
-        if (end < page.total && end > start) pager.append(button("Next entries", () => load(end)));
+        returnKey = null;
+        if (start) pager.append(button("Previous entries", () => load(Math.max(0, start - 8), true)));
+        if (end < page.total && end > start) pager.append(button("Next entries", () => load(end, true)));
+        focusTarget?.focus();
       } catch (err) {
         if (active() && run === ticket) { summary.textContent = err.message || String(err); pager.append(button("Retry", () => load(start))); }
       }
@@ -2201,7 +2237,7 @@
     const documents = scope.items.filter((source) => source.kind === "source" &&
       (source.document || concepts.some((item) => item.evidence.source_id === source.id)));
     const controls = el("div", "proof-controls");
-    controls.append(scopedPicker("Domain shown in graph", model.domains, scope.domain.id, selectDomain),
+    controls.append(scopedPicker("Domain shown in graph", model.domains, scope.domain.id, selectDomain, domainChoiceLabel),
       scopedPicker("Relationships", [
         { id: "documents", title: "Documents and concepts" },
         { id: "ontology", title: "Ontology classes" },
@@ -2287,13 +2323,17 @@
       note.append(prev, el("span", "mono", (model.proofPage + 1) + " / " + pages), next);
     }
   }
-  function scopedPicker(label, records, selected, onChange) {
+  function domainChoiceLabel(d) {
+    const repeated = model.domains.some(other => other.id !== d.id && other.title === d.title);
+    return [d.title, repeated && d.id, homeLabel(d)].filter(Boolean).join(" · ");
+  }
+  function scopedPicker(label, records, selected, onChange, labelFor = row => row.title) {
     const field = el("label", "", label);
     const select = el("select");
     select.setAttribute("aria-label", label);
-    for (const { id, title, project } of records) {
-      const option = el("option", "", project ? title + " · " + project : title);
-      option.value = id;
+    for (const record of records) {
+      const option = el("option", "", labelFor(record));
+      option.value = record.id;
       select.append(option);
     }
     select.value = selected;
@@ -2321,14 +2361,26 @@
         renderMap();
         renderComparison();
         box.querySelector("select")?.focus({ preventScroll: true });
-      }));
+      }, domainChoiceLabel));
     const table = el("table");
     table.setAttribute("aria-label", "Inventory by domain");
     const owners = peer ? [active, peer] : [active];
-    const header = table.createTHead().insertRow();
-    header.append(el("th", "", "Category"));
+    const scopes = el("dl", "comparison-scopes");
+    scopes.setAttribute("aria-label", "Domain identities");
     for (const owner of owners) {
-      const cell = el("th", owner === active ? "selected-cell" : "", owner.title);
+      const label = owner === active ? "Selected" : "Compared";
+      const entry = el("dd"), saved = snapshotRevision(owner);
+      entry.append(el("strong", "", owner.title), el("span", "", owner.id + (owner.project ? " · " + homeLabel(owner) : "")),
+        el("span", "", "Workspace r" + owner.revision + (saved ? " · Google r" + saved : "")));
+      scopes.append(el("dt", "", label), entry);
+    }
+    box.append(scopes);
+    const header = table.createTHead().insertRow();
+    const category = el("th", "", "Category");
+    category.scope = "col";
+    header.append(category);
+    for (const owner of owners) {
+      const cell = el("th", owner === active ? "selected-cell" : "", owner === active ? "Selected" : "Compared");
       cell.scope = "col";
       cell.title = [owner.id, homeLabel(owner)].filter(Boolean).join(" · ");
       header.append(cell);
@@ -2350,7 +2402,9 @@
           continue;
         }
         const b = button(fmt.format(count), () => openCollection(owner, kind), { cls: "number" });
-        b.setAttribute("aria-label", owner.title + " · " + label + " · " + fmt.format(count));
+        const sameTitle = owners.some(d => d.id !== owner.id && d.title === owner.title);
+        const ownerLabel = sameTitle ? domainChoiceLabel(owner) : owner.title;
+        b.setAttribute("aria-label", ownerLabel + " · " + label + " · " + fmt.format(count));
         td.append(b);
       }
     }
@@ -3197,6 +3251,17 @@
     const discover = button("Find more projects", () => load(true));
     const controls = el("div", "domain-links");
     controls.append(discover, status);
+    const destination = el("p", "details");
+    destination.setAttribute("aria-live", "polite");
+    destination.setAttribute("aria-label", "Selected hosting destination");
+    function showDestination() {
+      const project = projectInput.value.trim(), region = regionInput.value.trim();
+      destination.textContent = project && region ? "Hosting destination · " + project + " / " + region : "";
+    }
+    projectInput.pattern = "(?:[a-z][a-z0-9\\-]{4,28}[a-z0-9]|[0-9]{6,30})";
+    projectInput.title = "Use a 6–30 character Google Cloud project ID or a project number.";
+    regionInput.pattern = "[a-z][a-z0-9\\-]{0,62}";
+    regionInput.title = "Enter a Google Cloud location such as us-central1.";
     let projects = [], defaultRegion = "", regionEdited = false, generation = 0, nextPage = null;
     function updateRegions() {
       if (regionInput.readOnly) return;
@@ -3204,6 +3269,7 @@
       const regions = choice?.locations || [];
       regionList.replaceChildren(...regions.map((region) => new Option(region, region)));
       if (!regionEdited) regionInput.value = regions.includes(defaultRegion) ? defaultRegion : (regions[0] || defaultRegion);
+      showDestination();
     }
     projectChoice.addEventListener("change", () => {
       const isManual = projectChoice.value === manual;
@@ -3214,7 +3280,7 @@
       if (isManual) projectInput.focus();
     });
     projectInput.addEventListener("input", updateRegions);
-    regionInput.addEventListener("input", () => { regionEdited = true; });
+    regionInput.addEventListener("input", () => { regionEdited = true; showDestination(); });
     async function load(discovery = false) {
       const ticket = ++generation;
       discover.disabled = true;
@@ -3234,6 +3300,7 @@
         projectChoice.value = selected;
         updateRegions();
         status.textContent = result.discovery_note || (discovery ? counted(projects.length, "project") : "");
+        discover.textContent = nextPage ? "Load more projects" : "Find more projects";
         if (discovery && !nextPage && !result.discovery_note) discover.hidden = true;
       } catch {
         if (controls.isConnected && ticket === generation)
@@ -3258,9 +3325,10 @@
         project.hidden = !bound && projectChoice.value !== manual;
         projectInput.readOnly = regionInput.readOnly = !!bound;
         controls.hidden = !!bound;
+        showDestination();
       });
     }
-    return {fields: [picker, project, controls, location], load, followBinding};
+    return {fields: [picker, project, controls, location, destination], load, followBinding};
   }
   function assignHome(d) {
     const home = hostingFields();
@@ -3371,7 +3439,7 @@
     const home = hostingFields(remote?.binding);
     openDialog(
       "Request domain",
-      "New domain in this catalog",
+      "Creates a workspace domain with the selected Google Cloud destination.",
       [
         field("id", "ID", {
           idRule: true,
