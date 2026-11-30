@@ -1,8 +1,10 @@
 """Authenticated, read-only Google REST calls using the active gcloud configuration."""
 
 import asyncio
+from email.utils import parsedate_to_datetime
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import time
@@ -14,6 +16,10 @@ import httpx
 
 SERVICES = {"dataplex.googleapis.com", "bigquery.googleapis.com", "cloudresourcemanager.googleapis.com"}
 PROJECT = re.compile(r"(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})")
+TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
+MAX_RETRIES = 2
+MAX_RETRY_DELAY = 10
+QUERY_TIMEOUT = 120
 
 
 class GoogleAPIError(RuntimeError):
@@ -70,13 +76,29 @@ def _message(detail):
     return re.sub(r"(?i)(Bearer\s+\S+|ya29\.[\w.-]+)", "[credential]", value)
 
 
+def _retry_delay(header, retries):
+    if header:
+        value = header.strip()
+        if re.fullmatch("[0-9]+", value):
+            # A delay exceeding the read window is returned to the caller instead of sleeping.
+            digits = value.lstrip("0") or "0"
+            return int(digits) if len(digits) <= 9 else MAX_RETRY_DELAY + 1
+        try:
+            date = parsedate_to_datetime(value)
+            if date.tzinfo is not None:
+                return max(0, date.timestamp() - time.time())
+        except (TypeError, ValueError, OverflowError, OSError):
+            pass
+    return 0.5 * 2 ** retries + random.uniform(0, 0.25)
+
+
 class GoogleAPIClient:
-    def __init__(self, http, *, cli=_gcloud):
+    def __init__(self, http, *, cli=_gcloud, sleep=asyncio.sleep):
         self.http = http
         self.cli = cli
+        self.sleep = sleep
         self._lock = asyncio.Lock()
-        self._token = None
-        self._expires = 0
+        self._cached_credential = None
 
     async def current_project(self):
         value = await self.cli("config", "get-value", "core/project")
@@ -86,21 +108,24 @@ class GoogleAPIClient:
 
     async def _credential(self, rejected=None):
         async with self._lock:
-            if self._token and self._token != rejected and time.monotonic() < self._expires:
-                return self._token
+            cached = self._cached_credential
+            if cached is not None and cached is not rejected and time.monotonic() < cached[1]:
+                return cached
             token = await self.cli("auth", "print-access-token")
             if len(token) > 65536 or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
                 raise GoogleAPIError("gcloud", None, "INVALID_CREDENTIAL", "gcloud returned no usable access token.")
-            self._token, self._expires = token, time.monotonic() + 45 * 60
-            return token
+            # Concurrent 401s from the old generation share this refresh even when gcloud returns the same token.
+            self._cached_credential = (token, time.monotonic() + 45 * 60)
+            return self._cached_credential
 
     async def get(self, url, *, params=None):
-        return await self._request("GET", url, params=params)
+        return await self._request("GET", url, params=params, replay=True)
 
     async def post(self, url, *, json, params=None):
+        """Submit once. Only query() constructs a replayable, request-ID-pinned job."""
         return await self._request("POST", url, params=params, body=json)
 
-    async def _request(self, method, url, *, params=None, body=None):
+    async def _request(self, method, url, *, params=None, body=None, replay=False):
         parts = urlsplit(url)
         if (parts.scheme != "https" or parts.netloc not in SERVICES or parts.fragment or parts.query
                 or not parts.path.startswith("/") or "\\" in url):
@@ -113,30 +138,52 @@ class GoogleAPIClient:
         quota = os.environ.get("GOOGLE_CLOUD_QUOTA_PROJECT")
         if quota and not PROJECT.fullmatch(quota):
             raise ValueError("Choose a valid GOOGLE_CLOUD_QUOTA_PROJECT.")
-        token = await self._credential()
-        for attempt in range(2):
-            headers = {"Authorization": "Bearer " + token}
+        credential = await self._credential()
+        refreshed, retries = False, 0
+        while True:
+            headers = {"Authorization": "Bearer " + credential[0]}
             if quota:
                 headers["X-Goog-User-Project"] = quota
             try:
                 response = await self.http.request(method, url, headers=headers, params=params, json=body,
                                                    follow_redirects=False)
-            except httpx.RequestError:
-                raise GoogleAPIError(parts.netloc, None, "CONNECTION_FAILED", "Check connectivity to this Google API.") from None
-            if response.status_code == 401 and not attempt:
-                token = await self._credential(rejected=token)
-                continue
-            try:
-                result = response.json()
-            except ValueError:
-                result = None
-            if not response.is_success:
+            except httpx.RequestError as exc:
+                status, reason, message = None, "CONNECTION_FAILED", "Check connectivity to this Google API."
+                if isinstance(exc, httpx.TimeoutException):
+                    reason, message = "REQUEST_TIMEOUT", "The Google API request timed out."
+                transient = isinstance(exc, (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError))
+                retry_after = None
+            else:
+                if response.status_code == 401 and replay and not refreshed:
+                    refreshed = True
+                    renewed = await self._credential(rejected=credential)
+                    if renewed[0] != credential[0]:
+                        credential = renewed
+                        continue
+                try:
+                    result = response.json()
+                except ValueError:
+                    result = None
+                if response.is_success:
+                    if not isinstance(result, dict):
+                        raise GoogleAPIError(parts.netloc, response.status_code, "INVALID_RESPONSE", "Expected a JSON object.")
+                    return result
                 detail = result.get("error") if isinstance(result, dict) else None
                 detail = detail if isinstance(detail, dict) else {}
-                raise GoogleAPIError(parts.netloc, response.status_code, _reason(detail, "API_ERROR"), _message(detail))
-            if not isinstance(result, dict):
-                raise GoogleAPIError(parts.netloc, response.status_code, "INVALID_RESPONSE", "Expected a JSON object.")
-            return result
+                status, reason, message = response.status_code, _reason(detail, "API_ERROR"), _message(detail)
+                transient = status in TRANSIENT_STATUS
+                retry_after = response.headers.get("Retry-After")
+            if replay and transient:
+                delay = _retry_delay(retry_after, retries)
+                if retries >= MAX_RETRIES:
+                    message += f" The Reader exhausted its {MAX_RETRIES} transient retries."
+                elif delay > MAX_RETRY_DELAY:
+                    message += f" Google's Retry-After exceeds the Reader's {MAX_RETRY_DELAY}-second retry window."
+                else:
+                    await self.sleep(delay)
+                    retries += 1
+                    continue
+            raise GoogleAPIError(parts.netloc, status, reason, message) from None
 
     async def query(self, project, location, sql, parameters):
         if not PROJECT.fullmatch(project) or not re.fullmatch(r"[a-zA-Z0-9-]+", location):
@@ -148,32 +195,49 @@ class GoogleAPIClient:
         body = {"query": sql, "useLegacySql": False, "parameterMode": "NAMED", "queryParameters": parameters,
                 "location": location, "timeoutMs": 10000, "requestId": str(uuid4())}
         rows, fields, seen = [], None, set()
-        async with asyncio.timeout(120):
-            page = await self.post(base, json=body)
-            job = page.get("jobReference", {})
-            while True:
-                # jobs.query may return nonfatal warnings in errors along with a successful result.
-                if page.get("jobComplete"):
-                    fields = (page.get("schema") or {}).get("fields") or fields
-                    for row in page.get("rows", []):
-                        if not fields or len(row["f"]) != len(fields):
-                            raise ValueError("BigQuery returned a row outside the query schema.")
-                        rows.append({f["name"]: _value(f, v["v"]) for f, v in zip(fields, row["f"], strict=True)})
-                    token = page.get("pageToken")
-                    if not token:
-                        return rows
-                    if token in seen:
-                        raise ValueError("BigQuery repeated a continuation token.")
-                    seen.add(token)
-                else:
-                    token = None
-                if (job.get("projectId") != job_project or str(job.get("location", "")).lower() != location.lower()
-                        or not job.get("jobId")):
-                    raise ValueError("BigQuery returned a job outside the requested project or region.")
-                params = {"location": location, "timeoutMs": 10000}
-                if token:
-                    params["pageToken"] = token
-                page = await self.get(base + "/" + quote(job["jobId"], safe=""), params=params)
+        job_id = None
+        budget = asyncio.timeout(QUERY_TIMEOUT)
+        try:
+            async with budget:
+                # Only this Reader-generated POST is replayable. Reuse its exact requestId and payload.
+                page = await self._request("POST", base, body=body, replay=True)
+                while True:
+                    if "jobReference" in page:
+                        job = page["jobReference"]
+                        if (not isinstance(job, dict) or job.get("projectId") != job_project
+                                or str(job.get("location", "US")).lower() != location.lower()
+                                or not isinstance(job.get("jobId"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", job["jobId"])
+                                or (job_id is not None and job["jobId"] != job_id)):
+                            raise ValueError("BigQuery returned a different job, project or region.")
+                        job_id = job["jobId"]
+                    # jobs.query may return nonfatal warnings in errors along with a successful result.
+                    if page.get("jobComplete"):
+                        fields = (page.get("schema") or {}).get("fields") or fields
+                        for row in page.get("rows", []):
+                            if not fields or len(row["f"]) != len(fields):
+                                raise ValueError("BigQuery returned a row outside the query schema.")
+                            rows.append({f["name"]: _value(f, v["v"]) for f, v in zip(fields, row["f"], strict=True)})
+                        token = page.get("pageToken")
+                        if not token:
+                            return rows
+                        if token in seen:
+                            raise ValueError("BigQuery repeated a continuation token.")
+                        seen.add(token)
+                    else:
+                        token = None
+                    if job_id is None:
+                        raise ValueError("BigQuery omitted the job reference required to continue this read.")
+                    params = {"location": location, "timeoutMs": 10000}
+                    if token:
+                        params["pageToken"] = token
+                    page = await self.get(base + "/" + quote(job_id, safe=""), params=params)
+        except TimeoutError:
+            if not budget.expired():
+                raise
+            job_hint = f" Inspect job {job_id}." if job_id else " Check the project's job history."
+            raise GoogleAPIError("bigquery.googleapis.com", None, "QUERY_TIMEOUT",
+                                 f"The Reader's {QUERY_TIMEOUT}-second query budget expired in {job_project}/{location}."
+                                 + job_hint + " The Google job may still be running.") from None
 
 
 def _value(field, value):
