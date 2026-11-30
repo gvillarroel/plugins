@@ -75,7 +75,11 @@ async function mount(html, initial, hostName, AppBridge, PostMessageTransport) {
   };
   bridge.oncalltool = (params) => window.callCatalog(params);
   bridge.onopenlink = async ({ url }) => { window.openedCatalogUrl = url; return {}; };
-  bridge.onmessage = async ({content}) => { window.requestedOntology = content[0].text; return {}; };
+  bridge.onmessage = async ({content}) => {
+    if (window.declineCatalogMessage) return {isError: true};
+    window.requestedOntology = content[0].text;
+    return {};
+  };
   bridge.ondownloadfile = (request) => window.saveCatalogArchive(request);
   bridge.onupdatemodelcontext = async (params) => {
     window.currentDomain = params.structuredContent.selectedDomain;
@@ -399,6 +403,30 @@ try {
     app
       .getByRole("button", { name: "Open domain " + title, exact: true })
       .click();
+  // A fresh computer can have no local registrations for a real Google project.
+  await app.getByRole("button", {name: "Open domain " + supportTitle, exact: true}).waitFor();
+  const emptyProject = "portable-project";
+  const empty = await tool("list_domains", {project: emptyProject});
+  await page.evaluate(result => window.deliverCatalogResult(result), {
+    content: [], structuredContent: empty,
+  });
+  await app.getByText("This editorial workspace has no domains registered in " + emptyProject + ".").waitFor();
+  await app.getByRole("button", {name: "Refresh catalog"}).click();
+  await app.getByRole("button", {name: "Open published domains"}).click();
+  const handoff = app.getByRole("dialog", {name: "Open published domains"});
+  assert.equal(await handoff.getByLabel("Google Cloud project ID").inputValue(), emptyProject);
+  await handoff.getByLabel("Location", {exact: true}).fill("europe-west1");
+  const request = await handoff.getByLabel("Request to paste in chat").inputValue();
+  assert.ok(request.includes('find_catalog_domains with {"project":"portable-project","location":"europe-west1"}'));
+  await page.evaluate(() => { window.declineCatalogMessage = true; });
+  await handoff.getByRole("button", {name: "Ask in chat"}).click();
+  await handoff.getByText("This host could not send the request. Copy the text above into your chat.").waitFor();
+  assert.equal(await handoff.getByLabel("Request to paste in chat").inputValue(), request);
+  await page.evaluate(() => { window.declineCatalogMessage = false; });
+  await handoff.getByRole("button", {name: "Ask in chat"}).click();
+  await page.waitForFunction(value => window.requestedOntology === value, request);
+  await handoff.waitFor({state: "hidden"});
+  await page.evaluate(result => window.deliverCatalogResult(result), initial);
   await select(supportTitle);
   await app.getByText(supportSourceLabel, { exact: true }).waitFor();
   const catalogGraph = app.getByRole("dialog");

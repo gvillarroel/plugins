@@ -335,7 +335,8 @@ class DomainStore:
                     "WHERE h.project=? ORDER BY d.title,d.id", (domain_home.project_id(project),)
                 )
             return {
-                "domains": [self._visible_domain(conn, r[0]) for r in ids]
+                "domains": [self._visible_domain(conn, r[0]) for r in ids],
+                **({"project": project} if project is not None else {}),
             }
 
     def mention_headers(self, query):

@@ -171,7 +171,10 @@ async def check_protocol(reader, writer, *, hosted=False):
         )
         assert linked.structuredContent["domain"]["project"] == "orders-project"
         filtered = await session.call_tool("list_domains", {"project": "orders-project"})
+        assert filtered.structuredContent["project"] == "orders-project"
         assert [d["id"] for d in filtered.structuredContent["domains"]] == ["pedidos"]
+        empty = await session.call_tool("list_domains", {"project": "empty-project"})
+        assert empty.structuredContent == {"domains": [], "project": "empty-project"}
         preview = await session.call_tool("publish_google_snapshot", {"domain_id": "pedidos", "expected_revision": 1})
         assert preview.structuredContent["target"].startswith("projects/orders-project/locations/europe-west1/entryGroups/")
         assert linked.structuredContent["domain"]["parent_origin"] == "editorial"

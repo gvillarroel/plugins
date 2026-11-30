@@ -119,6 +119,7 @@
   };
   const model = {
     domains: [],
+    directoryProject: null,
     selected: null,
     detail: null,
     loadError: "",
@@ -293,7 +294,7 @@
     const canApply = () => !away && !document.hidden && !model.busy && !$("dialog").open &&
       ticket === model.epoch && revision === current()?.domain.revision;
     try {
-      const listing = await call("list_domains");
+      const listing = await listWorkspaceDomains();
       if (!Array.isArray(listing?.domains)) throw Error("The catalog returned an invalid directory.");
       if (!canApply()) { directoryCheckPending = true; return; }
       const unchanged = listing.domains.length === model.domains.length &&
@@ -528,9 +529,11 @@
       initial?.domain && Array.isArray(initial?.items) ? initial : null;
     setBusy(true);
     try {
+      if (initial) model.directoryProject = !pair && typeof initial.project === "string" && Array.isArray(initial.domains)
+        ? initial.project : null;
       const listing = Array.isArray(initial?.domains) && !pair
         ? initial
-        : await call("list_domains");
+        : await listWorkspaceDomains();
       if (ticket !== model.epoch) return;
       if (!Array.isArray(listing?.domains))
         throw Error("The catalog returned an invalid domain list.");
@@ -634,6 +637,47 @@
     });
     return { width, height, hub, places, edges };
   }
+  function listWorkspaceDomains() {
+    return call("list_domains", model.directoryProject ? {project: model.directoryProject} : {});
+  }
+  function openPublishedDirectory() {
+    const project = field("project", "Google Cloud project ID", {required: true, value: model.directoryProject});
+    const region = field("location", "Location", {required: true, hint: "us-central1"});
+    const p = project.querySelector("input"), l = region.querySelector("input");
+    p.pattern = "([a-z][a-z0-9\\-]{4,28}[a-z0-9]|[0-9]{6,30})";
+    l.pattern = "[a-z][a-z0-9\\-]{0,62}";
+    const text = field("_prompt", "Request to paste in chat", {type: "textarea", readOnly: true});
+    const prompt = text.querySelector("textarea");
+    function update() {
+      prompt.value = p.validity.valid && l.validity.valid
+        ? "Use Knowledge Catalog Reader with its Google Cloud connection. Call find_catalog_domains with " +
+          JSON.stringify({project: p.value, location: l.value}) + " and show the interactive domain map."
+        : "";
+    }
+    p.addEventListener("input", update);
+    l.addEventListener("input", update);
+    const status = el("p", "details");
+    status.setAttribute("role", "status");
+    openDialog("Open published domains", "Knowledge Catalog Reader", [
+      el("p", "details", "Enable Knowledge Catalog Reader in this chat with Google Cloud access to the selected project."),
+      project, region, text, status,
+    ], "Ask in chat", async () => {
+      update();
+      try {
+        await host.askChat(prompt.value);
+        if (status.isConnected && dlg.open) {
+          dlg.close();
+          message("Requested the published domain map in this conversation.");
+        }
+      } catch {
+        if (!status.isConnected) return;
+        status.textContent = "This host could not send the request. Copy the text above into your chat.";
+        prompt.focus();
+        prompt.select();
+      }
+    });
+    update();
+  }
   function renderMap() {
     const target = $("graph");
     const focused = target.contains(document.activeElement)
@@ -667,9 +711,12 @@
     const note = $("map-note");
     note.replaceChildren();
     if (!model.domains.length) {
-      target.append(
-        el("p", "empty", "The catalog has no domains yet. Request a domain to get started."),
-      );
+      $("graph-hint").textContent = model.directoryProject
+        ? "This editorial workspace has no domains registered in " + model.directoryProject + "."
+        : "This editorial workspace has no registered domains.";
+      const actions = el("div", "domain-links");
+      actions.append(button("Open published domains", openPublishedDirectory, {icon: "cloud"}));
+      target.append(el("p", "empty", "Inspect domains saved in Google Cloud with Knowledge Catalog Reader, or request a domain to start editing here."), actions);
       return;
     }
     if (evidence) {
