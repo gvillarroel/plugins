@@ -11,6 +11,7 @@ from mcp.types import ToolAnnotations
 from mentions import register_mentions
 from citations import read_citation
 from assets import catalog_assets
+from chatgpt_settings import SETTINGS_CAPABILITY, register_settings, stored_scope
 from counts import catalog_counts
 from compact import json_tool
 from documents import read_record_document
@@ -44,9 +45,15 @@ def create_server(*, connector=None, **settings):
     auth = settings.get("auth")
     security = {"securitySchemes": [{"type": "oauth2", "scopes": auth.required_scopes}]} if auth else {}
 
-    @json_tool(server, title="Open Knowledge Catalog Reader", annotations=read, meta={**CARD_META, **security})
+    local_preferences = auth is None and connector is None
+    entrypoints = {"openai/ui": {"entrypoints": [{"type": "global"}, {"type": "thread"}]}}
+
+    @json_tool(server, title="Open Knowledge Catalog Reader", annotations=read, meta={**CARD_META, **entrypoints, **security})
     async def open_catalog_reader(project: str | None = None, location: str | None = None) -> dict[str, Any]:
         """Open the Reader or switch its start screen to a GCP project and optional region in this conversation."""
+        if local_preferences and project is None and location is None:
+            defaults = stored_scope()
+            project, location = defaults.get("project"), defaults.get("location")
         validate_catalog_scope(project, location)
         configured = (os.environ.get("KC_READER_MCP_URL") or os.environ.get("KC_READER_PLUGIN_ROOT")
                       or os.environ.get("KC_READER_BACKEND") == "catalog")
@@ -144,7 +151,9 @@ def create_server(*, connector=None, **settings):
         read_upstream = server.get_context().request_context.lifespan_context[connection]
         return await catalog_counts(read_upstream, reference, project, revision, expected_publication)
 
-    register_mentions(server, find_catalog_domains, security)
+    if local_preferences:
+        register_settings(server)
+    register_mentions(server, find_catalog_domains, security, {"openai/settings": SETTINGS_CAPABILITY} if local_preferences else {})
     register_card(server)
     return server
 

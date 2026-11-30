@@ -13,7 +13,7 @@ TOOL = "mention_catalog_domains"
 URI = "kc-domain://catalog/{domain_id}"
 
 
-def register_mentions(mcp, find, security=None):
+def register_mentions(mcp, find, security=None, other_extensions=None):
     low_level = mcp._mcp_server
     original = low_level.get_capabilities
 
@@ -21,6 +21,7 @@ def register_mentions(mcp, find, security=None):
     def capabilities(*args, **kwargs):
         caps = original(*args, **kwargs)
         extensions = dict(getattr(caps, "extensions", None) or {})
+        extensions.update(other_extensions or {})
         extensions["openai/mentions"] = {"searchTool": TOOL}
         return caps.model_copy(update={"extensions": extensions})
 

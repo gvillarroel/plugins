@@ -21,6 +21,18 @@ on:
 permissions:
   contents: read
 jobs:
+  claude-mod:
+    name: Validate and exercise the Claude Code Mod
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global @anthropic-ai/claude-code@2.1.302
+      - run: echo "CLAUDE_CONFIG_DIR=$RUNNER_TEMP/catalog-claude" >> "$GITHUB_ENV"
+      - run: claude plugin validate plugins/knowledge-catalog-reader --strict
+      - run: claude plugin test plugins/knowledge-catalog-reader
   card:
     runs-on: ubuntu-24.04
     defaults:
@@ -188,14 +200,14 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/desktop-extensions"
           for bundle in reader.mcpb knowledge-catalog-domains.mcpb; do
-            uv run --python 3.13 "$GITHUB_WORKSPACE/tools/check_catalog_desktop.py" "$bundle" --sha256 "$(cut -d' ' -f1 "$bundle.sha256")" --emit-fixture "$RUNNER_TEMP/${bundle%.mcpb}.json"
+            uv run --python 3.13 "$GITHUB_WORKSPACE/tools/check_catalog_desktop.py" "$bundle" --native-entrypoints --sha256 "$(cut -d' ' -f1 "$bundle.sha256")" --emit-fixture "$RUNNER_TEMP/${bundle%.mcpb}.json"
           done
       - name: Open both marketplace plugins with their declared stdio commands
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
           for plugin in knowledge-catalog-reader semantic-curation; do
-            uv run --python 3.13 "$GITHUB_WORKSPACE/tools/check_catalog_desktop.py" "$GITHUB_WORKSPACE/plugins/$plugin"
+            uv run --python 3.13 "$GITHUB_WORKSPACE/tools/check_catalog_desktop.py" "$GITHUB_WORKSPACE/plugins/$plugin" --native-entrypoints
           done
       - uses: actions/setup-node@v4
         if: runner.os == 'Linux'

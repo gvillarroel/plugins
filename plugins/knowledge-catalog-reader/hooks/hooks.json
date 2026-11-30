@@ -1,0 +1,4 @@
+{
+  "description": "Open the native Knowledge Catalog pane in Claude Code.",
+  "modules": ["./catalog.ts"]
+}

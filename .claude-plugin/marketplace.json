@@ -75,7 +75,7 @@
       "name": "knowledge-catalog-reader",
       "source": "./plugins/knowledge-catalog-reader",
       "description": "Find Knowledge Catalog domains and retrieve the sources, Google resources and scoped queries for consuming their content.",
-      "version": "1.13.0"
+      "version": "1.14.0"
     },
     {
       "name": "knowledge-tools",

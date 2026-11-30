@@ -2,7 +2,7 @@ import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextp
 
 const root = document.querySelector("#card");
 const statusLine = document.querySelector("#status");
-const app = new App({name: "Knowledge Catalog Reader", version: "1.0.0"}, {});
+const app = new App({name: "Knowledge Catalog Reader", version: "1.0.0"}, {availableDisplayModes: ["inline", "fullscreen"]});
 const find = "find_catalog_domains";
 const read = "get_domain_consumption";
 const documentTool = "read_catalog_document";

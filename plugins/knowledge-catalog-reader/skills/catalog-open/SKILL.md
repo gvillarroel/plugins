@@ -1,8 +1,12 @@
 ---
 name: catalog-open
-description: Open the Knowledge Catalog Reader card in the current conversation.
+description: Open Knowledge Catalog Reader in ChatGPT's sidebar, conversation panel or inline chat.
 ---
 
 # Open Knowledge Catalog Reader
 
-Call `open_catalog_reader` with no arguments and display the returned MCP App. Its first screen can open before a Google account is connected.
+For a request to open the Reader in chat, call `open_catalog_reader` with no arguments and show the returned MCP App. Its first screen works before Google sign-in.
+
+For an explicit request for the native ChatGPT sidebar, direct the user to **Open Knowledge Catalog Reader** in ChatGPT's plugin navigation. For a side panel, use the same entry in the conversation's content tabs. On a desktop with the `gvillarroel-plugins` marketplace installed, the Reader's global entrypoint is `codex://plugins/knowledge-catalog-reader@gvillarroel-plugins/app/open_catalog_reader`. Only report the panel as opened after observing the requested placement.
+
+For persistent defaults in a local ChatGPT plugin, open the Reader's plugin settings and choose **Default Google Cloud project** and **Default Google Cloud location**. For the current conversation, use `$catalog-project`.

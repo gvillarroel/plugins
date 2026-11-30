@@ -20,5 +20,6 @@ def register_card(server):
         server.resource(
             uri, name=name, title="Knowledge Catalog sources",
             mime_type="text/html;profile=mcp-app",
-            meta={"ui": {"csp": {"connectDomains": [], "resourceDomains": []}}},
+            meta={"ui": {"csp": {"connectDomains": [], "resourceDomains": []}},
+                  "openai/ui": {"availableDisplayModes": ["inline", "fullscreen"], "preferredDisplayMode": "inline"}},
         )(render_card)

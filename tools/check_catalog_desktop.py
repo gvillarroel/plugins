@@ -21,7 +21,7 @@ OPEN = {"knowledge-catalog-domains": "list_domains", "semantic-curation": "list_
         "knowledge-catalog-reader": "open_catalog_reader"}
 
 
-async def check(bundle, profile, emit_fixture=None):
+async def check(bundle, profile, emit_fixture=None, native_entrypoints=False):
     if bundle.is_dir():
         extension = bundle.resolve()
         manifest = json.loads((extension / ".codex-plugin/plugin.json").read_bytes())
@@ -58,6 +58,13 @@ async def check(bundle, profile, emit_fixture=None):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
         if tool_name not in tools:
             raise ValueError(f"{tool_name} is missing. Install the current extension.")
+        if native_entrypoints:
+            launch = tools[tool_name]
+            entries = (launch.meta or {}).get("openai/ui", {}).get("entrypoints", [])
+            if not {"global", "thread"} <= {entry.get("type") for entry in entries}:
+                raise ValueError(f"{tool_name} did not register both ChatGPT launch locations.")
+            if launch.inputSchema.get("required"):
+                raise ValueError(f"{tool_name} requires arguments that the sidebar cannot supply on launch.")
         uri = tools[tool_name].meta["ui"]["resourceUri"]
         card, = (await session.read_resource(uri)).contents
         if card.mimeType != "text/html;profile=mcp-app" or "Knowledge Catalog" not in card.text:
@@ -97,6 +104,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path, help="A trusted release .mcpb or an installed marketplace plugin directory")
     parser.add_argument("--sha256", help="Check the release checksum before running the bundle")
+    parser.add_argument("--native-entrypoints", action="store_true",
+                        help="Also require ChatGPT sidebar and conversation panel discovery")
     parser.add_argument("--emit-fixture", type=Path, metavar="FILE",
                         help="Save the packaged HTML and real first tool result for the browser check")
     args = parser.parse_args()
@@ -106,7 +115,7 @@ def main():
         parser.exit(2, "The extension does not match the expected SHA-256. Download it again.\n")
     with TemporaryDirectory(prefix="Knowledge Catalog check ") as folder:
         try:
-            asyncio.run(asyncio.wait_for(check(args.bundle, Path(folder), args.emit_fixture), timeout=300))
+            asyncio.run(asyncio.wait_for(check(args.bundle, Path(folder), args.emit_fixture, args.native_entrypoints), timeout=300))
         except TimeoutError:
             sys.exit("The extension took over five minutes to start. Check uv, network access and the desktop logs.")
         except (ValueError, OSError, ExceptionGroup) as error:

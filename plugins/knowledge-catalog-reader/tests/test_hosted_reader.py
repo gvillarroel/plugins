@@ -100,8 +100,14 @@ def test_oauth_discovery_and_valid_token_use_identical_issuer(signed_token, issu
             assert metadata.json()["authorization_servers"] == [issuer]
             async with streamable_http_client(address + "/mcp", http_client=http) as (r, w, _):
                 async with ClientSession(r, w) as session:
-                    await session.initialize()
-                    assert "find_catalog_domains" in {tool.name for tool in (await session.list_tools()).tools}
+                    init = await session.initialize()
+                    assert "openai/settings" not in init.capabilities.extensions
+                    tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                    assert "find_catalog_domains" in tools
+                    assert "update_catalog_reader_settings" not in tools
+                    home = tools["open_catalog_reader"]
+                    assert home.meta["openai/ui"]["entrypoints"] == [{"type": "global"}, {"type": "thread"}]
+                    assert (await session.call_tool(home.name, {})).structuredContent["scope"] == {}
 
     with loopback({**ENV, "KC_OAUTH_ISSUER": issuer}) as address:
         asyncio.run(check(address))

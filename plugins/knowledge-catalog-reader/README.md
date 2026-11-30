@@ -2,6 +2,8 @@
 
 Ask “Where can I consume the approved context of `@knowledge-catalog`?” in a local Codex, ChatGPT Desktop Work or Claude conversation. The plugin resolves the domain against your connected catalog and answers with the resource to read, its revision and approval filter, and available source evidence.
 
+In **ChatGPT Desktop Work**, open **Knowledge Catalog Reader** from the sidebar or as a tab in the conversation panel. The plugin's native settings can save the default Google Cloud project and location for this desktop profile. In **Claude Code**, install this marketplace plugin and enter `/catalog` to open the native Mod or `/catalog-project PROJECT_ID REGION` to browse a specific catalog. [Native surfaces and setup](https://github.com/gvillarroel/plugins/blob/main/docs/knowledge-catalog-desktop.md#open-a-native-plugin-surface)
+
 | Tool | Use |
 | --- | --- |
 | `open_catalog_reader` | Open the embedded Reader first, then browse the directory by project and location. |
@@ -44,9 +46,9 @@ claude plugin marketplace add gvillarroel/plugins
 claude plugin install knowledge-catalog-reader@gvillarroel-plugins
 ```
 
-### Claude Desktop
+### Claude Desktop Chat connector
 
-For a ready-to-install file, download [Knowledge Catalog Reader for Claude Desktop](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-desktop-2026-11-30/knowledge-catalog-reader.mcpb). See [Open Knowledge Catalog on another computer](https://github.com/gvillarroel/plugins/blob/main/docs/knowledge-catalog-desktop.md) for host-specific setup and the first-screen check.
+For a ready-to-install file, download [Knowledge Catalog Reader for Claude Desktop](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.14.0/knowledge-catalog-reader.mcpb). See [Open Knowledge Catalog on another computer](https://github.com/gvillarroel/plugins/blob/main/docs/knowledge-catalog-desktop.md) for host-specific setup and the first-screen check.
 
 Download the `knowledge-catalog-reader-mcpb` artifact from a successful main-branch Reader workflow, extract it and open `reader.mcpb` in Claude Desktop. The adjacent `reader.mcpb.sha256` contains the SHA-256 of the installer. Building the same checkout locally produces the same fingerprint. [Reader builds](https://github.com/gvillarroel/plugins/actions/workflows/knowledge-catalog-reader.yml?query=branch%3Amain)
 
