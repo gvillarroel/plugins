@@ -34,21 +34,22 @@ def _parameters(values):
 
 
 def _canonical(snapshot, name):
-    if isinstance(name, str) and name.startswith(f"projects/{snapshot['project']}/"):
+    if snapshot.get("project_number") and isinstance(name, str) and name.startswith(f"projects/{snapshot['project']}/"):
         return f"projects/{snapshot['project_number']}/" + name.split("/", 2)[2]
     return name
 
 
 def _scope(snapshot):
     domain, revision = snapshot["id"], snapshot["revision"]
-    project, number, region = snapshot["project"], snapshot["project_number"], snapshot["location"]
+    project, number, region = snapshot["project"], snapshot.get("project_number"), snapshot["location"]
     fingerprint, dataset = snapshot["snapshot"], snapshot["dataset"]
-    if (not DOMAIN_ID.fullmatch(domain) or not PROJECT.fullmatch(project) or not re.fullmatch(r"\d+", number)
+    if (not DOMAIN_ID.fullmatch(domain) or not PROJECT.fullmatch(project)
+            or (number is not None and (not isinstance(number, str) or not re.fullmatch(r"\d+", number)))
             or not re.fullmatch(r"[a-z][a-z0-9-]+", region) or type(revision) is not int
             or not 1 <= revision <= MAX_INT64 or not re.fullmatch(r"[a-f0-9]{24}", fingerprint)
             or dataset != f"kc_{domain.replace('-', '_')}_r{revision}_{fingerprint[:12]}"):
         raise ValueError("The dataset does not belong to the selected Google domain revision.")
-    parent = f"projects/{number}/locations/{region}"
+    parent = f"projects/{number or project}/locations/{region}"
     group = _canonical(snapshot, snapshot.get("entry_group"))
     if group:
         suffix = _sha(f"{domain}/{revision}".encode())[:20]
@@ -107,30 +108,46 @@ def _editorial_value(row, scope):
 
 async def _native_data(api, snapshot, name, *, parent=None):
     entry = await api.get(DATAPLEX + name, params={"view": "FULL"})
-    number, region = snapshot["project_number"], snapshot["location"]
     project = snapshot["project"]
-    expected_type = f"projects/{number}/locations/{region}/entryTypes/{ENTRY_TYPE}"
-    if (_canonical(snapshot, entry.get("name")) != name
-            or _canonical(snapshot, entry.get("entryType")) != expected_type
-            or _canonical(snapshot, entry.get("parentEntry")) != parent):
-        raise ValueError("Google returned a native catalog entry outside the selected index.")
+    number, region = snapshot.get("project_number"), snapshot["location"]
+    returned = entry.get("name", "")
+    # The GET was sent to the caller's project ID. Google may canonicalize that exact
+    # resource to a project number even when Resource Manager project metadata is private.
+    if not number and name.startswith(f"projects/{project}/") and isinstance(returned, str):
+        match = re.fullmatch(r"projects/([0-9]+)/" + re.escape(name.split("/", 2)[2]), returned)
+        if match:
+            number = match[1]
+            snapshot = {**snapshot, "project_number": number}
+    aspect_owners = {project, number} - {None}
     aspects = entry.get("aspects", {})
-    matching = [v.get("data") for k, v in aspects.items()
-                if k in {f"{number}.{region}.{ENTRY_TYPE}", f"{project}.{region}.{ENTRY_TYPE}"}]
+    aspect_keys = {f"{owner}.{region}.{ENTRY_TYPE}" for owner in aspect_owners}
+    matching = [v.get("data") for k, v in aspects.items() if k in aspect_keys]
+    if not number and (re.match(r"projects/[0-9]+/", entry.get("entryType") or "")
+                       or (not matching and any(re.fullmatch(r"[0-9]+" + re.escape(f".{region}.{ENTRY_TYPE}"), k) for k in aspects))):
+        raise ValueError(f"Google returned a numeric entry type without confirming the project number of {project}. "
+                         "The resourcemanager.projects.get permission can verify this native index.")
+    expected_type = f"projects/{number or project}/locations/{region}/entryTypes/{ENTRY_TYPE}"
+    if (_canonical(snapshot, returned) != _canonical(snapshot, name)
+            or _canonical(snapshot, entry.get("entryType")) != expected_type
+            or _canonical(snapshot, entry.get("parentEntry")) != _canonical(snapshot, parent)):
+        raise ValueError("Google returned a native catalog entry outside the selected index.")
     if len(matching) != 1 or not isinstance(matching[0], dict):
         raise ValueError("The native catalog entry lacks its scoped editorial aspect.")
-    return entry.get("entrySource", {}), matching[0]
+    return snapshot, entry.get("entrySource", {}), matching[0]
 
 
 async def _verify_native(api, snapshot, scope, row):
     group = _canonical(snapshot, snapshot["entry_group"])
     entry_id = _sha(_json([row["content_key"], row["approval_status"]]).encode())
     name = f"{group}/entries/record-{entry_id}"
-    source, aspect = await _native_data(api, snapshot, name)
+    snapshot, source, aspect = await _native_data(api, snapshot, name)
     table = scope["dataset"] + "/tables/" + TABLE
     labels = {"kc_domain": scope["domain_id"], "kc_revision": str(scope["revision"]),
               "approval_status": row["approval_status"]}
     logical_scope = _canonical(snapshot, scope.get("binding") or group)
+    if not snapshot.get("project_number") and re.match(r"projects/[0-9]+/", aspect.get("domain_resource") or ""):
+        raise ValueError(f"Google did not confirm the numeric catalog owner of {scope['project']}. "
+                         "The resourcemanager.projects.get permission can verify this native index.")
     native_fields = {key: row[key] for key in COLUMNS if key != "value_json"}
     native_fields.update(table_resource=table, domain_resource=logical_scope,
                          domain_uid=scope.get("uid") or snapshot["entry_group_uid"])
@@ -163,7 +180,7 @@ async def _verify_native(api, snapshot, scope, row):
             raise ValueError("The native catalog value part manifest differs from BigQuery.")
         for index in range(count):
             child = f"{group}/entries/value-{entry_id}-{index:07d}"
-            child_source, part = await _native_data(api, snapshot, child, parent=name)
+            _, child_source, part = await _native_data(api, snapshot, child, parent=name)
             expected = raw_bytes[index * PART_BYTES:(index + 1) * PART_BYTES]
             keys = ("domain_id", "revision", "domain_resource", "domain_uid", "content_key", "approval_status",
                     "category", "content_sha256", "table_resource")

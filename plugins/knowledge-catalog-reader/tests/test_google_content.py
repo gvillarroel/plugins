@@ -225,6 +225,32 @@ def test_entry_identity_uses_its_group_even_if_two_domains_share_exact_keys():
         run(read_content(a, alpha, status="pending"))
 
 
+def test_private_project_metadata_still_allows_a_proven_native_canonical_alias():
+    s = snapshot()
+    row = version(s, {"v": "alpha"})
+    api = Source(s, [row])
+    existing_get = api.get
+    async def get_by_project_id(url, **kwargs):
+        assert "/projects/my-catalog/" in url
+        return await existing_get(url.replace("/projects/my-catalog/", "/projects/123456789/"), **kwargs)
+    api.get = get_by_project_id
+    private = {**s, "project_number": None}
+    page = run(read_content(api, private, status="pending"))
+    assert page["rows"][0]["value"] == {"v": "alpha"}
+    assert page["rows"][0]["catalog_entry"].startswith(private["entry_group"] + "/entries/")
+    # A self link that only echoes the ID does not authenticate the number in the linked type.
+    entry = next(iter(api.entries.values()))
+    entry["name"] = entry["name"].replace("projects/123456789/", "projects/my-catalog/", 1)
+    with pytest.raises(ValueError, match="resourcemanager.projects.get"):
+        run(read_content(api, private, status="pending"))
+
+
+def test_verified_formal_assignment_can_read_bigquery_without_project_number():
+    s = {**snapshot(formal=True, index=False), "project_number": None}
+    row = version(s, {"v": 1})
+    assert run(read_content(Source(s, [row]), s, status="pending"))["rows"][0]["value"] == {"v": 1}
+
+
 class Documents:
     paragraphs = [("opening", "Hello 🐢"), ("next", "Research proceeds.")]
     flat = "\n\n".join(t for _, t in paragraphs)
