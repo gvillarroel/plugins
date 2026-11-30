@@ -29,6 +29,7 @@ RESOURCE = f"ui://kc/domain-workspace-{__version__}.html"
 LEGACY_RESOURCE = "ui://kc/domain-workspace.html"
 # Saved conversations keep the exact resource URI that their tool call advertised.
 SAVED_WORKSPACES = {
+    "ui://kc/domain-workspace-0.42.0.html",
     "ui://kc/domain-workspace-0.41.0.html",
     "ui://kc/domain-workspace-0.40.0.html",
     "ui://kc/domain-workspace-0.39.0.html",
