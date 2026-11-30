@@ -11,6 +11,7 @@ from citations import read_citation
 from assets import catalog_assets
 from compact import json_tool
 from documents import read_record_document
+from graphs import read_catalog_graph as project_analysis
 from records import read_catalog_value
 from reader import consumption, find_domains
 from upstream import connect, shared_connection
@@ -83,7 +84,6 @@ def create_server(*, connector=None, **settings):
     async def read_catalog_graph(reference: str, content_key: str, revision: int, status: str,
                                  origin: str = "google", project: str | None = None) -> dict[str, Any]:
         """Follow an analysis record's read_graph to view its connected, witnessed RDF schema and review state."""
-        from graphs import read_catalog_graph as project_analysis
         read_upstream = server.get_context().request_context.lifespan_context
         return await project_analysis(read_upstream, reference, content_key, revision, status, origin, project)
 

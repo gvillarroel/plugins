@@ -7,6 +7,7 @@ from pathlib import Path
 import random
 import re
 import shutil
+import subprocess
 import time
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
@@ -46,7 +47,8 @@ async def _gcloud(*args):
         raise GoogleAPIError("gcloud", None, "CLI_NOT_FOUND", "Install Google Cloud CLI and add gcloud to the reader's PATH.")
     try:
         proc = await asyncio.create_subprocess_exec(command, *args, "--quiet", stdout=asyncio.subprocess.PIPE,
-                                                  stderr=asyncio.subprocess.DEVNULL, stdin=asyncio.subprocess.DEVNULL)
+                                                  stderr=asyncio.subprocess.DEVNULL, stdin=asyncio.subprocess.DEVNULL,
+                                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError:
         raise GoogleAPIError("gcloud", None, "CLI_UNAVAILABLE", "Check the gcloud installation and KC_GCLOUD_PATH.") from None
     try:
