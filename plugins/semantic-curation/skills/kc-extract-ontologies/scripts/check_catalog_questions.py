@@ -74,10 +74,14 @@ def check_query(graph, query, expectation):
     result = graph.query(query, use_store_provided=False)
     names = [str(v) for v in result.vars]
     actual = {tuple(v.n3() if v is not None else None for v in row) for row in result}
-    return columns == names and wanted == actual, {
-        "columns": names,
-        "rows": sorted(actual, key=repr),
-    }
+    observed = {"columns": names, "rows": sorted(actual, key=repr)}
+    if columns != names:
+        observed["expected_columns"] = columns
+        return False, observed
+    if wanted != actual:
+        observed["missing_rows"] = sorted(wanted - actual, key=repr)
+        observed["unexpected_rows"] = sorted(actual - wanted, key=repr)
+    return wanted == actual, observed
 
 
 def captured_passages(bundle, raw, *, require_complete=False):

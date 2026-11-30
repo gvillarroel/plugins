@@ -279,6 +279,16 @@ class CatalogQuestions(unittest.TestCase):
         ok, observed = check_query(graph, q, {"columns": ["v"], "rows": [['"1"']]})
         self.assertFalse(ok)
         self.assertEqual(len(observed["rows"]), 2)
+        self.assertEqual(observed["missing_rows"], [])
+        self.assertEqual(observed["unexpected_rows"], [(Literal(1).n3(),)])
+        ok, observed = check_query(graph, q, {"columns": ["v"], "rows": [[Literal(1).n3()], ['"three"']]})
+        self.assertFalse(ok)
+        self.assertEqual(observed["missing_rows"], [('"three"',)])
+        self.assertEqual(observed["unexpected_rows"], [('"1"',)])
+        ok, observed = check_query(graph, q, {"columns": ["ability"], "rows": []})
+        self.assertFalse(ok)
+        self.assertEqual(observed["expected_columns"], ["ability"])
+        self.assertNotIn("missing_rows", observed)
         for text in [
             "ASK FROM <urn:elsewhere> {?s ?p ?o}",
             "ASK {SERVICE <urn:remote> {?s ?p ?o}}",
