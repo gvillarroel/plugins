@@ -392,12 +392,62 @@ function domainIdentity(domain) {
   return JSON.stringify([domain.reference, domain.project, domain.location]);
 }
 
+function inventoryTable(current, baseline) {
+  const table=el("table",null,"count-table"), head=el("thead"), titles=el("tr"), body=el("tbody");
+  const scope=d=>[d.domain.project,d.domain.location,"r"+d.revision].join(" · ");
+  const label=el("th","Inventory"); label.scope="col"; titles.append(label);
+  if (baseline) {
+    table.append(el("caption","Approved / pending by publication"));
+    for (const data of [baseline,current]) {
+      const cell=el("th",data.domain.title); cell.scope="col";
+      cell.append(el("small",scope(data),"comparison-scope")); titles.append(cell);
+    }
+  } else {
+    for (const title of ["Approved","Pending"]) {
+      const cell=el("th",title); cell.scope="col"; titles.append(cell);
+    }
+  }
+  head.append(titles); table.append(head,body);
+  for (const [name,field,category] of [["All records","records"],["Definitions","definitions"],["Context items","context"],
+    ["Source records","categories","source"],["Ontology concepts","categories","concept"],["Ontology relations","categories","relation"],
+    ["Taxonomy categories","categories","category"],["Glossary entries","categories","glossary"]]) {
+    const line=el("tr"), title=el("th",name); title.scope="row"; line.append(title);
+    for (const result of baseline ? [baseline,current] : [current]) {
+      const tally=category ? result[field][category] : result[field];
+      const approved=tally?.approved ?? 0, pending=tally?.pending ?? 0;
+      if (baseline) {
+        const cell=el("td",approved+" / "+pending);
+        cell.setAttribute("aria-label",approved+" approved, "+pending+" pending"); line.append(cell);
+      } else line.append(el("td",String(approved)),el("td",String(pending)));
+    }
+    body.append(line);
+  }
+  return table;
+}
+
 function domainMap(rows) {
   const map = el("section",null,"domain-map"), groups = new Map(), buttons = [];
   const selection = el("div",null,"map-selection");
   selection.setAttribute("aria-live","polite");
   map.append(el("h2","Domain map"), el("p","Select a publication to view its approval counts.","muted"));
-  let latest = 0;
+  let latest = 0, baseline;
+  function showInventory(domain, data, scope) {
+    const comparing = baseline && baseline.domain.reference !== domain.reference;
+    const open=action("Open domain",()=>request(read,{...scope,origin:"google"},null,null,open));
+    const counts=action("Full approval counts",()=>request(countsTool,scope,null,null,counts));
+    const controls=el("div",null,"controls"); controls.append(open,counts);
+    const note=el("p",[domain.project,domain.location,"Revision "+domain.revision].join(" · "),"muted");
+    selection.replaceChildren(el("h3",domain.title),note,inventoryTable(data,comparing ? baseline : null),controls);
+    if (buttons.length < 2) return;
+    const compare=action(baseline ? "End comparison" : "Compare with another publication",()=>{
+      baseline = baseline ? undefined : data;
+      showInventory(domain,data,scope);
+      if (baseline) buttons.find(b=>b.dataset.mapDomain!==domainIdentity(domain))?.focus();
+      else selection.querySelector("[data-compare]")?.focus();
+    });
+    compare.dataset.compare=""; controls.append(compare);
+    if (baseline && !comparing) note.append(el("span","Select another publication on the map to compare with this revision.","comparison-scope"));
+  }
   async function select(domain, button) {
     const serial = ++latest, viewTicket = ticket;
     const current = () => serial === latest && viewTicket === ticket && map.isConnected;
@@ -410,24 +460,7 @@ function domainMap(rows) {
       if (data.state !== "catalog_counts") throw Error(unavailable(data));
       checkScope(data, scope);
       checkedCounts(data);
-      const heading = el("h3",domain.title);
-      const table = el("table",null,"count-table"), head = el("thead"), headings = el("tr"), body = el("tbody");
-      for (const title of ["Inventory","Approved","Pending"]) {
-        const cell=el("th",title); cell.scope="col"; headings.append(cell);
-      }
-      head.append(headings); table.append(head,body);
-      const categories = data.categories;
-      for (const [label,tally] of [["All records",data.records],["Definitions",data.definitions],["Context items",data.context],
-        ["Source records",categories.source],["Ontology concepts",categories.concept],["Ontology relations",categories.relation],
-        ["Taxonomy categories",categories.category],["Glossary entries",categories.glossary]]) {
-        const line=el("tr"), name=el("th",label); name.scope="row";
-        line.append(name,el("td",String(tally?.approved ?? 0)),el("td",String(tally?.pending ?? 0))); body.append(line);
-      }
-      const controls=el("div",null,"controls");
-      const open=action("Open domain",()=>request(read,{...scope,origin:"google"},null,null,open));
-      const counts=action("Full approval counts",()=>request(countsTool,scope,null,null,counts));
-      controls.append(open,counts);
-      selection.replaceChildren(heading,el("p",[domain.project,domain.location,"Revision "+domain.revision].join(" · "),"muted"),table,controls);
+      showInventory(domain,data,scope);
     } catch (err) {
       if (current()) selection.replaceChildren(el("p",domain.title+" · "+String(err.message || err)));
     }
@@ -462,7 +495,8 @@ function directory(data) {
   const rows = data.domains ?? data.choices ?? [];
   root.append(heading(ambiguous ? "Choose a domain" : incomplete ? "Domain lookup incomplete" : "Catalog domains",
     ambiguous ? "Select the domain by project, region and resource type." : [input.project, input.location].filter(Boolean).join(" · ")));
-  const hasMap = data.backend === "gcloud" && rows.length && rows.every(row=>qualified.test(row.reference));
+  const hasMap = data.backend === "gcloud" && rows.length && rows.every(row=>qualified.test(row.reference)
+    && (row.state === "native_domain" || Number.isSafeInteger(row.revision) && row.revision > 0));
   if (hasMap) root.append(domainMap(rows));
   const list = el("ul", null, "rows");
   for (const row of rows) {

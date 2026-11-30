@@ -661,6 +661,35 @@ test("domain map discards a sibling's metrics and a host change clears the activ
   assert.equal(await frame.locator(".map-selection").count(),0);
 });
 
+test("a pinned comparison keeps both projects, revision numbers and approval states on the table",async t=>{
+  const east={...home,revision:7}, west={...hosted("us-west1",false,"catalog-west"),revision:9};
+  const fixture=domain=>{
+    const result=countsFixture(), revision=domain.revision;
+    result.domain={...domain,revision:revision+1}; result.revision=revision;
+    result.table=snapshotDataset.replace("catalog-east",domain.project).replace("_r7_","_r"+revision+"_")+"/tables/editorial_content_v1";
+    Object.assign(result.read_category.arguments,{project:domain.project,reference:domain.reference,revision});
+    if (domain===west) result.definitions=tally(0,2,0,0,2);
+    return result;
+  };
+  const {frame,requests}=await mount(t,{backend:"gcloud",domains:[east,west],limit:10,total:2,offset:0,next_offset:null},
+    {query:"research"},({arguments:a})=>fixture(a.project===east.project ? east : west),{width:345});
+  await frame.getByRole("button",{name:/Select publication research in catalog-east/}).click();
+  await frame.getByRole("button",{name:"Compare with another publication"}).click();
+  const other=frame.getByRole("button",{name:/Select publication research in catalog-west/});
+  assert.ok(await other.evaluate(n=>document.activeElement===n));
+  await other.click();
+  const table=frame.getByRole("table",{name:"Approved / pending by publication"});
+  await table.waitFor();
+  assert.ok(await table.getByRole("columnheader",{name:/catalog-east · us-east1 · r7/}).isVisible());
+  assert.ok(await table.getByRole("columnheader",{name:/catalog-west · us-west1 · r9/}).isVisible());
+  assert.deepEqual(await table.getByRole("row",{name:/^Definitions/}).getByRole("cell").allTextContents(),["2 / 1","0 / 2"]);
+  await frame.getByRole("button",{name:"End comparison"}).click();
+  assert.equal(await table.count(),0);
+  await frame.getByRole("row",{name:"Definitions 0 2"}).waitFor();
+  assert.equal(requests.length,2);
+  assert.ok(await frame.locator("html").evaluate(n=>n.scrollWidth<=innerWidth));
+});
+
 test("approval counts show projection and navigate the selected pending category, with nested back and focus",async t=>{
   const initial={...first,domain:home,read_counts:countsRead};
   const {frame,requests}=await mount(t,initial,{reference:home.reference},({name,arguments:a})=>{
