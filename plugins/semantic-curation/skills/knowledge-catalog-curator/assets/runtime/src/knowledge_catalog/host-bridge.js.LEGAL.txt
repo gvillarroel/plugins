@@ -1,5 +1,8 @@
-/*!
-* content-type
-* Copyright(c) 2015 Douglas Christopher Wilson
-* MIT Licensed
-*/
+Bundled license information:
+
+@modelcontextprotocol/client/dist/src-WCy6ifGf.mjs:
+  /*!
+  * content-type
+  * Copyright(c) 2015 Douglas Christopher Wilson
+  * MIT Licensed
+  */

@@ -153,7 +153,7 @@ try {
   const reportCalls = [];
   let snapshotReport;
   const ontologyExportCalls = [];
-  let ontologyArchiveFault, ontologyPublication;
+  let ontologyArchiveFault, ontologyPublication, passagePageFault;
   const savedOntologies = new Map();
   const reportStarted = deferred(), releaseReport = deferred();
   let holdReport = false, holdGraph = false, projectedGraphPage;
@@ -283,6 +283,11 @@ try {
       result.structuredContent.domain.google_snapshot_revision = support.domain.revision;
       // Older hosts expose only the flat receipt revision.
       delete result.structuredContent.domain.storage;
+    }
+    if (params.name==="read_domain_ontology" && params.arguments.part==="passages" && passagePageFault && !result.isError) {
+      const output=result.structuredContent;
+      if (passagePageFault==="other-domain") output.rows[0].read_domain_document.domain_id="another-domain";
+      if (passagePageFault==="other-version") output.sha256="b".repeat(64);
     }
     if (ontologyPublication) for (const d of headers.filter(header => header?.id === "ontology-lab")) {
       d.storage = {state:"local_ahead", workspace_revision:d.revision, google_revision:ontologyPublication.revision,
@@ -835,6 +840,12 @@ try {
     }
   }
   await checkStorageLayout("saved");
+  await page.waitForFunction(()=>window.currentDomain?.storage?.state==="at_google_revision");
+  const selectedContext=await page.evaluate(()=>window.currentDomain);
+  assert.equal(selectedContext.project,secondProject); assert.equal(selectedContext.location,secondRegion);
+  assert.equal(selectedContext.storage.resource,savedZoneReceipt.resource);
+  assert.equal(selectedContext.storage.expected_confirmation,savedZoneReceipt.confirmation);
+  assert.equal(selectedContext.storage.google_revision,1);
   const editedZone = await client.callTool({name:"domain_action", arguments:{domain_id:"zones",
     action:"update", expected_revision:1, payload:{description:"A locally revised domain purpose."}}});
   assert.ok(!editedZone.isError);
@@ -845,12 +856,15 @@ try {
   assert.deepEqual(await approval.locator(".approval-count").allTextContents(), oldCounts);
   assert.equal(await inspector.getByLabel("Report source").inputValue(), "workspace");
   await checkStorageLayout("draft");
+  await page.waitForFunction(()=>window.currentDomain?.storage?.state==="local_ahead");
+  assert.equal((await page.evaluate(()=>window.currentDomain)).storage.google_revision,1);
   // The assistant can save the current revision elsewhere while the iframe lacks focus.
   await page.getByRole("button", {name:"Test conversation"}).click();
   savedZoneReceipt = {...savedZoneReceipt, revision:2, confirmation:"f".repeat(64)};
   await app.locator("#command").focus();
   await storage.getByText("Workspace matches the Google save", {exact:true}).waitFor();
   assert.equal(await storage.getByText("Revision 2", {exact:true}).count(), 2);
+  await page.waitForFunction(()=>window.currentDomain?.storage?.google_revision===2);
   assert.deepEqual(await approval.locator(".approval-count").allTextContents(), oldCounts);
   assert.equal(snapshotCalls.length, 5);
   await inspector.getByRole("button", { name:"Governance", exact:true }).click();
@@ -993,6 +1007,13 @@ try {
   await dialog.getByText(googleNotice,{exact:true}).waitFor();
   assert.equal(reportCalls.at(-1).expected_revision, support.domain.revision);
   await dialog.getByRole("button",{name:"Close"}).click();
+  // A chat artifact that names a foreign cloud home cannot open against the selected domain.
+  const otherHomeReport=structuredClone(snapshotReport);
+  Object.assign(otherHomeReport.structuredContent.google_snapshot,{project:secondProject, location:secondRegion,
+    dataset:"//bigquery.googleapis.com/projects/"+secondProject+"/datasets/foreign",table:"editorial_content_v1",row_sha256:"a".repeat(64)});
+  await page.evaluate(result=>window.deliverCatalogResult(result),otherHomeReport);
+  await app.getByText("Select a verified Google snapshot for this domain.",{exact:true}).waitFor();
+  assert.equal(await dialog.count(),0);
   // A pinned historical cloud artifact also opens from a conversational result.
   await page.evaluate(result => window.deliverCatalogResult(result), snapshotReport);
   await dialog.getByText(googleNotice,{exact:true}).waitFor();
@@ -1250,6 +1271,33 @@ try {
   await dialog.getByLabel("Source order").selectOption("lowest_citation_share");
   await dialog.getByText(/Ranked across this topic/).waitFor();
   const coverageRow=dialog.locator(".ontology-row").filter({hasText:source.source_id});
+  for (const fault of ["other-domain","other-version"]) {
+    passagePageFault=fault;
+    await coverageRow.getByRole("button",{name:"Review passages",exact:true}).click();
+    await dialog.getByText("The passages do not match the selected source, version or citation filter.",{exact:true}).waitFor();
+    assert.equal(await dialog.getByRole("button",{name:"Open passage",exact:true}).count(),0);
+    await dialog.getByRole("button",{name:"Source coverage",exact:true}).click();
+  }
+  passagePageFault=null;
+  await coverageRow.getByRole("button",{name:"Review passages",exact:true}).click();
+  assert.equal(await dialog.locator(".ontology-topic-details").evaluate(n=>n.open),false);
+  await dialog.getByLabel("Passage citations").selectOption("cited");
+  const query=dialog.getByRole("searchbox",{name:"Search captured passages"});
+  await query.fill("managed sandbox");
+  await query.press("Enter");
+  await dialog.getByRole("button",{name:"Open passage",exact:true}).first().waitFor();
+  await dialog.getByRole("button",{name:"Open passage",exact:true}).first().click();
+  await dialog.locator(".proof-context").getByText(/managed sandbox/).first().waitFor();
+  await dialog.getByRole("button",{name:"Back to passages",exact:true}).click();
+  await query.waitFor();
+  assert.equal(await query.inputValue(),"managed sandbox");
+  assert.equal(await dialog.getByLabel("Passage citations").inputValue(),"cited");
+  await query.fill("nonexistent exact phrase");
+  await query.press("Enter");
+  await dialog.getByText("No captured passages match this selection.",{exact:true}).waitFor();
+  await dialog.locator(".ontology-topic-details summary").click();
+  await dialog.getByRole("button",{name:"Source coverage",exact:true}).click();
+  await dialog.getByLabel("Source order").selectOption("lowest_citation_share");
   await coverageRow.getByRole("button",{name:"Read saved document",exact:true}).click();
   await dialog.locator(".proof-context").first().waitFor();
   await dialog.getByRole("button",{name:"Back to source coverage"}).click();
@@ -1493,6 +1541,11 @@ try {
   assert.equal(ontologyExportCalls.at(-1).source,"google");
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
 
+  await runCommand("/sources");
+  const sourceCard=app.locator("#rows .row").filter({hasText:source.source_id});
+  await sourceCard.getByRole("button",{name:"Review topic passages",exact:true}).click();
+  await dialog.getByLabel("Passage citations").waitFor();
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
   // Titles can coincide across GCP projects. The chooser, table and scoped drilldown identify each owner.
   const twins=[["ops-east",project,region],["ops-west",secondProject,secondRegion]];
   for (const [id,project,location] of twins) {
@@ -1516,6 +1569,12 @@ try {
   await app.locator("#rows").getByText("ops-west policy",{exact:true}).waitFor();
   assert.equal(await app.locator("#rows").getByText("ops-east policy",{exact:true}).count(),0);
   assert.equal(await app.locator("#scope").textContent(),"Operations / ops-west");
+  await app.getByRole("button",{name:"Map",exact:true}).click();
+  const node=app.getByRole("button",{name:"Open domain Operations · ops-east · "+project+" / "+region,exact:true});
+  assert.equal(await node.locator(".sub").textContent(),"ops-east");
+  await node.press("Enter");
+  await page.waitForFunction(id=>window.currentDomain?.id===id,"ops-east");
+  assert.equal((await page.evaluate(()=>window.currentDomain)).project,project);
   assert.deepEqual(errors, []);
   console.log(
     "PASS — Domain navigation, bound and unbound Google snapshot destinations, Colorset 1, report editions, evidence archives, document discovery, RDF graphs, scoped chat, pinned evidence, delayed domain switches, reviewed alignments, subject evidence and editorial approval.",

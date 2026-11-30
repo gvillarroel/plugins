@@ -154,9 +154,20 @@
     desiredContext,
     lastContext;
   function queueContext(domain) {
-    desiredContext = domain
-      ? { id: domain.id, title: domain.title, revision: domain.revision }
-      : null;
+    desiredContext = null;
+    if (domain) {
+      desiredContext = {id:domain.id, title:domain.title, revision:domain.revision};
+      if (domain.project && domain.location) {
+        Object.assign(desiredContext,{project:domain.project, location:domain.location});
+      }
+      if (domain.storage?.workspace_revision === domain.revision && domain.storage.project === domain.project &&
+          domain.storage.location === domain.location) {
+        desiredContext.storage = {state:domain.storage.state, google_revision:snapshotRevision(domain)};
+        const verified = receiptVerification(domain);
+        if (verified) Object.assign(desiredContext.storage,{resource:domain.storage.resource,
+          expected_confirmation:verified.expected_confirmation});
+      }
+    }
     if (!contextInFlight) void updateChatContext();
   }
   async function updateChatContext() {
@@ -729,7 +740,7 @@
         transform: "translate(" + x + " " + y + ")",
         role: "button",
         tabindex: "0",
-        "aria-label": "Open domain " + d.title,
+        "aria-label": "Open domain " + (model.domains.some(other => other.id !== d.id && other.title === d.title) ? domainChoiceLabel(d) : d.title),
         "aria-pressed": selected,
         "data-domain-id": d.id,
       });
@@ -761,7 +772,12 @@
         "text-anchor": "middle",
         class: "sub",
       });
-      sub.textContent = statusNames[d.status] || d.status;
+      const ambiguous = model.domains.some(other => other.id !== d.id && other.title === d.title);
+      sub.textContent = ambiguous ? d.id : statusNames[d.status] || d.status;
+      if (ambiguous && d.id.length > limit) {
+        // Preserve both ends of the identifier where two long domain IDs share a prefix.
+        sub.textContent = d.id.slice(0, Math.floor(limit / 2)) + "…" + d.id.slice(-Math.ceil(limit / 2));
+      }
       g.append(sub);
       g.addEventListener("click", () => selectDomain(d.id));
       g.addEventListener("keydown", (e) => {
@@ -1451,8 +1467,78 @@
       return omitted && omitted.topic===topic && omitted.revision===analysisRevision &&
         args.view==="pattern" && args.part==="mappings" && args.concept_id===omitted.id ? omitted : null;
     }
+    function showPassages(args) {
+      return load({view:"source", part:"passages", source_id:args.source_id, source_sha256:args.source_sha256});
+    }
+    function validPassagePage(data, args) {
+      const c=data.passage_coverage, status=args.citation_filter || "all", rows=data.rows;
+      const number = v => Number.isSafeInteger(v) && v >= 0;
+      return data.part === "passages" && data.source_id === args.source_id && data.sha256 === args.source_sha256 &&
+        typeof data.sha256 === "string" && /^[a-f0-9]{64}$/.test(data.sha256) && sourceItems.has(data.source_id) &&
+        ["current","historical_verified"].includes(data.version_status) && !!c && [c.captured,c.cited,c.uncited].every(number) &&
+        c.captured === c.cited+c.uncited && Array.isArray(rows) && rows.length <= 8 && data.offset === (args.offset||0) &&
+        number(data.total) && data.total<=c.captured && data.total>=data.offset+rows.length && (!data.total || rows.length>0) &&
+        data.next_offset === (data.offset+rows.length<data.total ? data.offset+rows.length : null) &&
+        data.citation_filter === status && (data.passage_query || "") === (args.passage_query || "") &&
+        rows.every((row,i) => {
+          const pin=row.read_domain_document, counts=row.citations_by_kind;
+          return number(row.index) && row.index<c.captured && (!i || rows[i-1].index<row.index) && typeof row.locator==="string" &&
+            !!row.locator && typeof row.excerpt==="string" && number(row.offset) && number(row.length) &&
+            number(row.excerpt_offset) && row.excerpt_offset>=row.offset && row.excerpt_offset<=row.offset+row.length &&
+            ["cited","uncited"].includes(row.citation_state) && (status==="all" || status===row.citation_state) &&
+            !!counts && typeof counts==="object" && !Array.isArray(counts) &&
+            Object.entries(counts).every(([kind,n])=>["concepts","relations","observations"].includes(kind) && number(n) && n>0) &&
+            (Object.keys(counts).length>0)===(row.citation_state==="cited") &&
+            pin?.domain_id===domain.id && pin.source_id===data.source_id && pin.sha256===data.sha256 &&
+            pin.expected_revision===domain.revision && pin.offset===row.offset && pin.limit===Math.min(16000,Math.max(1,row.length));
+        });
+    }
+    function drawPassages(data,args) {
+      if (!validPassagePage(data,args)) throw Error("The passages do not match the selected source, version or citation filter.");
+      const c=data.passage_coverage, source=sourceItems.get(data.source_id);
+      content.append(el("h3","",source.title),
+        el("p","details",counted(c.captured,"captured passage")+" · "+c.cited+" cited · "+c.uncited+" uncited"));
+      const unresolved = Object.values(c.unresolved_citations || {}).reduce((n,x)=>n+(Number.isSafeInteger(x) ? x : 0),0);
+      if (unresolved) content.append(el("p","details",counted(unresolved,"unresolved citation")));
+      const tools = el("div","filters");
+      const filter=scopedPicker("Passage citations",["all","cited","uncited"].map(id=>({id,title:name(id)})),
+        data.citation_filter,id=>load({...args,citation_filter:id,offset:0},"Passage citations"));
+      const search = el("input"); search.type="search"; search.maxLength=160;
+      search.setAttribute("aria-label","Search captured passages"); search.placeholder="Find text in this source";
+      search.value=data.passage_query || "";
+      const lookup = () => {
+        const next={...args,offset:0}, text=search.value.trim();
+        if (text) next.passage_query=text; else delete next.passage_query;
+        void load(next,"Search captured passages");
+      };
+      search.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();lookup();}});
+      tools.append(filter,search,action("Search passages",lookup));
+      content.append(tools,action("Back to source ontology",()=>load({view:"source",source_id:data.source_id,source_sha256:data.sha256,part:"relations"})));
+      for (const row of data.rows) {
+        const card=sectionRow(row.locator,name(row.citation_state));
+        card.append(el("p","proof-context",row.excerpt));
+        const kinds=Object.entries(row.citations_by_kind);
+        if (kinds.length) card.append(el("p","details",kinds.map(([kind,n])=>counted(n,kind.slice(0,-1))).join(" · ")));
+        card.append(action("Open passage",()=>{
+          if (!live()) return;
+          const back=()=>openOntologyAnalysis(topic,{...args,revision:analysisRevision});
+          readDocument(source,data.sha256,row.offset,back,"Back to passages",true);
+        }));
+        content.append(card);
+      }
+      if (!data.total) content.append(el("p","empty","No captured passages match this selection."));
+      if (data.offset) pager.append(action("Previous results",()=>load({...args,offset:Math.max(0,data.offset-8)})));
+      if (data.total) pager.append(el("span","mono",(data.offset+1)+"–"+(data.offset+data.rows.length)+" of "+data.total));
+      if (data.next_offset!==null) pager.append(action("Next results",()=>load({...args,offset:data.next_offset})));
+    }
     function draw(data, args) {
       content.replaceChildren(); pager.replaceChildren();
+      if (args.part==="passages") {
+        drawPassages(data,args);
+        arrangeTopicDetails(true);
+        $("fields").scrollTop=0;
+        return;
+      }
       const view = args.view, src = data.source, pattern = data.pattern;
       const omitted = omittedOrigin(args);
       arrangeTopicDetails(Boolean(data.local_term) || Boolean(omitted));
@@ -1470,6 +1556,8 @@
           });
           b.setAttribute("aria-pressed", String(!args.local_id && (args.part || "concepts") === part)); tabs.append(b);
         }
+        if (view==="source" && analysisRevision && src.sha256 && sourceItems.has(src.source_id))
+          tabs.append(action("Review passages",()=>showPassages({source_id:src.source_id,source_sha256:src.sha256})));
         content.append(tabs);
         if (data.local_term) content.append(el("h4", "", "Observations for " + data.local_term.label));
       } else if (pattern) {
@@ -1564,6 +1652,7 @@
             const pinnedTopic=topic, revision=analysisRevision;
             const back=()=>openOntologyAnalysis(pinnedTopic,{...args,revision});
             const source=sourceItems.get(row.source_id);
+            if(revision) card.append(action("Review passages",()=>showPassages({source_id:row.source_id,source_sha256:row.sha256})));
             if(source.document) card.append(action("Read saved document",()=>{
               if(live()) readDocument(source,row.sha256,0,back,"Back to source coverage",!!data.source_coverage);
             }));
@@ -1680,7 +1769,7 @@
         verify(data, selected);
         if(args.view!=="manifest" && args.view!=="staged_source" && analysisRevision && data.analysis_revision!==analysisRevision)
           throw Error("The topic analysis revision changed. Reopen source coverage.");
-        if((args.view==="source" || args.view==="staged_source") &&
+        if(args.part!=="passages" && (args.view==="source" || args.view==="staged_source") &&
           (data.source?.source_id!==args.source_id || (args.source_sha256 && data.source.sha256!==args.source_sha256)))
           throw Error("The source response belongs to a different source or version.");
         if(args.view==="pattern" && (data.pattern?.id!==args.concept_id ||
@@ -1731,7 +1820,7 @@
         if (args.local_id && supportsObservationFilters(data)) returnLink?.remember?.({
           ...(args.subject_id && {subject_id:args.subject_id}), ...(args.state && {state:args.state}), offset:args.offset || 0,
         });
-        if (focusFilter) [...content.querySelectorAll("select")].find(input=>input.getAttribute("aria-label")===focusFilter)?.focus({preventScroll:true});
+        if (focusFilter) [...content.querySelectorAll("select,input")].find(input=>input.getAttribute("aria-label")===focusFilter)?.focus({preventScroll:true});
       } catch (err) { if (live() && request === ticket) error(err); }
     }
     async function selectTopic(id) {
@@ -2480,6 +2569,31 @@
     container.append(b);
     return b;
   }
+  function reviewSourcePassages(source, topics) {
+    const d = current()?.domain;
+    if (!d || d.id !== source.domain_id) return;
+    const active = () => current()?.domain.id === d.id && current()?.domain.revision === d.revision;
+    const choice = field("passage-topic","Ontology topic",{type:"select",required:true,choices:[
+      ...(topics.length>1 ? [["","Choose a topic"]] : []),
+      ...topics.map(t=>[t.topic_id,(t.title || t.topic_id)+" · r"+t.analysis_revision]),
+    ],value:topics.length===1 ? topics[0].topic_id : ""});
+    const start = async id => {
+      const topic=topics.find(t=>t.topic_id===id);
+      if (!active() || !topic) throw Error("Choose a topic from the selected domain.");
+      const result=await call("read_domain_ontology",{domain_id:d.id,topic_id:id,view:"source",source_id:source.id,
+        part:"concepts",revision:topic.analysis_revision,limit:1});
+      if (!active() || (topics.length>1 && !choice.isConnected)) return;
+      if (result.domain_id!==d.id || result.domain_revision!==d.revision || result.topic_id!==id ||
+          result.analysis_revision!==topic.analysis_revision || result.source?.source_id!==source.id ||
+          !/^[a-f0-9]{64}$/.test(result.source.sha256 || ""))
+        throw Error("This topic has no matching captured version of the selected source.");
+      openOntologyAnalysis(id,{view:"source",part:"passages",source_id:source.id,
+        source_sha256:result.source.sha256,revision:topic.analysis_revision});
+    };
+    if (topics.length === 1) { void start(topics[0].topic_id).catch(err=>{if (active()) notifyError(err);}); return; }
+    openDialog("Review topic passages",scopeOf(d),[el("h3","",source.title),choice],"Open passages",
+      input=>start(input["passage-topic"]));
+  }
   function renderItem(item) {
     const review = current()?.content_review;
     const entry = review?.domain_id === item.domain_id ? review.entries?.["record/" + item.kind + "/" + item.id] : null;
@@ -2514,9 +2628,13 @@
     }
     if (item.access)
       info.append(el("p", "details", "Access request · " + item.access));
-    if (item.document)
+    if (item.document) {
       info.append(el("p", "mono", counted(item.document.passage_count, "passage")),
         button("Read saved document", () => readDocument(item)));
+      const topics = current().ontology_topics?.filter(t => Number.isSafeInteger(t.analysis_revision));
+      if (item.kind === "source" && topics?.length)
+        r.acts.append(button("Review topic passages", () => reviewSourcePassages(item,topics)));
+    }
     if (item.evidence?.source_id) {
       const source = current().items.find((i) => i.kind === "source" && i.id === item.evidence.source_id);
       if (source) info.append(button("View passage in " + source.title, () => evidenceDialog(item, source)));
@@ -3736,11 +3854,21 @@
     if (model.busy) return;
     const google = received ? received.source === "google" : reportSourceFor(d) === "google";
     const revision = google ? (received?.revision ?? snapshotRevision(d)) : d.revision;
-    const sameGoogleSnapshot = file => file.source === "google" && file.google_snapshot?.domain_id === d.id &&
-      file.google_snapshot.revision === revision && file.google_snapshot.origin === "verified_bigquery_table";
+    const sameGoogleSnapshot = file => {
+      const origin = file.google_snapshot;
+      if (file.source !== "google" || origin?.domain_id !== d.id || origin.revision !== revision ||
+          origin.origin !== "verified_bigquery_table") return false;
+      if (revision === snapshotRevision(d) && receiptVerification(d)) return matchesReceipt(d,origin);
+      if (!d.project || !d.location) return !d.storage && revision === d.google_snapshot_revision &&
+        !origin.project && !origin.location && !origin.dataset;
+      if (origin.project !== d.project || origin.location !== d.location || origin.table !== "editorial_content_v1" ||
+          !/^[a-f0-9]{64}$/.test(origin.row_sha256 || "")) return false;
+      const path = "//bigquery.googleapis.com/projects/" + d.project + "/datasets/kc_" + d.id.replaceAll("-","_") + "_r" + revision + "_";
+      return typeof origin.dataset === "string" && origin.dataset.startsWith(path) && /^[a-f0-9]{12}$/.test(origin.dataset.slice(path.length));
+    };
     if (google && (!Number.isSafeInteger(revision) || revision < 1 || (received && !sameGoogleSnapshot(received))))
       return message("Select a verified Google snapshot for this domain.", true);
-    if (received && (received.domain_id !== d.id || received.revision !== revision))
+    if (received && (received.domain_id !== d.id || received.revision !== revision || (!google && received.google_snapshot)))
       return message("This export belongs to an earlier domain revision. Export it again from the current domain.", true);
     const ticket = model.epoch;
     const inScope = () => ticket === model.epoch && model.selected === d.id && current()?.domain.revision === d.revision;
@@ -3763,7 +3891,7 @@
       if (!inScope()) return;
       const delivered = glossary ? null : file.approval_filter || "approved";
       const regenerated = filter === "all" && !received?.content_base64 && delivered === "pending_changes";
-      if (file.domain_id !== d.id || file.revision !== revision || (google && !sameGoogleSnapshot(file)) ||
+      if (file.domain_id !== d.id || file.revision !== revision || (google ? !sameGoogleSnapshot(file) : !!file.google_snapshot || file.source === "google") ||
           (delivered !== filter && !regenerated) || file.filename !== prefix + reportSuffix(format, delivered))
         throw Error("The report belongs to a different domain or revision. Refresh the catalog and try again.");
       const notes = delivered && file.approval_filter ? [el("p", "details", editionInfo[delivered].description)] : [];

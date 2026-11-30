@@ -106,7 +106,7 @@ if (domains) {
       return { mode: result.mode };
     },
     setDomainContext(value) {
-      const selectedDomain = value ? { id: value.id, title: value.title, revision: value.revision } : null;
+      const selectedDomain = value ? structuredClone(value) : null;
       const send = async () => {
         await this.ready;
         const supported = app.getHostCapabilities()?.updateModelContext;
