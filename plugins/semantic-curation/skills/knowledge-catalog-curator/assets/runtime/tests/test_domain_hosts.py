@@ -192,7 +192,7 @@ async def check_protocol(reader, writer):
         assert pdf.startswith(b"%PDF-")
         assert report.structuredContent == {
             "domain_id": "ventas", "revision": revision, "filename": f"ventas-r{revision}-report.pdf",
-            "size_bytes": len(pdf), "content_type": "application/pdf",
+            "size_bytes": len(pdf), "content_type": "application/pdf", "source": "workspace",
             "approval_filter": "approved", "approval_filtered": True, "pending_definitions": 0,
             "context_review": {"approved": 0, "pending": 0, "status": "empty"},
         }
