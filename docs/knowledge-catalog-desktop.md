@@ -2,6 +2,8 @@
 
 Choose **Knowledge Catalog Reader** to browse a Google publication. Choose **Semantic Curation** to manage an editorial workspace. A new computer starts with its own local workspace. The Reader can open a Google domain using its project and location without copying the original computer's database.
 
+For a new installation, follow the steps for [ChatGPT Desktop Work](#chatgpt-desktop-work), [Claude Desktop Chat](#claude-desktop-chat), [Claude Code](#install-the-claude-code-mod) or [web chat](#chatgpt-web-or-claude-web). Google sign-in is needed when browsing Google publications. The first screen can open beforehand.
+
 ## Open a native plugin surface
 
 Install **Knowledge Catalog Reader 1.17.0** from the marketplace for these two routes. The Reader uses the same domain references, Google permissions, and revision filters from either host.
@@ -40,7 +42,9 @@ claude plugin marketplace add gvillarroel/plugins
 claude plugin install knowledge-catalog-reader@gvillarroel-plugins
 ```
 
-For an existing installation, run `claude plugin marketplace update gvillarroel-plugins` followed by `claude plugin update knowledge-catalog-reader@gvillarroel-plugins`. Start a fresh Code session and enter `/catalog`. A Desktop window showing **Get Claude Code** requires Code setup before it can load the Mod. The `.mcpb` installer below supplies the separate Chat connector.
+For a first installation from ZIP, extract the [local marketplace](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.17.0/knowledge-catalog-marketplace.zip), run `claude plugin marketplace add ./.` from its root, then run the install command above. In the **local Code** session, type `/reload-plugins` and then `/catalog`. The `/plugin` screen lists active Mods. [Claude Code Mod availability by environment](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run)
+
+For an existing GitHub installation, run `claude plugin marketplace update gvillarroel-plugins` followed by `claude plugin update knowledge-catalog-reader@gvillarroel-plugins`. Start a fresh Code session and enter `/catalog`. A Desktop window showing **Get Claude Code** requires Code setup before it can load the Mod. The `.mcpb` installer below supplies the separate Chat connector.
 
 After selecting a domain, choose **Open ontology graph**. Pick **Approved** or **Pending** under **Analysis status**. Desktop Code and VS Code draw the selected concept and its directed, labeled relationships. Pick a relationship to focus its neighboring concept, or move through the concept and relationship pages. In the terminal, the same actions use text with directed arrows.
 
@@ -78,17 +82,25 @@ For the editorial workspace, enable the Domains extension and ask **“Use the c
 
 ## Local ChatGPT Desktop Work or Codex
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) on the machine that runs the local thread. Check `uv --version` and restart the desktop app after a PATH change. Register this marketplace and install the plugin for your task.
+### ChatGPT Desktop Work
+
+1. On the computer running ChatGPT, open **Work** and choose a local project. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and confirm `uv --version` in a fresh terminal. The local server needs network access on first use to fetch Python and its locked packages.
+2. If **gvillarroel-plugins** is already in your Plugins Directory, keep that source and continue to step 3. For a new installation, download the [Knowledge Catalog local marketplace ZIP](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.17.0/knowledge-catalog-marketplace.zip), extract it to a permanent folder and open the extracted folder as the local project. The marketplace root contains `.agents` and `plugins` side by side. To use the GitHub source instead, run `codex plugin marketplace add gvillarroel/plugins --ref main`.
+3. Quit and reopen **ChatGPT Desktop**. In **Work → Plugins**, open the **Plugins Directory**, choose the **gvillarroel-plugins** source, then select **Knowledge Catalog Reader → Install**. Install **Semantic Curation** there too if you want to edit domains.
+4. Start a new **local** conversation in that project. Type **“Use Knowledge Catalog Reader's open_catalog_reader tool and show its interactive card.”** The home screen shows a connection and a project selector. In builds with content tabs, open **Knowledge Catalog Reader** from the conversation's side panel. After selecting a domain, type **“Show the pending glossary for this domain”** in the same conversation.
+
+If the marketplace is missing after opening the extracted folder, run `codex plugin marketplace add ./.` in the terminal from that folder, then restart ChatGPT and check the source picker again. If your app offers only classic Chat or a web conversation, use the hosted connector instructions below. [OpenAI's local marketplace installation guide](https://developers.openai.com/plugins/build/plugins#build-your-own-curated-plugin-list)
+
+### Codex CLI
+
+With `uv` available and the marketplace registered on this computer, install the plugins for Codex:
 
 ```sh
-codex plugin marketplace add gvillarroel/plugins --ref main
 codex plugin add knowledge-catalog-reader@gvillarroel-plugins
 codex plugin add semantic-curation@gvillarroel-plugins
 ```
 
-In a **new local thread**, select or mention **Knowledge Catalog Reader** and use the Reader prompt above. The app must expose the MCP tool to the thread. A command-line chat can return the tool result as text.
-
-If you installed an earlier version from GitHub, run `codex plugin marketplace upgrade gvillarroel-plugins` and repeat the two `codex plugin add` commands. Check the installed versions in the command output, then start a new local thread.
+In a new local thread, ask **“Open Knowledge Catalog Reader using open_catalog_reader.”** A terminal can return the result as text. For a Git-backed installation, `codex plugin marketplace upgrade gvillarroel-plugins` refreshes the source. For an extracted marketplace, keep the folder available and replace its contents when updating.
 
 ## ChatGPT web or Claude web
 
@@ -107,12 +119,21 @@ Enable the connection in a new chat and request the Reader or Domains tool that 
 
 | What you see | What to check |
 | --- | --- |
-| No Knowledge Catalog tool in the chat | Verify the correct package is enabled in this chat. In Claude Desktop, check its extension status. In a local Codex thread, verify `uv` is available to the desktop app. Web chats need their own remote connection. |
+| Reader missing from the ChatGPT sidebar or chat | In a local Work project, open **Plugins Directory**, select **gvillarroel-plugins** and verify Reader shows as installed. Restart ChatGPT after adding the source or changing the path to `uv`. |
+| Claude says the tool is unavailable | In Desktop Chat, check **+ > Connectors** for Reader and check the local server status in Desktop settings. In Desktop Code, use a local session and check `/plugin`. |
 | A tool result appears as plain text | Open a fresh conversation in a graphical host that supports MCP Apps, enable the connector, and explicitly ask it to display the interactive card. A terminal is useful for testing the data connection. |
 | The Curator map opens with zero domains | This workspace is local to the new installation. Use the Reader for a published Google domain, or restore a workspace from its publication receipt. |
 | The Reader opens, but browsing fails | Check the session of the machine running the MCP server with `gcloud auth list`. Verify the resource project, location, IAM access and approval filter. A newly published draft may have only pending records. |
 
-To isolate startup failures from chat rendering, run the release's [desktop check](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.17.0/check_catalog_desktop.py) alongside the downloaded extension:
+The local marketplace ZIP includes a startup check. From its extracted root, run:
+
+```sh
+uv run --python 3.12 tools/check_catalog_desktop.py plugins/knowledge-catalog-reader --native-entrypoints --cold-start
+```
+
+This uses a temporary dependency cache and a fresh Google and catalog profile. A pass verifies the server, the first tool and the packaged UI resource on that computer. If it passes and the application still cannot find the tool, check the app's selected marketplace, installed plugin and active conversation. If it fails, the last error, app name and operating system identify the next check.
+
+For the separate Claude extension, run the release's [desktop check](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.17.0/check_catalog_desktop.py) alongside the downloaded extension:
 
 ```sh
 uv run --python 3.12 check_catalog_desktop.py knowledge-catalog-reader.mcpb
