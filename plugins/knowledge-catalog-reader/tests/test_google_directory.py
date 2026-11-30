@@ -1,0 +1,278 @@
+import asyncio
+import hashlib
+from pathlib import Path
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+from google_api import GoogleAPIError
+from google_directory import BIGQUERY, CRM, DATAPLEX, discover
+
+
+FIRST, SECOND, NUMBER = "alpha-project", "bravo-project", "100000000001"
+EAST, WEST = "us-east1", "us-west1"
+STAMP = "ab" * 12
+
+
+class API:
+    def __init__(self):
+        self.routes, self.calls = {}, []
+
+    def add(self, url, data, token=None):
+        self.routes[url, token] = data
+
+    async def get(self, url, *, params):
+        self.calls.append((url, params))
+        value = self.routes[url, params.get("pageToken")]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    async def current_project(self):
+        return FIRST
+
+
+@pytest.fixture(autouse=True)
+def clear_environment(monkeypatch):
+    for key in ["KC_READER_PROJECTS", "KC_READER_LOCATIONS"]:
+        monkeypatch.delenv(key, raising=False)
+
+
+def error(status=403, reason="PERMISSION_DENIED"):
+    return GoogleAPIError("Google", status, reason, "test response")
+
+
+def project(pid=FIRST, number=NUMBER):
+    return dict(name=f"projects/{number}", projectId=pid, state="ACTIVE")
+
+
+def groups_url(pid=FIRST, loc=EAST):
+    return f"{DATAPLEX}/projects/{pid}/locations/{loc}/entryGroups"
+
+
+def datasets_url(pid=FIRST):
+    return f"{BIGQUERY}/projects/{pid}/datasets"
+
+
+def domains_url(pid=FIRST, loc=EAST):
+    return f"{DATAPLEX}/projects/{pid}/locations/{loc}/dataDomains"
+
+
+def group(pid=FIRST, loc=EAST, did="topic", rev=2, stamp=STAMP):
+    suffix = hashlib.sha256(f"{did}/{rev}".encode()).hexdigest()[:20]
+    return dict(name=f"projects/{pid}/locations/{loc}/entryGroups/kc-{did[:24].rstrip('-')}-r{rev}-{suffix}",
+                labels={"kc_managed": "semantic-curation", "kc_schema": "editorial-v1", "kc_revision": str(rev),
+                        "kc_domain": did, "kc_snapshot": stamp},
+                displayName=f"Topic · revision {rev}", uid=f"group-{pid}-{loc}-{rev}")
+
+
+def dataset(pid=FIRST, loc=EAST, did="topic", rev=2, stamp=STAMP):
+    return dict(datasetReference=dict(projectId=pid, datasetId=f"kc_{did.replace('-', '_')}_r{rev}_{stamp[:12]}"),
+                location=loc.upper(), labels=dict(kc_domain=did, kc_snapshot=stamp, kc_editorial="v1"))
+
+
+def native(pid=FIRST, loc=EAST, did="native-sales"):
+    return dict(name=f"projects/{pid}/locations/{loc}/dataDomains/{did}", uid=f"uid-{did}", displayName="Sales")
+
+
+def binding(domain, did="dataset-" + STAMP, target=None):
+    reference = target or f"//bigquery.googleapis.com/projects/{FIRST}/datasets/kc_topic_r2_{STAMP[:12]}"
+    return dict(name=domain["name"] + "/bindings/" + did, resource=reference, uid=f"uid-{did}")
+
+
+def scoped(pid=FIRST, loc=EAST):
+    api = API()
+    api.add(f"{CRM}/{pid}", project(pid))
+    api.add(groups_url(pid, loc), {"entryGroups": [group(pid, loc)]})
+    api.add(datasets_url(pid), {})
+    api.add(domains_url(pid, loc), {})
+    return api
+
+
+def run(api, **scope):
+    return asyncio.run(discover(api, **scope))
+
+
+def test_directory_preserves_project_region_revision_identity_through_all_pages():
+    api = API()
+    api.add(CRM + ":search", {"projects": [project()], "nextPageToken": "p2"})
+    api.add(CRM + ":search", {"projects": [project(SECOND, "100000000002"), project()]}, "p2")
+    api.add(groups_url(FIRST, "-"), {"entryGroups": [group(rev=1), group(loc=WEST, rev=1)], "nextPageToken": "g2"})
+    api.add(groups_url(FIRST, "-"), {"entryGroups": [group(rev=2), group(rev=1)]}, "g2")
+    api.add(groups_url(SECOND, "-"), {"entryGroups": [group(SECOND, rev=1)]})
+    for pid, loc in [(FIRST, EAST), (FIRST, WEST), (SECOND, EAST)]:
+        api.add(domains_url(pid, loc), {})
+        api.add(datasets_url(pid), {})
+    result = run(api)
+    assert [(s["project"], s["location"], s["revision"]) for s in result["snapshots"]] == [
+        (FIRST, EAST, 2), (FIRST, EAST, 1), (FIRST, WEST, 1), (SECOND, EAST, 1)]
+    assert result["complete"] and len(result["native_coverage"]) == 3
+    assert all(s["title"] == "Topic" and s["id"] == "topic" for s in result["snapshots"])
+    assert all(params["filter"] == 'labels.kc_managed="semantic-curation"'
+               for url, params in api.calls if url.endswith("/entryGroups"))
+
+
+def test_canonical_number_alias_and_paginated_formal_assignment_merge_with_group():
+    api = scoped()
+    api.add(groups_url(), {"entryGroups": [group(NUMBER)]})
+    api.add(datasets_url(), {"nextPageToken": "d2"})
+    api.add(datasets_url(), {"datasets": [dataset(NUMBER), dataset(NUMBER)]}, "d2")
+    record = native(NUMBER)
+    api.add(domains_url(), {"nextPageToken": "f2", "dataDomains": [record]})
+    api.add(domains_url(), {"dataDomains": [record]}, "f2")
+    url = domains_url() + "/native-sales/bindings"
+    api.add(url, {"nextPageToken": "a2", "dataDomainBindings": [binding(record, "unrelated", "//storage.googleapis.com/buckets/example")]})
+    api.add(url, {"dataDomainBindings": [binding(record)]}, "a2")
+    result = run(api, project=FIRST, location=EAST)
+    assert result["native_domains"] == []
+    snap, = result["snapshots"]
+    assert snap["scope_mode"] == "data_domain" and snap["id"] == "topic"
+    assert snap["binding"] == native()["name"] and snap["entry_group"] == group()["name"]
+    assert snap["uid"] == record["uid"] and snap["assignment_uid"] == binding(record)["uid"]
+    assert snap["project"] == FIRST and snap["project_number"] == NUMBER
+    assert sum(u == url for u, _ in api.calls) == 2
+
+
+def test_dataset_labels_alone_are_never_published_without_matching_formal_assignment():
+    api = scoped()
+    api.add(groups_url(), {})
+    api.add(datasets_url(), {"datasets": [dataset()]})
+    record = native()
+    api.add(domains_url(), {"dataDomains": [record]})
+    api.add(domains_url() + "/native-sales/bindings", {"dataDomainBindings": [binding(record, "manual")]})
+    result = run(api, project=FIRST, location=EAST)
+    assert result["snapshots"] == []
+    domain, = result["native_domains"]
+    assert domain["editorial_status"] == "unpublished"
+    assert domain["bindings"] == [binding(record, "manual")]
+
+
+def test_formal_snapshot_without_any_entry_group_is_discovered_in_dataset_location():
+    api = scoped()
+    api.add(groups_url(FIRST, "-"), {})
+    api.add(datasets_url(), {"datasets": [dataset()]})
+    record = native()
+    api.add(domains_url(), {"dataDomains": [record]})
+    api.add(domains_url() + "/native-sales/bindings", {"dataDomainBindings": [binding(record)]})
+    result = run(api, project=FIRST)
+    snap, = result["snapshots"]
+    assert result["complete"] and snap["scope_mode"] == "data_domain" and "entry_group" not in snap
+    assert snap["location"] == EAST and snap["dataset"] == dataset()["datasetReference"]["datasetId"]
+
+
+def test_native_empty_directory_and_external_resource_binding_are_explicit():
+    api = scoped()
+    api.add(groups_url(), {})
+    record = native()
+    target = binding(record, "shared", f"//bigquery.googleapis.com/projects/{SECOND}/datasets/kc_topic_r2_{STAMP[:12]}")
+    api.add(domains_url(), {"dataDomains": [record]})
+    url = domains_url() + "/native-sales/bindings"
+    api.add(url, {"dataDomainBindings": [target]})
+    result = run(api, project=FIRST, location=EAST)
+    domain, = result["native_domains"]
+    assert domain["revision"] is None and domain["editorial_status"] == "unpublished" and domain["state"] == "native_domain"
+    assert domain["bindings"] == [target] and domain["bindings_url"] == url
+    assert result["native_coverage"] == [dict(project=FIRST, location=EAST, directory_complete=True)]
+    assert result["snapshots"] == [] and domain["bindings_complete"]
+
+
+@pytest.mark.parametrize("operation", ["domains", "bindings", "datasets"])
+def test_partial_permissions_leave_independently_readable_publication_available(operation):
+    api = scoped()
+    record = native()
+    url = domains_url() + "/native-sales/bindings"
+    api.add(domains_url(), {"dataDomains": [record]})
+    api.add(url, {"dataDomainBindings": [binding(record)]})
+    api.add({"domains": domains_url(), "bindings": url, "datasets": datasets_url()}[operation], error())
+    result = run(api, project=FIRST, location=EAST)
+    assert not result["complete"] and result["snapshots"][0]["scope_mode"] == "entry_group"
+    failure, = result["diagnostics"]
+    assert failure["status"] == 403 and failure["project"] == FIRST
+    assert result["native_coverage"][0]["directory_complete"] == (operation != "domains")
+    if operation != "domains":
+        domain, = result["native_domains"]
+        assert domain["editorial_status"] == "unknown"
+        assert domain["bindings_complete"] == (operation != "bindings")
+
+
+def test_missing_expected_dataset_keeps_publication_status_unknown_without_claiming_editorial_data():
+    api = scoped()
+    record = native()
+    api.add(domains_url(), {"dataDomains": [record]})
+    api.add(domains_url() + "/native-sales/bindings", {"dataDomainBindings": [binding(record)]})
+    result = run(api, project=FIRST, location=EAST)
+    assert result["native_domains"][0]["editorial_status"] == "unknown"
+    assert result["snapshots"][0]["scope_mode"] == "entry_group"
+
+
+def test_optional_google_api_disabled_and_unreachable_regions_survive_unscoped_listing():
+    api = scoped()
+    api.add(CRM + ":search", error())
+    api.add(CRM + "/" + FIRST, error())
+    api.add(groups_url(FIRST, "-"), {"entryGroups": [group()], "unreachable": [WEST]})
+    api.add(datasets_url(), error(400, "INVALID_ARGUMENT"))
+    result = run(api)
+    assert result["snapshots"][0]["project_number"] is None
+    assert {(d["operation"], d["reason"]) for d in result["diagnostics"]} == {
+        ("projects.search", "PERMISSION_DENIED"), ("projects.get", "PERMISSION_DENIED"),
+        ("entryGroups.list", "UNREACHABLE"), ("datasets.list", "INVALID_ARGUMENT")}
+
+
+@pytest.mark.parametrize("source", ["project", "region", "wrong_group", "foreign_dataset", "dataset_label", "foreign_domain",
+                                    "foreign_assignment", "recreated_group", "recreated_native", "digest_conflict", "group_dataset_conflict"])
+def test_mismatched_identities_fail_closed(source):
+    api = scoped()
+    rows, record = [group()], native()
+    if source in ("project", "region", "wrong_group"):
+        rows[0]["name"] = {"project": group(SECOND)["name"], "region": group(loc=WEST)["name"],
+                           "wrong_group": group(did="other")["name"]}[source]
+    if source == "recreated_group":
+        rows.append({**rows[0], "uid": "different"})
+    api.add(groups_url(), {"entryGroups": rows})
+    if source == "foreign_domain":
+        api.add(domains_url(), {"dataDomains": [native(SECOND)]})
+    if source == "recreated_native":
+        api.add(domains_url(), {"dataDomains": [record, {**record, "uid": "different"}]})
+    if source == "foreign_assignment":
+        api.add(domains_url(), {"dataDomains": [record]})
+        api.add(domains_url() + "/native-sales/bindings", {"dataDomainBindings": [binding(native(SECOND))]})
+    if source == "foreign_dataset":
+        api.add(datasets_url(), {"datasets": [dataset(SECOND)]})
+    if source == "dataset_label":
+        bad = dataset()
+        bad["labels"]["kc_domain"] = "other"
+        api.add(datasets_url(), {"datasets": [bad]})
+    if source in ("digest_conflict", "group_dataset_conflict"):
+        different = dataset(stamp=STAMP[:12] + "cc" * 6)
+        api.add(datasets_url(), {"datasets": [dataset(), different] if source == "digest_conflict" else [different]})
+    with pytest.raises(ValueError):
+        run(api, project=FIRST, location=EAST)
+
+
+@pytest.mark.parametrize("source", ["repeated_token", "login", "transport", "invalid_request"])
+def test_credentials_integrity_and_nonoptional_failures_propagate(source):
+    api = scoped()
+    if source == "repeated_token":
+        api.add(groups_url(), {"nextPageToken": "repeat"})
+        api.add(groups_url(), {"nextPageToken": "repeat"}, "repeat")
+        with pytest.raises(ValueError, match="token"):
+            run(api, project=FIRST, location=EAST)
+    else:
+        status = {"login": 401, "transport": None, "invalid_request": 400}[source]
+        api.add(groups_url(), error(status, "TEST"))
+        with pytest.raises(GoogleAPIError) as exc:
+            run(api, project=FIRST, location=EAST)
+        assert exc.value.status == status
+
+
+def test_explicit_scope_overrides_environment_and_forbids_path_expressions(monkeypatch):
+    monkeypatch.setenv("KC_READER_PROJECTS", SECOND)
+    monkeypatch.setenv("KC_READER_LOCATIONS", WEST)
+    assert run(scoped(SECOND, WEST))["snapshots"][0]["project"] == SECOND
+    assert run(scoped(), project=FIRST, location=EAST)["snapshots"][0]["project"] == FIRST
+    api = API()
+    for args in [{"project": "alpha/../other"}, {"location": "-"}, {"location": "us-east1,us-west1"}]:
+        with pytest.raises(ValueError, match="identifier"):
+            run(api, **args)
+    assert api.calls == []

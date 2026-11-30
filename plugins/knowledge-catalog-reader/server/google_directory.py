@@ -1,0 +1,305 @@
+"""Discover immutable editorial snapshots in the caller's Google catalog and BigQuery projects."""
+
+import asyncio
+import hashlib
+import os
+import re
+
+from google_api import GoogleAPIError
+
+
+CRM = "https://cloudresourcemanager.googleapis.com/v3/projects"
+DATAPLEX = "https://dataplex.googleapis.com/v1"
+BIGQUERY = "https://bigquery.googleapis.com/bigquery/v2"
+PROJECT = re.compile(r"(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})")
+LOCATION = re.compile(r"[a-z][a-z0-9-]{0,62}")
+DOMAIN = re.compile(r"[a-z][a-z0-9-]{0,62}")
+STAMP = re.compile(r"[0-9a-f]{24}")
+
+
+def _choices(explicit, variable, pattern):
+    if explicit is not None:
+        choices = [explicit]
+    else:
+        value = os.environ.get(variable, "").strip()
+        choices = [v.strip() for v in value.split(",")] if value else []
+    if any(not isinstance(v, str) or not pattern.fullmatch(v) for v in choices):
+        raise ValueError(f"Invalid identifier in the discovery scope for {variable}.")
+    return sorted(set(choices))
+
+
+def _optional_failure(exc):
+    return exc.status in (403, 404, 429) or isinstance(exc.status, int) and 500 <= exc.status < 600
+
+
+def _project_identity(row, requested=None):
+    project = row.get("projectId")
+    name = row.get("name")
+    number = re.fullmatch(r"projects/([0-9]+)", name) if isinstance(name, str) else None
+    if (not isinstance(project, str) or not PROJECT.fullmatch(project) or not number
+            or requested is not None and requested not in (project, number[1])):
+        raise ValueError("Resource Manager returned a different or invalid project identity.")
+    return project, number[1]
+
+
+def _resource(name, project, number, location, collection):
+    parts = name.split("/") if isinstance(name, str) else []
+    if (len(parts) != 6 or parts[0] != "projects" or parts[1] not in (project, number)
+            or parts[2] != "locations" or not LOCATION.fullmatch(parts[3]) or location not in (None, parts[3])
+            or parts[4] != collection or not re.fullmatch(r"[a-z][a-z0-9-]*", parts[5])):
+        raise ValueError("Dataplex returned a resource outside the requested catalog scope.")
+    return parts[3], parts[5]
+
+
+def _identity(domain, revision, stamp):
+    if (not isinstance(domain, str) or not DOMAIN.fullmatch(domain)
+            or not isinstance(revision, str) or not re.fullmatch(r"[1-9][0-9]{0,18}", revision)
+            or not isinstance(stamp, str) or not STAMP.fullmatch(stamp)):
+        raise ValueError("The managed snapshot has invalid identity labels.")
+    return {"id": domain, "revision": int(revision), "snapshot": stamp,
+            "dataset": f"kc_{domain.replace('-', '_')}_r{revision}_{stamp[:12]}"}
+
+
+def _uid(row):
+    value = row.get("uid")
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Dataplex omitted a catalog resource UID.")
+    return value
+
+
+def _assignment(row, binding, project, number):
+    name = row.get("name")
+    prefixes = [binding + "/bindings/"]
+    if number:
+        prefixes.append(prefixes[0].replace(f"projects/{project}/", f"projects/{number}/", 1))
+    binding_id = next((name[len(prefix):] for prefix in prefixes if isinstance(name, str) and name.startswith(prefix)), "")
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", binding_id):
+        raise ValueError("A Dataplex assignment does not belong to the selected native data domain.")
+    # Return the native target as metadata. A binding may intentionally include a resource from another project.
+    target = row.get("resource")
+    if (not isinstance(target, str) or not re.fullmatch(r"//[a-z0-9.-]+\.googleapis\.com/[^?#\s]+", target)
+            or any(part in ("", ".", "..") for part in target[2:].split("/"))):
+        raise ValueError("Dataplex returned an invalid full Google resource name for a binding.")
+    return {"name": binding + "/bindings/" + binding_id, "uid": _uid(row), "resource": target}
+
+
+async def discover(api, *, project=None, location=None):
+    """Return individual revisions; failed/inaccessible scopes are explicit in diagnostics."""
+    projects = _choices(project, "KC_READER_PROJECTS", PROJECT)
+    locations = _choices(location, "KC_READER_LOCATIONS", LOCATION)
+    diagnostics = []
+    native_domains, native_coverage = [], []
+    throttle = asyncio.Semaphore(8)
+
+    def note(operation, proj, region, reason, status=None, failures=None):
+        item = dict(operation=operation, project=proj, location=region, reason=reason, status=status)
+        diagnostics.append(item)
+        if failures is not None:
+            failures.append(item)
+
+    async def request(url, params, operation, proj, region, failures=None):
+        try:
+            async with throttle:
+                return await api.get(url, params=params)
+        except GoogleAPIError as exc:
+            # BigQuery also returns HTTP 400 for datasets.list on a project where its API is disabled.
+            if not (_optional_failure(exc) or operation == "datasets.list" and exc.status == 400):
+                raise
+            note(operation, proj, region, exc.reason or "GOOGLE_REQUEST_FAILED", exc.status, failures)
+            return None
+
+    async def listing(url, params, key, operation, proj=None, region=None, failures=None):
+        rows, seen, token = [], set(), ""
+        while True:
+            page = await request(url, {**params, **({"pageToken": token} if token else {})}, operation, proj, region, failures)
+            if page is None:
+                return rows
+            values = page.get(key, [])
+            if not isinstance(values, list) or any(not isinstance(v, dict) for v in values):
+                raise ValueError("Google returned an invalid catalog directory page.")
+            rows.extend(values)
+            for field in ("unreachable", "unreachableLocations"):
+                unreachable = page.get(field, [])
+                if not isinstance(unreachable, list) or any(not isinstance(x, str) for x in unreachable):
+                    raise ValueError("Google returned an invalid list of unavailable locations.")
+                for unavailable in unreachable:
+                    note(operation, proj, unavailable, "UNREACHABLE", failures=failures)
+            token = page.get("nextPageToken", "")
+            if not isinstance(token, str) or token in seen:
+                raise ValueError("Google returned an inconsistent directory continuation token.")
+            if not token:
+                return rows
+            seen.add(token)
+
+    async def describe_project(pid):
+        row = await request(f"{CRM}/{pid}", {"fields": "name,projectId,state"}, "projects.get", pid, None)
+        if row is None:
+            # Direct access to a known project can be allowed independently of Resource Manager.
+            return (pid, pid if pid.isdigit() else None)
+        return _project_identity(row, pid) if row.get("state") == "ACTIVE" else None
+
+    async def groups(pid, number, region):
+        parent = f"projects/{pid}/locations/{region or '-'}"
+        rows = await listing(f"{DATAPLEX}/{parent}/entryGroups",
+                             {"pageSize": 1000, "filter": 'labels.kc_managed="semantic-curation"'},
+                             "entryGroups", "entryGroups.list", pid, region)
+        found = []
+        for row in rows:
+            labels = row.get("labels", {})
+            if labels.get("kc_managed") != "semantic-curation" or labels.get("kc_schema") != "editorial-v1":
+                continue
+            loc, group = _resource(row["name"], pid, number, region, "entryGroups")
+            snap = _identity(labels.get("kc_domain"), labels.get("kc_revision"), labels.get("kc_snapshot"))
+            did, rev = snap["id"], snap["revision"]
+            suffix = hashlib.sha256(f"{did}/{rev}".encode()).hexdigest()[:20]
+            if group != f"kc-{did[:24].rstrip('-')}-r{rev}-{suffix}":
+                raise ValueError("The group ID does not match its domain and revision labels.")
+            found.append({**snap, "project": pid, "project_number": number, "location": loc,
+                          "title": (row.get("displayName") or did).removesuffix(f" · revision {rev}"),
+                          "scope_mode": "entry_group", "entry_group_uid": _uid(row),
+                          "entry_group": f"projects/{pid}/locations/{loc}/entryGroups/{group}"})
+        return found
+
+    async def datasets(pid, number, failures):
+        rows = await listing(f"{BIGQUERY}/projects/{pid}/datasets",
+                             {"maxResults": 1000, "filter": "labels.kc_editorial:v1"},
+                             "datasets", "datasets.list", pid, failures=failures)
+        found = {}
+        for row in rows:
+            labels = row.get("labels", {})
+            if labels.get("kc_editorial") != "v1":
+                continue
+            ref = row.get("datasetReference", {})
+            if ref.get("projectId") not in (pid, number) or not ref.get("projectId"):
+                raise ValueError("BigQuery returned a snapshot dataset outside its requested project.")
+            loc = row["location"].lower()
+            if not LOCATION.fullmatch(loc):
+                raise ValueError("BigQuery returned an invalid dataset location.")
+            if locations and loc not in locations:
+                continue
+            dataset = ref["datasetId"]
+            match = re.fullmatch(r"kc_[a-z0-9_]+_r([1-9][0-9]*)_[0-9a-f]{12}", dataset)
+            if not match:
+                raise ValueError("The labeled editorial dataset has an invalid revision-scoped ID.")
+            snap = _identity(labels.get("kc_domain"), match[1], labels.get("kc_snapshot"))
+            if snap["dataset"] != dataset:
+                raise ValueError("The editorial dataset ID does not match its ownership labels.")
+            descriptor = {**snap, "project": pid, "project_number": number, "location": loc}
+            if dataset in found and found[dataset] != descriptor:
+                raise ValueError("BigQuery returned conflicting identities for one editorial dataset.")
+            found[dataset] = descriptor
+        return found
+
+    async def bindings(pid, number, loc, domain, eligible, dataset_failures):
+        _, did = _resource(domain["name"], pid, number, loc, "dataDomains")
+        binding = f"projects/{pid}/locations/{loc}/dataDomains/{did}"
+        failures, found, assignments = [], [], {}
+        unverified_publication = False
+        url = f"{DATAPLEX}/{binding}/bindings"
+        rows = await listing(url, {"pageSize": 100}, "dataDomainBindings", "dataDomainBindings.list", pid, loc, failures)
+        for row in rows:
+            assignment = _assignment(row, binding, pid, number)
+            name = assignment["name"]
+            if name in assignments and assignments[name] != assignment:
+                raise ValueError("Dataplex returned conflicting identities for a native binding.")
+            assignments[name] = assignment
+            ref = re.fullmatch(r"//bigquery\.googleapis\.com/projects/([^/]+)/datasets/([a-zA-Z0-9_]+)",
+                               assignment.get("resource", ""))
+            if not ref or ref[1] not in (pid, number):
+                continue
+            if ref[2] not in eligible:
+                stamp = name.rsplit("/dataset-", 1)[-1]
+                if STAMP.fullmatch(stamp) and re.fullmatch(r"kc_[a-z0-9_]+_r[1-9][0-9]*_" + stamp[:12], ref[2]):
+                    unverified_publication = True
+                continue
+            snap = eligible[ref[2]]
+            expected = binding + "/bindings/dataset-" + snap["snapshot"]
+            if name != expected:
+                # A manually created native binding can target an editorial dataset without publishing its records.
+                continue
+            found.append({**snap, "scope_mode": "data_domain", "title": domain.get("displayName") or snap["id"],
+                          "binding": binding, "uid": _uid(domain), "assignment": expected,
+                          "assignment_uid": assignment["uid"]})
+        if not found:
+            unknown = bool(failures or unverified_publication or dataset_failures and any(
+                r["resource"].startswith("//bigquery.googleapis.com/") for r in assignments.values()))
+            native_domains.append({
+                "id": did, "title": domain.get("displayName") or did, "project": pid, "project_number": number,
+                "location": loc, "revision": None, "scope_mode": "native_domain", "state": "native_domain",
+                "editorial_status": "unknown" if unknown else "unpublished",
+                "binding": binding, "uid": _uid(domain), "bindings_url": url,
+                "bindings_complete": not failures, "bindings": [assignments[k] for k in sorted(assignments)],
+            })
+        return found
+
+    async def formal(pid, number, loc, eligible, dataset_failures):
+        failures = []
+        rows = await listing(f"{DATAPLEX}/projects/{pid}/locations/{loc}/dataDomains", {"pageSize": 100},
+                             "dataDomains", "dataDomains.list", pid, loc, failures)
+        native_coverage.append({"project": pid, "location": loc, "directory_complete": not failures})
+        distinct = {}
+        for row in rows:
+            _, did = _resource(row.get("name"), pid, number, loc, "dataDomains")
+            if did in distinct and _uid(distinct[did]) != _uid(row):
+                raise ValueError("Dataplex returned conflicting UIDs for one native data domain.")
+            distinct[did] = row
+        pages = await asyncio.gather(*(bindings(pid, number, loc, row, eligible, dataset_failures)
+                                       for row in distinct.values()))
+        return [s for page in pages for s in page]
+
+    async def scan(pid, number):
+        dataset_failures = []
+        group_pages, eligible = await asyncio.gather(
+            asyncio.gather(*(groups(pid, number, loc) for loc in locations or [None])), datasets(pid, number, dataset_failures))
+        found = {}
+        for page in group_pages:
+            for group in page:
+                key = (group["location"], group["id"], group["revision"])
+                dataset = eligible.get(group["dataset"])
+                if dataset and (dataset["snapshot"], dataset["location"]) != (group["snapshot"], group["location"]):
+                    raise ValueError("The editorial entry group and its dataset have conflicting identities.")
+                if key in found and found[key] != group:
+                    raise ValueError("Multiple entry groups claim the same regional domain revision.")
+                found[key] = group
+        # DataDomain listing is regional. Every supported formal snapshot has a labeled BigQuery dataset.
+        regional = {loc: {} for loc in locations or {g["location"] for g in found.values()}}
+        for dataset, snap in eligible.items():
+            regional.setdefault(snap["location"], {})[dataset] = snap
+        domains = await asyncio.gather(*(formal(pid, number, loc, data, dataset_failures) for loc, data in regional.items()))
+        for page in domains:
+            for snap in page:
+                key = (snap["location"], snap["id"], snap["revision"])
+                existing = found.get(key)
+                if existing:
+                    conflicting_binding = (existing.get("binding") and
+                                           any(existing[k] != snap[k] for k in ("binding", "uid", "assignment_uid")))
+                    if existing["snapshot"] != snap["snapshot"] or conflicting_binding:
+                        raise ValueError("Multiple Google scopes claim the same regional domain revision.")
+                    snap = {**existing, **snap}
+                found[key] = snap
+        return list(found.values())
+
+    if projects:
+        identities = await asyncio.gather(*(describe_project(pid) for pid in projects))
+    else:
+        active = await listing(CRM + ":search", {"query": "state:ACTIVE", "pageSize": 100,
+                               "fields": "projects(name,projectId,state),nextPageToken"}, "projects", "projects.search")
+        identities = [_project_identity(row) for row in active if row.get("state") == "ACTIVE"]
+        if not identities:
+            current = await api.current_project()
+            if current and PROJECT.fullmatch(current):
+                identities = [await describe_project(current)]
+    by_project = {}
+    for identity in (identity for identity in identities if identity):
+        pid, number = identity
+        if number and by_project.get(pid) not in (None, number):
+            raise ValueError("Resource Manager returned conflicting numbers for one project.")
+        by_project[pid] = number or by_project.get(pid)
+    pages = await asyncio.gather(*(scan(pid, number) for pid, number in by_project.items()))
+    snapshots = sorted((snap for page in pages for snap in page),
+                       key=lambda s: (s["project"], s["location"], s["id"], -s["revision"]))
+    diagnostics.sort(key=lambda d: (d["project"] or "", d["location"] or "", d["operation"], str(d["reason"])))
+    native_domains.sort(key=lambda d: (d["project"], d["location"], d["id"]))
+    native_coverage.sort(key=lambda d: (d["project"], d["location"]))
+    return {"snapshots": snapshots, "native_domains": native_domains, "native_coverage": native_coverage,
+            "diagnostics": diagnostics, "complete": not diagnostics}
