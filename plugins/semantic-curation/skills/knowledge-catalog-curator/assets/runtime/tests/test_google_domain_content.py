@@ -2,7 +2,7 @@
 
 import argparse
 import io
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from pypdf import PdfReader
@@ -131,6 +131,16 @@ def test_report_and_cli_use_selected_cloud_revision_or_fail_without_output(catal
     data, meta = domain_report_from_source(store, "alpha", source="google", approval_filter="approved", session=cloud)
     approved_file = PdfReader(io.BytesIO(data))
     assert approved_file.metadata.subject == exported.metadata.subject
+    for edition in (approved_file, exported):
+        opening = edition.pages[0]
+        assert "Google BigQuery editorial ledger" in opening.extract_text() and REGION in opening.extract_text()
+        destinations = [annotation.get_object().get("/A", {}).get("/URI", "") for annotation in opening.get("/Annots", [])]
+        links = [urlsplit(url) for url in destinations if url.startswith("https://console.cloud.google.com/bigquery?")]
+        assert len(links) == 1
+        selected = parse_qs(links[0].query)
+        assert selected["p"] == [meta["google_snapshot"]["project"]]
+        assert selected["d"] == [meta["google_snapshot"]["dataset"].rsplit("/", 1)[-1]]
+        assert selected["t"] == [meta["google_snapshot"]["table"]]
     assert all("GOOGLE KNOWLEDGE CATALOG" in page.extract_text() for page in approved_file.pages)
     approved = " ".join(page.extract_text() for page in approved_file.pages)
     assert "Approved alpha definition." in approved and "Proposed alpha definition." not in approved

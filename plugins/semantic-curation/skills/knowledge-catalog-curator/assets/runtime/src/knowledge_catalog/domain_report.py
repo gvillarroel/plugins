@@ -6,7 +6,7 @@ import re
 from collections import Counter, defaultdict
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from xml.sax.saxutils import escape, quoteattr
 
 from reportlab.lib import colors
@@ -143,6 +143,20 @@ def _p(text, style="body"):
 def _reader_field(label, markup, style="body"):
     """Use a common label and reading order across reader glossary entries."""
     return Paragraph(f'<font name="{BOLD}">{_markup(label)}</font> · {markup}', STYLES[style])
+
+
+def _report_source(google_table, google_location):
+    if not google_table:
+        return _reader_field("Report source", "Editorial workspace", "small")
+    table = re.fullmatch(r"//bigquery\.googleapis\.com/projects/([^/]+)/datasets/([^/]+)/tables/([^/]+)", google_table)
+    if not table:
+        return _reader_field("Google BigQuery editorial ledger", _markup(google_table), "small")
+    project, dataset, name = table.groups()
+    query = urlencode({"project": project, "p": project, "d": dataset, "t": name, "page": "table"})
+    reference = _link("https://console.cloud.google.com/bigquery?" + query, ".".join(table.groups()))
+    if google_location:
+        reference += " · " + _markup(google_location)
+    return _reader_field("Google BigQuery editorial ledger", reference, "small")
 
 
 def _approval_tag(status):
@@ -1490,7 +1504,8 @@ def _reader_classifications(story, tree, records, sources, anchors):
         story.append(_record(item, sources, anchor=anchors[key], reader_connections=relations))
 
 
-def export_report(store, domain_id, expected_revision=None, *, format="pdf", approval_filter=None, google_table=None):
+def export_report(store, domain_id, expected_revision=None, *, format="pdf", approval_filter=None,
+                  google_table=None, google_location=None):
     """Produce a domain download from a single revision-pinned snapshot."""
     if format == "glossary_zip":
         from .domain_glossary_export import build_glossary_archive
@@ -1508,7 +1523,7 @@ def export_report(store, domain_id, expected_revision=None, *, format="pdf", app
         detailed = format == "pdf_with_specimens"
         revision = snapshot["domain"]["revision"]
         data = build_domain_report(snapshot, include_specimens=detailed, approval_filter=approval_filter,
-                                   google_table=google_table)
+                                   google_table=google_table, google_location=google_location)
         suffix, media_type = ("specimen-review.pdf" if detailed else "report.pdf"), "application/pdf"
         if approval_filter == "pending_changes":
             suffix = suffix.removesuffix(".pdf") + "-pending-changes.pdf"
@@ -1533,10 +1548,11 @@ def _empty_inventory_message(review):
     return "This revision has no records."
 
 
-def _domain_context(story, domain, groups, topics, models, sources, anchors, review, context_state):
+def _domain_context(story, domain, groups, topics, models, sources, anchors, review, context_state, report_source):
     heading = _p("Domain context", "hero")
     heading.section_key = "section-context"
     story.append(heading)
+    story.append(report_source)
     tallies = [review["definitions"], review["context"], review.get("by_kind", {}).get("source", {})]
     rows = [[_p(label, "class-label") for label in
              ("Review status", "Definitions", f"Context · {context_state}", "Sources")]]
@@ -1628,12 +1644,14 @@ def _taxonomy_map(story, domain, topics, roots, tax, tax_anchors, *, technical):
         _complete_tree(story, domain["title"], roots, tax_anchors, ("Domain", "Classification", "Member"))
 
 
-def build_domain_report(snapshot: dict, *, include_specimens=False, approval_filter="approved", google_table=None) -> bytes:
+def build_domain_report(snapshot: dict, *, include_specimens=False, approval_filter="approved",
+                        google_table=None, google_location=None) -> bytes:
     """Serialize one already-read snapshot. All diagrams use only local, explicitly stored edges."""
     if approval_filter in ("pending_changes", "all"):
         from .domain_report_delta import build_change_report
 
-        return build_change_report(snapshot, detailed=include_specimens, google_table=google_table)
+        return build_change_report(snapshot, detailed=include_specimens, google_table=google_table,
+                                   google_location=google_location)
     if approval_filter != "approved":
         raise ValueError("Choose approved or pending_changes as the PDF approval filter.")
     snapshot, approval = project_edition(snapshot, approval_filter)
@@ -1698,7 +1716,10 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
         canvas.restoreState()
 
     state = _text(domain.get("status")).capitalize()
-    story = [_p(f"{domain['title']}   /   REVISION {revision}   /   PUBLICATION: {state.upper()}", "eyebrow")]
+    story = [_p(f"{domain['title']}   /   REVISION {revision}   /   EDITORIAL STATE · {state.upper()}", "eyebrow")]
+    report_source = _report_source(google_table, google_location)
+    if include_specimens:
+        story.append(report_source)
     ont, tax = groups["ontology"], groups["taxonomy"]
     catalog_graph = _catalog_graph(ont, sources, snapshot.get("catalog_class_witnesses", {}))
     visible_ids = {n["id"] for n in catalog_graph["nodes"]}
@@ -1763,7 +1784,8 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
         opening.draw(story, opening.panels[0], opening=True)
         story.append(PageBreak())
     if not include_specimens:
-        has_context = _domain_context(story, domain, groups, topics, models, sources, record_anchors, approval, context_state)
+        has_context = _domain_context(story, domain, groups, topics, models, sources, record_anchors, approval,
+                                      context_state, report_source)
         if any(models[t["id"]]["model"].get("questions") for t in topics):
             story.append(Paragraph(_internal("section-validation-context", "Read the evidence behind the validation questions"),
                                    STYLES["small"]))

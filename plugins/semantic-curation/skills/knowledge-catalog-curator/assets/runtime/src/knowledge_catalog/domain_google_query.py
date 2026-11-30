@@ -167,5 +167,5 @@ def domain_report_from_source(store, domain_id, expected_revision=None, *, forma
         origin, _ = _verified_origin(receipt, rows, session, local_revision)
         table = origin["dataset"] + "/tables/" + origin["table"]
         data, metadata = export_report(scratch, domain_id, receipt["revision"], format=format,
-                                       approval_filter=approval_filter, google_table=table)
+                                       approval_filter=approval_filter, google_table=table, google_location=origin["location"])
     return data, {**metadata, "source": "google", "google_snapshot": origin}

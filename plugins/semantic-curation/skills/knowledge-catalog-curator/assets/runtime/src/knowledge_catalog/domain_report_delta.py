@@ -28,6 +28,7 @@ from .domain_report import (
     _markup,
     _p,
     _reader_field,
+    _report_source,
     _register_fonts,
     _Report,
     _short,
@@ -345,7 +346,7 @@ def _item(story, row, index, sources, detailed):
         story.append(_p("The recorded content version changed. The available fields have the same values.", "small"))
 
 
-def build_change_report(snapshot, *, detailed=False, google_table=None):
+def build_change_report(snapshot, *, detailed=False, google_table=None, google_location=None):
     from .domain_approval import snapshot_approval_delta
     from .domain_report_delta_graph import LABELS, add_change_graphs, change_graphs
 
@@ -410,10 +411,7 @@ def build_change_report(snapshot, *, detailed=False, google_table=None):
                                ("LINEABOVE", (0, 0), (-1, 0), 1.5, colors.HexColor(BRAND)),
                                ("TOPPADDING", (0, 0), (-1, -1), 10), ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
     story.extend((table, Spacer(1, 8)))
-    if google_table:
-        parts = re.fullmatch(r"//bigquery\.googleapis\.com/projects/([^/]+)/datasets/([^/]+)/tables/([^/]+)", google_table)
-        reference = ".".join(parts.groups()) if parts else google_table
-        story.append(_reader_field("Google BigQuery editorial ledger", _markup(reference), "small"))
+    story.append(_report_source(google_table, google_location))
     if rows:
         legend = []
         if counts["added"]:

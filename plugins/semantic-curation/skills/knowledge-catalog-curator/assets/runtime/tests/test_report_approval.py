@@ -72,6 +72,8 @@ def test_unreviewed_old_snapshot_is_pending_and_evidence_archive_is_explicit(cat
     data = snapshot([record("glossary", "unreviewed", "An unreviewed term")])
     approved = PdfReader(BytesIO(build_domain_report(data)))
     assert "Pending definitions: 1" in contents(approved) and "An unreviewed term" not in contents(approved)
+    assert "Editorial workspace" in approved.pages[0].extract_text()
+    assert "Google BigQuery editorial ledger" not in contents(approved)
     for mode in ("approved", "pending_changes", "all"):
         with pytest.raises(ValueError, match="applies to PDF"):
             export_report(catalog, "tools", format="glossary_zip", approval_filter=mode)
