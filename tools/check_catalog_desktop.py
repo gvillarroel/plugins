@@ -20,7 +20,7 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 OPEN = {"knowledge-catalog-domains": "list_domains", "knowledge-catalog-reader": "open_catalog_reader"}
 
 
-async def check(bundle, profile):
+async def check(bundle, profile, emit_fixture=None):
     extension = profile / "Installed extension"
     with ZipFile(bundle) as archive:
         manifest = json.loads(archive.read("manifest.json"))
@@ -56,6 +56,14 @@ async def check(bundle, profile):
             raise ValueError(f"{tool_name} did not return a first screen in the empty profile.")
         if tool_name == "list_domains" and result.structuredContent.get("domains") != []:
             raise ValueError("The isolated directory did not start empty.")
+        if emit_fixture is not None:
+            emit_fixture.parent.mkdir(parents=True, exist_ok=True)
+            emit_fixture.write_text(json.dumps({
+                "plugin": manifest["name"], "version": manifest["version"], "tool": tool_name,
+                "toolInput": {"arguments": {}}, "bundleSha256": hashlib.sha256(bundle.read_bytes()).hexdigest(),
+                "toolResult": result.model_dump(mode="json", by_alias=True, exclude_none=True),
+                "resource": card.model_dump(mode="json", by_alias=True, exclude_none=True),
+            }, ensure_ascii=False), encoding="utf-8")
         print(f"{manifest['name']} {manifest['version']} — {tool_name} — {uri}")
         print(f"PASS: retrieved {len(card.text.encode())} bytes of UI and opened a fresh profile without Google credentials.")
 
@@ -64,12 +72,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path, help="A trusted .mcpb downloaded from the project release")
     parser.add_argument("--sha256", help="Check the release checksum before running the bundle")
+    parser.add_argument("--emit-fixture", type=Path, metavar="FILE",
+                        help="Save the packaged HTML and real first tool result for the browser check")
     args = parser.parse_args()
     if args.sha256 and hashlib.sha256(args.bundle.read_bytes()).hexdigest() != args.sha256.lower():
         parser.exit(2, "The extension does not match the expected SHA-256. Download it again.\n")
     with TemporaryDirectory(prefix="Knowledge Catalog check ") as folder:
         try:
-            asyncio.run(asyncio.wait_for(check(args.bundle, Path(folder)), timeout=300))
+            asyncio.run(asyncio.wait_for(check(args.bundle, Path(folder), args.emit_fixture), timeout=300))
         except TimeoutError:
             sys.exit("The extension took over five minutes to start. Check uv, network access and the desktop logs.")
 
