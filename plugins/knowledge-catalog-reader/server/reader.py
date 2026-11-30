@@ -5,6 +5,7 @@ import json
 import re
 from unicodedata import normalize, combining
 
+from bigquery_target import bigquery_target
 
 DOMAIN_ID = re.compile(r"[a-z][a-z0-9-]{0,62}")
 PROJECT = re.compile(r"(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})")
@@ -86,7 +87,7 @@ def _tool(name, args, server="catalog-domains"):
 
 
 def _google_targets(data, domain, args):
-    project, location, revision = data["project"], data["location"], data["revision"]
+    project, location = data["project"], data["location"]
     if (not PROJECT.fullmatch(project) or (project, location) != (domain["project"], domain["location"])
             or data.get("origin") != "verified_bigquery_table"):
         raise ValueError("Google returned a snapshot outside the registered project or region.")
@@ -104,29 +105,8 @@ def _google_targets(data, domain, args):
         catalog = {"binding": binding, "uid": data["uid"], "assignment": data["assignment"]}
     else:
         raise ValueError("Unknown Google snapshot scope.")
-    dataset = data["dataset"]
-    path = f"//bigquery.googleapis.com/projects/{project}/datasets/"
-    dataset_id = dataset.removeprefix(path)
-    if (not dataset.startswith(path) or not re.fullmatch(r"[A-Za-z0-9_]+", dataset_id)
-            or data["table"] != "editorial_content_v1"):
-        raise ValueError("Google returned an invalid editorial table for this project.")
-    table = f"{project}.{dataset_id}.{data['table']}"
-    predicates = ["domain_id = @domain_id", "revision = @revision"]
-    parameters = {"domain_id": domain["id"], "revision": revision}
-    if args["status"] != "all":
-        predicates.append("approval_status = @status")
-        parameters["status"] = args["status"]
-    if args["kind"] == "definition":
-        predicates.append("is_definition")
-    elif args["kind"] != "all":
-        predicates.append("category = @kind")
-        parameters["kind"] = args["kind"]
-    parameters.update(limit=args["limit"], offset=args["offset"])
-    sql = (f"SELECT content_key, category, label, approval_status, change, value_json FROM `{table}` "
-           + "WHERE " + " AND ".join(predicates) + " ORDER BY content_key, approval_status LIMIT @limit OFFSET @offset")
     return {"mcp": _tool(GOOGLE, {**args, "include_values": True}), "catalog": {"scope_mode": mode, **catalog},
-            "bigquery": {"table": table, "resource": dataset + "/tables/" + data["table"],
-                         "sql": sql, "parameters": parameters}}
+            "bigquery": bigquery_target(data, domain, args)}
 
 
 def _citation(pin, domain_id, local_revision, quote_limit):

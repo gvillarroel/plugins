@@ -13,3 +13,5 @@ Use the Knowledge Catalog Reader tools in this conversation. Start with the doma
 4. For a question about provenance, report the cited source URL or ID and passage locator when the record supplies them. Keep original documents distinct from the catalog destination that serves curated content. Report an empty approved result as such. Preserve upstream errors and indicate when a verified cloud location is unavailable.
 
 An example request is “Where can I consume the approved context of `@knowledge-catalog`, and which sources support it?” Present the consumption route first, followed by source references relevant to the question.
+
+For a third-party client, return the verified table, location and typed `query_parameters` from the BigQuery target. The [BigQuery examples](references/query-bigquery.md) show how to run that exact page with the CLI, Python or REST.

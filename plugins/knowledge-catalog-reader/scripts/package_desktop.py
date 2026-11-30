@@ -23,6 +23,8 @@ def package(output):
         "tools_generated": True,
     }
     payload = {"manifest.json": json.dumps(manifest, indent=2).encode(), "README.md": (ROOT / "README.md").read_bytes()}
+    for guide in sorted((ROOT / "skills/consume-catalog-domain/references").glob("*.md")):
+        payload[guide.relative_to(ROOT).as_posix()] = guide.read_bytes()
     server = ROOT / "server"
     for path in [server / "pyproject.toml", server / "uv.lock", *sorted(server.glob("*.py"))]:
         payload[path.name] = path.read_bytes()

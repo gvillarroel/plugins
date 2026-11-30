@@ -81,6 +81,8 @@ Use a stable reference such as `knowledge-catalog`, `@knowledge-catalog` or `kc-
 
 For a verified cloud snapshot, use the Google catalog resource and BigQuery table in `targets`. The parameterized query scopes reads to the domain ID, revision and approval state. Use `kind="source"` to list original sources. When another page is available, repeat the reader call in `next_page`. It preserves the domain, origin, revision and filters.
 
+To consume a result in another application, use the location, table reference, SQL and typed parameters in `targets.bigquery`. The same route is available for an entry-group snapshot and a formal Google data domain. [Run the query with bq, Python or REST](skills/consume-catalog-domain/references/query-bigquery.md)
+
 By default the reader uses the latest verified Google revision. A domain with no registered Google snapshot can return a labeled workspace result. Use `origin="google"` to require a verified cloud snapshot or `origin="workspace"` to read the editorial workspace at its current revision. A request for an unavailable cloud revision or a failed cloud verification returns an error. An empty approved page may coexist with pending proposals. Request those separately with `status="pending"`.
 
 ## Run the reader tests
