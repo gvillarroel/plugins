@@ -11,7 +11,11 @@
       "interface": {
         "displayName": "Semantic Curation",
         "shortDescription": "Explore Knowledge Catalog domains, ontologies, semantic snapshots and entity graphs.",
-        "category": "Data"
+        "category": "Data",
+        "defaultPrompt": [
+          "Use $domains-open to show the interactive domain map.",
+          "Use $domains-project to choose the hosting project for this view."
+        ]
       }
     }
   }

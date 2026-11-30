@@ -8,7 +8,11 @@
   "interface": {
     "displayName": "Knowledge Catalog Reader",
     "shortDescription": "Find where to read a domain’s approved content and trace its sources.",
-    "category": "Data"
+    "category": "Data",
+    "defaultPrompt": [
+      "Use $catalog-open to open Knowledge Catalog Reader.",
+      "Use $catalog-project to choose a Google Cloud project and location."
+    ]
   },
   "skills": "./skills/",
   "mcpServers": "./mcp.json"

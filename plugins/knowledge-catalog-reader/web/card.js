@@ -771,7 +771,10 @@ function readerHome() {
   });
   root.append(fields, details("Connection settings",
     el("p", "Google publications reads the hosting project with the active gcloud account. Sign in with gcloud auth login on the machine running the Reader. Configured connection uses your existing catalog or workspace settings."),
-    el("p", "A hosted connector uses the catalog and identity configured on its server. Ask its operator for your project's ID and region.")));
+    el("p", "A hosted connector uses the catalog and identity configured on its server. Ask its operator for your project's ID and region.")),
+    details("Chat commands",
+      el("p", "Choose catalog-open in the connector's prompt menu to reopen this card. Choose catalog-project to enter another project and optional location."),
+      el("p", "In a local Codex chat, type $catalog-open or $catalog-project followed by the project ID and region.")));
 }
 
 function directory(data) {
