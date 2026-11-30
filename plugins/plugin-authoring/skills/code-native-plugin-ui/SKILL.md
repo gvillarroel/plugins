@@ -38,7 +38,8 @@ instructions to implement a native pane.
    host paint/theme and check behavior in every claimed native surface.
 5. Run strict plugin validation and the native test engine with task-local
    configuration. Use a known registered direct command for a receipt check;
-   inspect actual inference counters. Check real paint separately.
+   inspect actual inference counters. For distributable Mods, exercise the
+   [marketplace installation and conversation commands](references/native-authoring.md#install-through-the-marketplace).
 
 Deliver runnable plugin sources, authentic tests, exact requested paths, and
 load/run commands. A native engine pass does not establish Desktop placement,

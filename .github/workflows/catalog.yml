@@ -13,3 +13,5 @@ jobs:
       - run: python -m pip install PyYAML==6.0.3 Pillow==12.2.0
       - run: python -X utf8 tools/catalog.py
       - run: python -X utf8 tools/test_payloads.py
+      - name: Check chat navigation in two mounted views
+        run: node --test plugins/plugin-authoring/skills/desktop-plugin-ui/assets/examples/scoped-views/scoped-view.test.mjs

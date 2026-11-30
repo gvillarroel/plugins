@@ -17,8 +17,13 @@ from PIL import Image
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
 
 
-def check_catalog_skill_menus():
+def check_public_skill_menus(run):
     expected = {
+        "plugin-authoring": {
+            "chatgpt-desktop-plugin-ui", "code-native-plugin-ui", "codex-plugin-ui",
+            "desktop-chat-plugin-ui", "desktop-plugin-ui", "gemini-enterprise-ui",
+            "pi-extension-ui",
+        },
         "knowledge-catalog-reader": {
             "catalog-open", "catalog-project", "catalog-view", "consume-catalog-domain",
         },
@@ -29,14 +34,12 @@ def check_catalog_skill_menus():
             "kc-extract-ontologies", "kc-extract-with-ontology",
         },
     }
+    inspector = "plugin-authoring/skills/desktop-plugin-ui/scripts/check_skill_surface.py"
     for plugin, public_skills in expected.items():
-        actual = {entry.parent.name for entry in (PLUGINS / plugin).glob("skills/*/SKILL.md")}
-        if actual != public_skills:
-            raise ValueError(f"{plugin} skill menu changed: {sorted(actual ^ public_skills)}")
+        run(inspector, str(PLUGINS / plugin), "--expect", *sorted(public_skills))
 
 
 def main():
-    check_catalog_skill_menus()
     with tempfile.TemporaryDirectory(prefix="plugin-work-") as temporary:
         work = Path(temporary)
 
@@ -49,6 +52,7 @@ def main():
                 raise RuntimeError(f"{script}\n{result.stdout}\n{result.stderr}")
             return result.stdout
 
+        check_public_skill_menus(run)
         inspect = json.loads(run("semantic-curation/skills/knowledge-catalog-curator/scripts/curator.py",
                                  "inspect"))
         if not inspect["valid"]:
@@ -64,7 +68,9 @@ def main():
         for module, digest in json.loads((wiki / "runtime-manifest.json").read_bytes())["modules"].items():
             if hashlib.sha256((wiki / "assets/runtime/knowledge" / module).read_bytes()).hexdigest() != digest:
                 raise ValueError(f"OpenWiki runtime mismatch: {module}")
-        for suite in ("editorial-research/skills/choose-contextual-gif/scripts/test_download_gif.py",
+        for suite in ("plugin-authoring/skills/desktop-plugin-ui/scripts/test_check_skill_surface.py",
+                      "plugin-authoring/skills/desktop-plugin-ui/scripts/test_check_mcp_view.py",
+                      "editorial-research/skills/choose-contextual-gif/scripts/test_download_gif.py",
                       "editorial-research/skills/choose-contextual-gif/scripts/test_select_gif.py",
                       "store-studio/skills/product-design-critic/scripts/test_review_evidence.py"):
             run(suite)
@@ -77,7 +83,7 @@ def main():
         with Image.open(work / "result/preview.png") as preview:
             if preview.convert("RGB").getpixel((40, 40)) != (255, 0, 0):
                 raise ValueError("Artwork is missing from the preview")
-    print("Curator, expert corpus, OpenWiki, GIF selection/download, review evidence and print preview passed.")
+    print("Plugin authoring checks, Curator, expert corpus, OpenWiki, GIF selection/download, review evidence and print preview passed.")
 
 
 if __name__ == "__main__":

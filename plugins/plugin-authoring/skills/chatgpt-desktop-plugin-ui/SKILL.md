@@ -35,9 +35,10 @@ ChatGPT web/mobile, and Desktop rendering claims scoped to their actual host.
    detect each method. Keep a usable standard/text route when absent.
 4. Apply [interaction-quality.md](references/interaction-quality.md), preserving
    native permissions, host theme, authored English copy, and owned palettes.
-5. Verify package/server/bridge/browser behavior, then actual Desktop discovery,
-   paint, direct tools, cancellation, state, and requested placement when the
-   host and authorization are available.
+5. For local Work, follow the [first-install and chat checks](references/host.md#first-install-in-work).
+   Open the released plugin in a fresh conversation. Send a request from chat
+   and verify that the mounted view changes within the selected scope. Record
+   the Desktop build, launch location and visible outcome for each check.
 
 Deliver executable sources, requested package or connection configuration,
 exact output paths, test commands, and remaining host checks. Keep public

@@ -28,7 +28,8 @@ shared account, MCP result, or package install does not identify the renderer.
 1. Keep useful text/structured/image tool output. Select only a documented or
    observed mechanism for the requested CLI, desktop, IDE, or owned frontend.
 2. For a package, use [portable-packaging.md](references/portable-packaging.md)
-   and validate the actual executing loader plus a fresh extracted runtime.
+   and [check the installed plugin](references/host.md#verify-an-installed-plugin).
+   Verify the released artifact with the binary and profile that run the thread.
 3. If the selected frontend supports an MCP App, use
    [mcp-apps.md](references/mcp-apps.md). If paint is untested, preserve that
    uncertainty and continue independent server/package/browser work.

@@ -16,6 +16,31 @@ threads. Public local-MCP submissions require approved-partner eligibility;
 that gate does not prove local development is unavailable.
 [Desktop-only plugins](https://developers.openai.com/plugins/deploy/desktop-only).
 
+## First install in Work
+
+1. Use a local project in the intended desktop profile. For a local marketplace
+   archive, extract it to a persistent folder and check that each catalog source
+   resolves from the root containing `.agents/plugins/marketplace.json`.
+   Register that root with `codex plugin marketplace add ./.` when needed.
+2. In **Work → Plugins → Plugins Directory**, refresh the available sources.
+   If the running client has cached the previous directory, fully reopen it. Then
+   select the intended source and explicitly install the plugin. Confirm its
+   identity and version, especially when two sources use the same plugin name.
+   Start a new local conversation in the project and invoke the UI tool there.
+   [Local marketplace installation](https://developers.openai.com/plugins/build/plugins#build-your-own-curated-plugin-list).
+3. For a requested sidebar or conversation content tab, test the matching
+   `global` or `thread` entry in the launch tool's `_meta["openai/ui"].entrypoints`.
+   Call the tool with `{}` and read its `_meta.ui.resourceUri`. Verify an MCP App
+   HTML resource and a usable first result in a fresh profile. A service that
+   needs credentials can present a sign-in or project-selection state. Open each
+   advertised launch location in the target Desktop build and record what appears.
+   [Plugin extensions](https://developers.openai.com/plugins/build/extensions).
+4. For chat-controlled views, expose scoped inspect and navigate actions from
+   the mounted document using the supported host bridge. Feature-detect optional
+   `document.modelContext.registerTool`. Ask in the conversation to switch a
+   project or filter a view, then inspect the visible selection and content.
+   With two views open, verify the other view retains its own selection.
+
 ## Remote connection
 
 Remote connections use reachable HTTPS or the documented Secure MCP Tunnel.

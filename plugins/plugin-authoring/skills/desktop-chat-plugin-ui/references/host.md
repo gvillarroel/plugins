@@ -26,6 +26,27 @@ characters, and append `.claudemcpcontent.com`. A trailing slash changes the
 value. Omit this URL-derived field for local stdio; there is no URL to hash.
 [Troubleshooting](https://claude.com/docs/connectors/building/mcp-apps/troubleshooting#ui-domain-validation-fails).
 
+## Test a fresh Desktop installation
+
+1. Use the distributed `.mcpb` in a clean profile outside the checkout. In
+   **Settings → Desktop app → Extensions → Manage → Advanced settings**, choose
+   **Install Extension…**. Record the executable and dependencies actually
+   available to the GUI process. If a launcher is missing, document how this
+   package supplies it or how the user installs it. For a first-run download,
+   test with an empty dependency cache.
+2. In a new **Chat**, find the extension under **+ → Connectors**, enable it
+   for that chat, and ask for the exact opening tool by name. If the extension
+   is missing after installation or a configuration change, fully exit Claude
+   (**File → Exit** on Windows or **Quit Claude** on macOS), relaunch it and
+   recheck a new chat. Inspect the extension's runtime status and logs if it
+   is still missing.
+3. If Claude offers **Allow once**, record the permission prompt separately
+   from tool completion. Check that the resulting card shows the expected
+   first screen. For apps that can open before connecting an account, test
+   both the first screen and the first authenticated read.
+
+[Custom Desktop extensions and logs](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop)
+
 ## Placement and acceptance
 
 Current documentation includes inline UI, side-panel/fullscreen flows, and app

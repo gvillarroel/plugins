@@ -57,6 +57,18 @@ dashboard card or hide a required recovery action in an overflow menu.
    an accessible selection/list outside the raster layer. Never send an entire
    sensitive graph merely to make an inspector responsive.
 
+### Export a connected graph across pages
+
+For a graph exported to a fixed-size report, start with the scope and a small
+overview of the actual relationships. Label each directed edge with its
+predicate. When a branch needs its own diagram, repeat the boundary node by
+stable ID in both figures and continue its outgoing edges on the detail page.
+Use a hierarchy for parent–child classification. Keep example instances in a
+separate layer when the diagram describes a reusable schema. Reconcile node
+and edge counts against the selected revision, including items omitted from
+the drawing. The interactive view can expose the full graph with zoom and
+selection while the report preserves readable labels.
+
 ## Charts that preserve meaning
 
 - Use a line for ordered observations, bars/dots for categorical comparisons,

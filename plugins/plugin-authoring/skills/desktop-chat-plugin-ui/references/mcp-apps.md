@@ -34,6 +34,14 @@ to draw a form. A framework does not grant placement or host permissions.
   nested frames, device access, storage, files, and external navigation behind
   individual host contracts and checks.
 
+When the user asks to operate a view from the chat composer, expose an opening
+tool and a navigation tool with explicit selection fields. Return the resulting
+selection so the user can verify it. Exercise two conversations or two cards
+with different selections. Use the host's active-view capability when available.
+If the host can only deliver a fresh result, return a new card with that scope.
+Reject ambiguous targets and unknown fields before changing selection or
+fetching data. Keep editing and approval in their own tools.
+
 Enforce authorization and input validation on the server. UI capability flags
 and result metadata are not authorization. Render untrusted strings as text.
 Do not read the host DOM, expose secrets in component data, or assume Node or

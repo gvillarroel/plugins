@@ -1,9 +1,15 @@
 ---
 name: desktop-plugin-ui
-description: Compares plugin packaging, lifecycle hooks, skill discovery, marketplace sources, and UI mechanisms across Codex, Claude Code, Copilot, OpenCode, Pi, and desktop surfaces. Use for cross-host compatibility, distribution, and shared-domain adapter blueprints. Prefer a dedicated host skill for a single-host implementation.
+description: Build and verify cross-host plugins. Choose the native UI and chat route, audit the skills users discover, test an installed MCP view, or diagnose a plugin that works only on its author's computer. Use a dedicated host skill for a single-host implementation.
 ---
 
 # Assistant Plugin UI Comparison
+
+When creating or shipping a plugin, start with the user action and the host
+that must show its result. Use the [release workflow](references/release-verification.md)
+for the public skill inventory, packaged MCP view, clean installation and
+conversation-to-view checks. Both bundled checkers can run against another
+plugin's installed directory.
 
 For packaging, marketplace sources, or missing plugin components, start with
 [plugin capabilities by harness](references/plugin-capabilities.md). Match

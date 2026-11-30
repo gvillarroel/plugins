@@ -31,7 +31,8 @@ Claude Code Mod to supply a Chat iframe.
 2. Follow [mcp-apps.md](references/mcp-apps.md) for resources, the bridge, direct
    actions, and state. Keep host-dependent metadata in this adapter.
 3. Use local stdio for local-only Desktop work. Add MCPB only when an installer
-   or typed installation settings are requested. Test the extracted package.
+   or typed installation settings are requested. Test the release package
+   using the [fresh Desktop installation procedure](references/host.md#test-a-fresh-desktop-installation).
 4. Apply [interaction-quality.md](references/interaction-quality.md), including
    English copy, Nielsen H1-H10, owned palettes, and host theme boundaries.
 5. Verify server, bridge, and browser behavior. Then verify actual Desktop

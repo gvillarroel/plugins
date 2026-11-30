@@ -388,7 +388,7 @@ Build Material UI components and themes.
 
 ## plugin-authoring
 
-Design agent plugin interfaces and MCP Apps, and author evaluation datasets in the marketplace development context.
+Build, package and verify native assistant plugins, MCP Apps and chat-controlled views across desktop and terminal clients.
 
 | Client | Install command |
 | --- | --- |
@@ -405,7 +405,6 @@ Design agent plugin interfaces and MCP Apps, and author evaluation datasets in t
 - [desktop-chat-plugin-ui](../plugins/plugin-authoring/skills/desktop-chat-plugin-ui/SKILL.md)
 - [desktop-plugin-ui](../plugins/plugin-authoring/skills/desktop-plugin-ui/SKILL.md)
 - [gemini-enterprise-ui](../plugins/plugin-authoring/skills/gemini-enterprise-ui/SKILL.md)
-- [harbor-author-evaluation-datasets](../plugins/plugin-authoring/skills/harbor-author-evaluation-datasets/SKILL.md)
 - [pi-extension-ui](../plugins/plugin-authoring/skills/pi-extension-ui/SKILL.md)
 
 ## presentation-studio

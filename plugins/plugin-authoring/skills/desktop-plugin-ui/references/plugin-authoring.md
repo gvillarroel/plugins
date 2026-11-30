@@ -6,6 +6,9 @@ complete an authoring request. Snapshot: October 25, 2026. The architecture
 choices below are engineering recommendations; linked host contracts establish
 the package and API facts. Recheck the requested host's current contract.
 
+For a shipping or repair task, use the [release workflow](release-verification.md)
+to exercise skill discovery, tool-to-resource binding and active-view routing.
+
 ## Contents
 
 - [Choose one real host route](#choose-one-real-host-route)

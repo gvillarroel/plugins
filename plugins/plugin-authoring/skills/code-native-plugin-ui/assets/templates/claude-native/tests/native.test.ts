@@ -74,3 +74,30 @@ test("another pane retains its own host drawing", async ($, on) => {
   expect(await ui.find({ type: "Text", text: "HOST-FALLBACK" })).toBeDefined();
   await ui.unmount();
 });
+
+test("the conversation command changes the mounted pane and rejects an invalid filter", async ($, on) => {
+  let opens = 0;
+  on("ui.open", ($, event) => {
+    expect(event.id).toBe("task-view");
+    opens++;
+    return { value: { isPlaced: true } };
+  });
+  await $.command.run({ command: "task-view", args: "" });
+  const ui = await $.ui.mount({ ...PANE, surface: "desktop" });
+  const answer = await $.command.run({ command: "task-view", args: "show closed" });
+  expect(answer.text).toContain("Task view: closed");
+  expect(await ui.find({ type: "Text", text: EXPECTED.closed })).toBeDefined();
+  for (const args of ["show", "show missing", "show open extra"]) {
+    expect((await $.command.run({ command: "task-view", args })).text).toContain("Unknown task view");
+    expect(await ui.find({ type: "Text", text: EXPECTED.closed })).toBeDefined();
+  }
+  expect(opens).toBe(2);
+  await ui.unmount();
+});
+
+test("a conversation filter returns the requested rows if placement is unavailable", async ($, on) => {
+  on("ui.open", () => ({ value: { isPlaced: false } }));
+  const answer = await $.command.run({ command: "task-view", args: "show closed" });
+  expect(answer.text).toContain(EXPECTED.closed);
+  expect(answer.text.includes("T-1")).toBe(false);
+});

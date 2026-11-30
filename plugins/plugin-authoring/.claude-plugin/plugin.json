@@ -1,7 +1,7 @@
 {
   "name": "plugin-authoring",
-  "version": "1.0.1",
-  "description": "Design agent plugin interfaces and MCP Apps, and author evaluation datasets in the marketplace development context.",
+  "version": "1.2.0",
+  "description": "Build, package and verify native assistant plugins, MCP Apps and chat-controlled views across desktop and terminal clients.",
   "author": {
     "name": "Gerardo Villarroel"
   }

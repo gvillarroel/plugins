@@ -22,7 +22,11 @@ gallery. Claude loads its TypeScript directly. Do not add a build tool,
 The template contains metadata, `hooks/hooks.json`, `hooks/register.ts`,
 `package.json` and real `claude-code/testing` tests. The neutral task list is
 placeholder domain data. Adapt the data, filters, copy and tests to the user
-request. Keep the following identities aligned when renaming:
+request. The template accepts `/task-view show closed` in the conversation. Its
+native tests inspect the pane after a filter change, check that an invalid
+command preserves the selection and exercise the filtered text fallback.
+
+Keep these identifiers aligned when renaming the plugin or command.
 
 | Location | Meaning |
 | --- | --- |

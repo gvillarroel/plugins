@@ -37,6 +37,27 @@ exact direct tool call. This is a bounded loader comparison, not a universal
 version cutoff or frontend paint result. Verify catalog, install, server list,
 and real tool separately through the binary that actually runs the work.
 
+## Verify an installed plugin
+
+1. Register the release marketplace in a clean profile. Use
+   `codex plugin marketplace list` and `codex plugin list --available --json`
+   to identify its source and plugin ID, then install with
+   `codex plugin add <plugin>@<marketplace>`. Start a fresh local thread with
+   that profile and the same executable.
+2. In its app-server, use `mcpServerStatus/list` with the thread ID. Wait for a
+   ready or failed startup result and locate the expected server and tool. For
+   an installed plugin returning zero tools, inspect the launch error and the
+   declared executable in the desktop process's environment. For example, a
+   package declaring `uv` can fail with “program not found” on a machine with
+   Python already installed. Resolve the launcher, restart the desktop loader,
+   and repeat the same call. If the launcher downloads a runtime or packages,
+   repeat first use with empty download caches.
+3. Call the advertised tool with `mcpServer/tool/call` in that thread. For a
+   UI tool, pass its advertised resource URI to `mcpServer/resource/read` and
+   check the returned media type, HTML and first tool result. Record the
+   executable, build, plugin version and result. Verify any claimed visual
+   placement separately in the requested frontend. [App-server protocol](https://learn.chatgpt.com/docs/app-server).
+
 ## Elicitation and actual consent
 
 Host forms and URL elicitation are distinct from an app-owned form. Inspect

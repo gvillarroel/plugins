@@ -11,6 +11,7 @@ terminal/Desktop painting, account enablement and keyboard usability.
 - [Preserve real event contracts](#preserve-real-event-contracts)
 - [Use native constructor and test contracts](#use-native-constructor-and-test-contracts)
 - [Validate a copied package](#validate-a-copied-package)
+- [Install through the marketplace](#install-through-the-marketplace)
 
 ## Start from the runtime template
 
@@ -38,6 +39,12 @@ text routes, invalid-input recovery and a pane-placement fallback. The
 template's read-only list needs no draft/commit form; add one only when the
 user task actually writes or commits data. Review H1-H10 against the adapted
 states and preserve the host theme/accessibility boundary.
+
+The starter's `/task-view show closed` opens or updates the same pane from the
+conversation prompt. The existing `/task-view closed` returns rows as text.
+For a workspace with multiple data scopes, include the selected scope in the
+command receipt. Bind subsequent view commands to that selection and reject
+unsupported arguments before reading remote data or updating any pane.
 
 ## Preserve real event contracts
 
@@ -128,3 +135,30 @@ for a known Windows CLI under Git Bash, `MSYS_NO_PATHCONV=1` prevents MSYS path
 conversion. Verify the registered command before invoking it: a rewritten or
 unknown command can be treated as an ordinary prompt. This is an invocation
 boundary, separate from the native hook's correctness.
+
+## Install through the marketplace
+
+For a marketplace ZIP, unpack the release outside the source checkout. In a
+fresh Claude Code profile, run these shell commands from the directory that
+contains `.claude-plugin/marketplace.json`. Substitute the two names from
+that marketplace manifest.
+
+```sh
+claude plugin marketplace add ./.
+claude plugin install <plugin-name>@<marketplace-name>
+```
+
+Keep the explicit `./.` in a copyable command. The tested Windows CLI
+rejected a bare `.` as a marketplace source. In a local interactive Code
+session, enter `/reload-plugins` and check the loaded Mod in `/plugin`.
+If the plugin also ships an MCP server, check its tool discovery separately
+using the runtime available on the new computer.
+
+Type the registered commands in the main prompt. For the starter, enter
+`/task-view`, then `/task-view show closed`. Check that the same pane shows
+`T-2: closed`. Enter `/task-view show missing` and verify that the closed
+selection remains visible. Record the Claude Code build and surface for any
+observed paint. Keep natural-language routing as a separate test if the plugin
+also exposes a model-callable tool.
+[Marketplace installation](https://code.claude.com/docs/en/plugins/install) ·
+[Supported Mod environments](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run)
