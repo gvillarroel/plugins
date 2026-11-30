@@ -196,7 +196,16 @@ try {
         expected_revision:revision,expected_confirmation:confirmation,expected_scope_uid:scope_uid}}};
   }
   let holdSales = false;
+  const slowProject = deferred(), releaseProject = deferred();
+  const directoryReads = [];
   await page.exposeFunction("callCatalog", async (params) => {
+    if (params.name === "list_domains") {
+      directoryReads.push(params.arguments);
+      if (params.arguments.project === "slow-project") {
+        slowProject.resolve();
+        await releaseProject.promise;
+      }
+    }
     if (params.arguments?.portable_scope && portableResponse) {
       assert.ok(["export_domain_report","export_domain_ontology"].includes(params.name));
       portableReads.push(params);return portableResponse;
@@ -539,6 +548,31 @@ try {
   };
   assert.equal(await app.locator("html").getAttribute("lang"), "en");
   assert.equal(await command.getAttribute("placeholder"), "/domains");
+  await runCommand("/project slow-project");
+  await slowProject.promise;
+  assert.equal(await app.getByRole("button", {name:"Open domain " + supportTitle}).count(), 0);
+  await runCommand("/project portable-project europe-west1");
+  const regionalEmpty = app.getByText("This editorial workspace has no domains registered in portable-project / europe-west1.");
+  await regionalEmpty.waitFor();
+  releaseProject.resolve();
+  await app.getByRole("button", {name:"Refresh catalog"}).click();
+  await app.getByRole("button", {name:"Refresh catalog"}).waitFor();
+  await regionalEmpty.waitFor();
+  assert.deepEqual(directoryReads.at(-1), {project:"portable-project", location:"europe-west1"});
+  await runCommand("/project");
+  const projectDialog = app.getByRole("dialog", {name:"Select project"});
+  assert.equal(await projectDialog.getByLabel("Google Cloud project ID").inputValue(), "portable-project");
+  assert.equal(await projectDialog.getByLabel("Location (optional)").inputValue(), "europe-west1");
+  await projectDialog.getByLabel("Location (optional)").fill("");
+  await projectDialog.getByRole("button", {name:"Open map"}).click();
+  await app.getByText("This editorial workspace has no domains registered in portable-project.").waitFor();
+  assert.deepEqual(directoryReads.at(-1), {project:"portable-project"});
+  await runCommand("/project all");
+  await app.getByRole("button", {name:"Open domain " + supportTitle}).waitFor();
+  assert.deepEqual(directoryReads.at(-1), {});
+  await runCommand("/help");
+  await app.getByRole("dialog", {name:"Catalog commands"}).getByRole("button", {name:"/open", exact:true}).click();
+  await app.getByRole("heading", {name:"Domain map", exact:true}).waitFor();
   for (const line of ["/domains", "/lista", "/map", "/dominios"]) {
     await runCommand(line);
     await app.getByRole("heading", { name: line === "/lista" ? "Domain directory" : "Domain map" }).waitFor();

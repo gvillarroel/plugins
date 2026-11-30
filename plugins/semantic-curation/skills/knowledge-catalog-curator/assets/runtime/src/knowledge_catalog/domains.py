@@ -325,18 +325,22 @@ class DomainStore:
             domain_home.coordinates(args.get("project"), args.get("location"))
         return operations[action](**args)
 
-    def list_domains(self, project=None):
+    def list_domains(self, project=None, location=None):
+        if location is not None:
+            domain_home.coordinates(project, location)
         with self._transaction() as conn:
             if project is None:
                 ids = conn.execute("SELECT id FROM domains ORDER BY title,id")
             else:
                 ids = conn.execute(
                     "SELECT d.id FROM domains d JOIN domain_homes h ON h.domain_id=d.id "
-                    "WHERE h.project=? ORDER BY d.title,d.id", (domain_home.project_id(project),)
+                    "WHERE h.project=? AND (? IS NULL OR h.location=?) ORDER BY d.title,d.id",
+                    (domain_home.project_id(project), location, location),
                 )
             return {
                 "domains": [self._visible_domain(conn, r[0]) for r in ids],
                 **({"project": project} if project is not None else {}),
+                **({"location": location} if location is not None else {}),
             }
 
     def mention_headers(self, query):

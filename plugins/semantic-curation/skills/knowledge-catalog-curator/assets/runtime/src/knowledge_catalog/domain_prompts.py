@@ -1,9 +1,26 @@
 """Host-discoverable workflows for exploring and editing scoped catalog content."""
 
+import json
+
+from . import domain_home
 from .domains import _id
 
 
 def register_domain_prompts(mcp):
+    @mcp.prompt(name="catalog-open", title="Open the Knowledge Catalog domain map")
+    def catalog_open() -> str:
+        """Show the interactive editorial directory across registered projects."""
+        return "Call list_domains with {} and display its interactive Knowledge Catalog map in this chat."
+
+    @mcp.prompt(name="catalog-project", title="Open the domain map for a Google Cloud project")
+    def catalog_project(project: str, location: str | None = None) -> str:
+        """Select the project's editorial map, optionally limited to a single location."""
+        scope = {"project": domain_home.project_id(project)}
+        if location is not None:
+            domain_home.coordinates(project, location)
+            scope["location"] = location
+        return f"Call list_domains with {json.dumps(scope)} and display the filtered domain map in this chat."
+
     @mcp.prompt(title="Build a topic ontology from every assigned source")
     def curate_topic_ontology(domain_id: str, topic_id: str) -> str:
         """Extract each source's ontology, align the local models and review the resulting domain structure."""

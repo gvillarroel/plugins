@@ -122,9 +122,9 @@ def domain_tools(store, *, local_project_discovery=True):
     """Both the widget and the chat use this exact typed, domain-scoped entry point."""
     from .domain_ontology_tools import ontology_tools
 
-    def list_domains(project: str | None = None) -> dict[str, Any]:
-        """Open the domain directory across projects, optionally filtering by its hosting project ID."""
-        return store.execute("list_domains", {"project": project} if project is not None else {})
+    def list_domains(project: str | None = None, location: str | None = None) -> dict[str, Any]:
+        """Open the editorial domain map, optionally scoped to a hosting project and its location."""
+        return store.execute("list_domains", {"project": project, "location": location})
 
     def get_domain_reader_references(domain_id: str, expected_revision: StrictInt) -> dict[str, Any]:
         """Get read-only Knowledge Catalog Reader calls for one workspace revision.

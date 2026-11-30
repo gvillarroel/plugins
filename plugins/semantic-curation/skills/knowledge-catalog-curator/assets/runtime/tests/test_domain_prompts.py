@@ -10,7 +10,14 @@ def test_catalog_prompts_are_discoverable_and_scoped():
     async def check():
         server = FastMCP("catalog")
         register_domain_prompts(server)
-        assert {p.name for p in await server.list_prompts()} == {"compare_domain_inventories", "improve_domain", "curate_topic_ontology"}
+        assert {p.name for p in await server.list_prompts()} == {
+            "catalog-open", "catalog-project", "compare_domain_inventories", "improve_domain", "curate_topic_ontology"
+        }
+        assert "list_domains with {}" in (await server.get_prompt("catalog-open")).messages[0].content.text
+        scoped = await server.get_prompt("catalog-project", {"project":"first-project","location":"us-west1"})
+        assert '{"project": "first-project", "location": "us-west1"}' in scoped.messages[0].content.text
+        with pytest.raises(ValueError, match="valid GCP project"):
+            await server.get_prompt("catalog-project", {"project":"some instructions"})
         workflow = await server.get_prompt("curate_topic_ontology", {"domain_id":"harnesses","topic_id":"agent-models"})
         text = workflow.messages[0].content.text
         for token in ("harnesses", "agent-models", "stage_source_ontology", "stage_ontology_alignment",

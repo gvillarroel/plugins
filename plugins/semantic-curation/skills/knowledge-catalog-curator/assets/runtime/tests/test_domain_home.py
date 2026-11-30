@@ -22,6 +22,18 @@ ONE = "first-project"
 TWO = "second-project"
 
 
+def test_directory_filters_registered_homes_within_one_project(tmp_path):
+    store = DomainStore(tmp_path / "workspace.db")
+    for name, project, location in (("alpha", ONE, REGION), ("beta", ONE, "us-west1"), ("gamma", TWO, REGION)):
+        store.request_domain(name, "Research", project=project, location=location)
+    before = store.list_domains()
+    assert [d["id"] for d in store.list_domains(ONE)["domains"]] == ["alpha", "beta"]
+    scoped = store.list_domains(ONE, REGION)
+    assert (scoped["project"], scoped["location"], [d["id"] for d in scoped["domains"]]) == (ONE, REGION, ["alpha"])
+    assert store.list_domains(ONE, "us-west2") == {"project":ONE, "location":"us-west2", "domains":[]}
+    assert store.list_domains() == before
+
+
 def test_select_home_and_refuse_wrong_destination_before_cloud_io(tmp_path, monkeypatch):
     store = DomainStore(tmp_path / "workspace.db")
     for missing in ({}, {"project": ONE}, {"location": REGION}):

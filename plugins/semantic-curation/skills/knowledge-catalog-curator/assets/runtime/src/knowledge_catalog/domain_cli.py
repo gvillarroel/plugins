@@ -16,6 +16,7 @@ def arguments(commands):
     actions = domains.add_subparsers(dest="domain_command", required=True)
     directory = actions.add_parser("list", help="List registered domains across projects")
     directory.add_argument("--project", help="Filter by the domain's hosting Google Cloud project")
+    directory.add_argument("--location", help="Filter the selected project's domains by location")
     projects = actions.add_parser("projects", help="List Google Cloud hosting projects and configured locations")
     projects.add_argument("--discover", action="store_true", help="Also discover accessible projects with the local Google identity")
     projects.add_argument("--page-token", default="", help="Continue the previous Google project discovery page")
@@ -154,7 +155,7 @@ def arguments(commands):
 def run(args):
     workspace = DomainStore(domain_path(args.home))
     if args.domain_command == "list":
-        return workspace.list_domains(project=args.project)
+        return workspace.list_domains(project=args.project, location=args.location)
     if args.domain_command == "projects":
         from .domain_projects import catalog_projects
 

@@ -120,6 +120,7 @@
   const model = {
     domains: [],
     directoryProject: null,
+    directoryLocation: null,
     selected: null,
     detail: null,
     loadError: "",
@@ -349,6 +350,7 @@
   }
   function setBusy(value) {
     model.busy = value;
+    $("select-project").disabled = !model.available;
     $("refresh").disabled = value || !model.available;
     $("new-domain").disabled = value || !model.available;
     $("google-cloud").disabled = value || !model.available;
@@ -381,6 +383,8 @@
   }
   function applyDetail(detail, keepPage = false) {
     const checked = validDetail(detail, model.selected);
+    if (!matchesDirectory(checked.domain, model.directoryProject, model.directoryLocation))
+      throw Error("This domain is outside the selected project or location. Refresh the catalog.");
     const idx = model.domains.findIndex((d) => d.id === checked.domain.id);
     if (idx >= 0) {
       // Receipts describe this exact response. A cached receipt can refer to an older revision or home.
@@ -529,14 +533,18 @@
       initial?.domain && Array.isArray(initial?.items) ? initial : null;
     setBusy(true);
     try {
-      if (initial) model.directoryProject = !pair && typeof initial.project === "string" && Array.isArray(initial.domains)
-        ? initial.project : null;
+      if (initial) {
+        const scoped = !pair && typeof initial.project === "string" && Array.isArray(initial.domains);
+        setDirectoryScope(scoped ? initial.project : null, scoped ? initial.location || null : null);
+      }
       const listing = Array.isArray(initial?.domains) && !pair
         ? initial
         : await listWorkspaceDomains();
       if (ticket !== model.epoch) return;
       if (!Array.isArray(listing?.domains))
         throw Error("The catalog returned an invalid domain list.");
+      if (listing.domains.some(d => !matchesDirectory(d, model.directoryProject, model.directoryLocation)))
+        throw Error("The directory returned domains outside the selected project or location.");
       model.domains = listing.domains;
       model.catalog =
         listing.catalog?.title ||
@@ -638,11 +646,65 @@
     return { width, height, hub, places, edges };
   }
   function listWorkspaceDomains() {
-    return call("list_domains", model.directoryProject ? {project: model.directoryProject} : {});
+    const scope = model.directoryProject ? {project: model.directoryProject} : {};
+    if (model.directoryLocation) scope.location = model.directoryLocation;
+    return call("list_domains", scope).then(result => {
+      if ((scope.project && result?.project !== scope.project) ||
+          (scope.location && result?.location !== scope.location) ||
+          result?.domains?.some(d => !matchesDirectory(d, scope.project, scope.location)))
+        throw Error("The catalog did not return the selected project and location. Refresh the catalog.");
+      return result;
+    });
+  }
+  function matchesDirectory(domain, project, location) {
+    return (!project || domain?.project === project) && (!location || domain?.location === location);
+  }
+  function setDirectoryScope(project, location) {
+    if (model.directoryProject === project && model.directoryLocation === location) return;
+    if (dlg.open) dlg.close();
+    model.directoryProject = project;
+    model.directoryLocation = location;
+    model.domains = [];
+    model.detail = null;
+    model.peer = null;
+    model.pairOnly = false;
+    model.page = 0;
+    model.mode = "map";
+    model.loadError = "";
+    selectScope(null);
+    render();
+  }
+  function switchProject(project, location) {
+    if ((project && !/^(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})$/.test(project)) ||
+        (location && (!project || !/^[a-z][a-z0-9-]{0,62}$/.test(location)))) {
+      message("Use /project PROJECT [LOCATION] with a valid Google Cloud project and location.", true);
+      return;
+    }
+    if (dlg.open) dlg.close();
+    setDirectoryScope(project, location);
+    return refresh();
+  }
+  function chooseDirectoryProject() {
+    const known = model.domains.map(d => d.project).filter(Boolean);
+    const project = field("project", "Google Cloud project ID", {
+      value:model.directoryProject, required:true, suggest:[...new Set(known)].sort(),
+    });
+    const location = field("location", "Location (optional)", {value:model.directoryLocation});
+    project.querySelector("input").pattern = "([a-z][a-z0-9\\-]{4,28}[a-z0-9]|[0-9]{6,30})";
+    location.querySelector("input").pattern = "[a-z][a-z0-9\\-]{0,62}";
+    const suggestions = project.querySelector("datalist");
+    openDialog("Select project", null, [project, location,
+      button("All projects", () => switchProject(null, null))], "Open map",
+      fields => switchProject(fields.project, fields.location || null));
+    void call("list_catalog_projects", {}).then(result => {
+      if (!suggestions.isConnected || !dlg.open) return;
+      const ids = new Set([...known, ...(result?.projects || []).map(row => row.project_id).filter(Boolean)]);
+      suggestions.replaceChildren(...[...ids].sort().map(id => new Option(id, id)));
+    }).catch(() => {}); // Manually entered projects remain available when discovery is unavailable.
   }
   function openPublishedDirectory() {
     const project = field("project", "Google Cloud project ID", {required: true, value: model.directoryProject});
-    const region = field("location", "Location", {required: true, hint: "us-central1"});
+    const region = field("location", "Location", {required: true, hint: "us-central1", value:model.directoryLocation});
     const p = project.querySelector("input"), l = region.querySelector("input");
     p.pattern = "([a-z][a-z0-9\\-]{4,28}[a-z0-9]|[0-9]{6,30})";
     l.pattern = "[a-z][a-z0-9\\-]{0,62}";
@@ -709,11 +771,13 @@
       ? "Explore documents and their concepts, or select a hierarchy. Open a concept to read its evidence."
       : listing ? "Select a domain to see its inventory."
       : "Select a node to see that domain’s sources and concepts.";
+    const scopeLabel = [model.directoryProject, model.directoryLocation].filter(Boolean).join(" / ");
+    if (scopeLabel) $("graph-hint").textContent = scopeLabel + " · " + $("graph-hint").textContent;
     const note = $("map-note");
     note.replaceChildren();
     if (!model.domains.length) {
       $("graph-hint").textContent = model.directoryProject
-        ? "This editorial workspace has no domains registered in " + model.directoryProject + "."
+        ? "This editorial workspace has no domains registered in " + scopeLabel + "."
         : "This editorial workspace has no registered domains.";
       const actions = el("div", "domain-links");
       actions.append(button("Open published domains", openPublishedDirectory, {icon: "cloud"}));
@@ -4437,6 +4501,9 @@
     );
   }
   const commands = {
+    open: () => showGraphMode("map", true),
+    project: chooseDirectoryProject,
+    help: showCommandHelp,
     google: openGoogleCloud,
     domains: () => showGraphMode("map", true),
     map: () => showGraphMode("map", true),
@@ -4473,6 +4540,12 @@
         .toLowerCase()
         .split(/\s+/);
     const key = Object.hasOwn(commandAliases, name) ? commandAliases[name] : name;
+    if (key === "project" && args.length) {
+      if (args.length === 1 && args[0] === "all") switchProject(null, null);
+      else if (args.length <= 2) switchProject(args[0], args[1] || null);
+      else message("Use /project PROJECT [LOCATION].", true);
+      return;
+    }
     if (key === "domain" && args.length === 1) {
       const d = model.domains.find((d) => d.id === args[0]);
       if (d) selectDomain(d.id);
@@ -4484,6 +4557,9 @@
       commands[key]();
       return;
     }
+    showCommandHelp();
+  }
+  function showCommandHelp() {
     const list = el("div", "command-list");
     Object.entries(commands).forEach(([k, fn]) =>
       list.append(
@@ -4497,7 +4573,7 @@
     openDialog(
       "Catalog commands",
       model.selected ? "Active domain · " + model.selected : null,
-      [list, el("p", "mono", "/domain <id>")],
+      [el("p", "mono", "/project PROJECT [LOCATION] · /project all · /domain ID"), list],
       null,
       null,
     );
@@ -4515,6 +4591,7 @@
     $("commands").append(opt);
   });
   $("new-domain").addEventListener("click", () => requestDomain());
+  $("select-project").addEventListener("click", chooseDirectoryProject);
   $("google-cloud").addEventListener("click", openGoogleCloud);
   for (const [kind, [label]] of Object.entries(categories)) {
     const opt = el("option", "", label);

@@ -107,7 +107,7 @@ async def check_protocol(reader, writer, *, hosted=False):
         ]
         assert tools["list_domains"].title == "Knowledge Catalog domains"
         assert {p.name for p in (await session.list_prompts()).prompts} == {
-            "compare_domain_inventories", "improve_domain", "curate_topic_ontology"
+            "catalog-open", "catalog-project", "compare_domain_inventories", "improve_domain", "curate_topic_ontology"
         }
         legacy = await session.get_prompt("mejorar_dominio", {"domain_id": "ventas", "objetivo": "Precisar el término"})
         assert "Improve domain ventas" in legacy.messages[0].content.text
@@ -171,6 +171,9 @@ async def check_protocol(reader, writer, *, hosted=False):
         )
         assert linked.structuredContent["domain"]["project"] == "orders-project"
         filtered = await session.call_tool("list_domains", {"project": "orders-project"})
+        wrong_region = await session.call_tool("list_domains", {"project":"orders-project","location":"us-west4"})
+        assert wrong_region.structuredContent == {"project":"orders-project","location":"us-west4","domains":[]}
+        assert (await session.call_tool("list_domains", {"location":"us-west4"})).isError
         assert filtered.structuredContent["project"] == "orders-project"
         assert [d["id"] for d in filtered.structuredContent["domains"]] == ["pedidos"]
         empty = await session.call_tool("list_domains", {"project": "empty-project"})
