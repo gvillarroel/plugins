@@ -480,6 +480,86 @@ function assetPage(offset=0) {
 const analysisRow={...entry,label:"Field science analysis",content_key:analysis,category:"analysis",
   read_graph:{tool:"read_catalog_graph",arguments:graphArgs,server:"knowledge-catalog-reader"}};
 
+const pinStamp = "1234567890abcdef12345678", groupUid = "test-group-uid", anchor = "b".repeat(64);
+const pin = "kc-snapshot://catalog-east/us-east1/research/7/" + pinStamp + "/" + groupUid + "/" + anchor;
+const pinnedHome = {...home,revision:7,reference:pin};
+const pinnedCatalog = {scope_mode:"entry_group",entry_group_uid:groupUid,
+  entry_group:"projects/catalog-east/locations/us-east1/entryGroups/kc-research-r7-f7a5af5cd6f150a6839c"};
+const pinDatasetId = "kc_research_r7_" + pinStamp.slice(0,12);
+const pinDataset = "//bigquery.googleapis.com/projects/catalog-east/datasets/" + pinDatasetId;
+const pinTable = pinDataset + "/tables/editorial_content_v1";
+function publicationPage(domain=pinnedHome) {
+  const readScope={reference:domain.reference,project:domain.project,revision:7};
+  return {...first,domain,backend:"gcloud",snapshot_reference:pin,newer_local_revision:false,total:1,next_offset:null,next_page:null,
+    filters:{kind:"analysis",status:"pending"},records:[{...analysisRow,catalog_entry:pinnedCatalog.entry_group+"/entries/record-"+anchor,
+      read_graph:{...analysisRow.read_graph,arguments:{...graphArgs,...readScope}}}],
+    targets:{catalog:pinnedCatalog,bigquery:{...first.targets.bigquery,table:"catalog-east."+pinDatasetId+".editorial_content_v1",resource:pinTable}}};
+}
+
+test("a Google publication receipt renders from its exact reference and from an issuing domain page",async t=>{
+  const graph={...graphFixture(),domain:pinnedHome,storage:{...graphFixture().storage,catalog:pinnedCatalog,table:pinTable}};
+  const {page,frame,requests}=await mount(t,publicationPage(),{reference:pin},()=>graph);
+  await frame.getByText("Snapshot reference",{exact:true}).click();
+  assert.ok(await frame.getByText(pin,{exact:true}).isVisible());
+  await frame.getByRole("button",{name:"Copy snapshot reference"}).click();
+  await frame.getByRole("status").getByText(/Copied\.|Text selected\./).waitFor();
+  await frame.getByRole("button",{name:"Open ontology graph"}).click();
+  await frame.locator("svg.kc-graph").waitFor();
+  assert.equal(requests[0].arguments.reference,pin);
+  await frame.getByRole("button",{name:"Back to records"}).click();
+  await page.evaluate(([a,r])=>window.update(a,r),[{reference:home.reference},publicationPage(home)]);
+  await frame.getByRole("heading",{name:home.title}).waitFor();
+  await frame.getByText("Snapshot reference",{exact:true}).click();
+  assert.ok(await frame.getByRole("button",{name:"Copy snapshot reference"}).isVisible());
+  await page.evaluate(([a,r])=>window.update(a,r),[{query:pin},{domains:[pinnedHome],total:1,offset:0,limit:30}]);
+  await frame.getByRole("button",{name:/Research/}).waitFor();
+});
+
+test("a pinned source opens its captured Google document and refuses a different receipt on the next page",async t=>{
+  const records={...publicationPage(),filters:{kind:"source",status:"pending"},records:[entry]};
+  let forged=false;
+  const {frame,requests}=await mount(t,records,{reference:pin},({arguments:a})=>{
+    const data=documentPage(a,pinnedHome);
+    if (forged) data.domain={...data.domain,reference:pin.replace(pinStamp,"0".repeat(24))};
+    return data;
+  });
+  await frame.getByText(entry.label,{exact:true}).click();
+  await frame.getByRole("button",{name:"Read captured document"}).click();
+  const doc=frame.getByRole("navigation",{name:"Document pages in characters"});
+  await doc.getByRole("button",{name:"Next"}).waitFor();
+  forged=true;
+  await doc.getByRole("button",{name:"Next"}).click();
+  await frame.getByText("The response does not match the selected record version.").waitFor();
+  assert.ok(await doc.getByRole("button",{name:"Next"}).isEnabled());
+  assert.ok(requests.every(r=>r.arguments.reference===pin && r.arguments.revision===7 && r.arguments.origin==="google"));
+});
+
+test("a pinned card rejects a downgrade, a different domain, anchor, revision, group or fingerprint",async t=>{
+  const initial=publicationPage();
+  const {page,frame}=await mount(t,initial,{reference:pin},()=>initial);
+  const wrong=[
+    data=>{data.domain.reference=home.reference;},
+    data=>{data.domain.id="another";},
+    data=>{data.domain.revision=8;},
+    data=>{data.revision=8;},
+    data=>{data.domain.reference=pin.slice(0,-1)+"0";},
+    data=>{data.domain.reference=pin.replace(groupUid,"different-uid");},
+    data=>{data.snapshot_reference=pin.replace(pinStamp,pinStamp.slice(0,-1)+"0");},
+    data=>{data.targets.catalog.entry_group_uid="different-uid";},
+    data=>{data.targets.catalog.entry_group=data.targets.catalog.entry_group.replace("catalog-east","catalog-west");},
+    data=>{data.targets.bigquery.resource=data.targets.bigquery.resource.replace(pinStamp.slice(0,12),"f".repeat(12));},
+  ];
+  for (const change of wrong) {
+    await frame.getByRole("heading",{name:home.title,exact:true}).waitFor();
+    const invalid=structuredClone(initial);
+    change(invalid);
+    await page.evaluate(([a,r])=>window.update(a,r),[{reference:pin},invalid]);
+    await frame.getByRole("heading",{name:"Catalog read unavailable"}).waitFor();
+    assert.equal(await frame.getByRole("button",{name:"Open ontology graph"}).count(),0);
+    await page.evaluate(([a,r])=>window.update(a,r),[{reference:pin},initial]);
+  }
+});
+
 test("the empty approved landing page opens pending ontology graphs by explicit request",async t=>{
   const landing={...approved,domain:home,backend:"gcloud"};
   const pending={...first,domain:home,backend:"gcloud",limit:25,total:1,next_offset:null,next_page:null,

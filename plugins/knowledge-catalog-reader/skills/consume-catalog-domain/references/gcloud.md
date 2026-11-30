@@ -45,6 +45,7 @@ If a project has an inactive service or a denied list operation, examine the per
 ### Share one physical publication with a reader
 
 1. A caller with discovery access opens the project-qualified `/domains/` reference with `get_domain_consumption`, an explicit revision, and an approval filter that returns at least one record. For a pending-only revision, use `status="pending"` and `limit=1`. A verified entry-group publication includes a `snapshot_reference` beginning with `kc-snapshot://`.
+   In the embedded card, expand **Snapshot reference** beneath the BigQuery table and choose **Copy snapshot reference**.
 2. Give that reference to the consumer. On the gcloud connection, pass it unchanged as the `reference` argument of `get_domain_consumption`, or use MCP `resources/read` to verify its header. The consumer chooses an approval filter independently. Its returned record, count, asset and continuation calls retain the pinned reference. Google evaluates the recipient's IAM permissions on every read.
 3. Each lookup verifies the exact entry group's Google UID and snapshot labels, the logical owner of its named editorial entry and the BigQuery dataset's identity, region and fingerprint. When the native entry type carries a numeric project alias, a second exact group read validates its UID. This route skips project, group, dataset and data-domain listings and works without `resourcemanager.projects.get`.
 

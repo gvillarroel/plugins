@@ -41,18 +41,60 @@ function unwrap(result) {
 function notice(message = "") { statusLine.textContent = message; }
 
 const qualified = /^kc-domain:\/\/projects\/([^/]+)\/locations\/([^/]+)\/(domains|dataDomains)\/([^/]+)$/;
+const snapshotPrefix = "kc-snapshot://";
+const snapshotPattern = /^kc-snapshot:\/\/(?<project>[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})\/(?<location>[a-z][a-z0-9-]{0,62})\/(?<id>[a-z][a-z0-9-]{0,62})\/(?<revision>[1-9][0-9]{0,18})\/(?<stamp>[a-f0-9]{24})\/(?<uid>[\w-]{1,128})\/(?<anchor>[a-f0-9]{64})$/;
 const legacy = "kc-domain://catalog/";
+
+function googleReference(value) {
+  return qualified.test(value) || snapshotPattern.test(value);
+}
+
+function matchesPublication(data) {
+  const reference = data.domain?.reference;
+  const pinned = typeof reference === "string" && reference.startsWith(snapshotPrefix);
+  if (!pinned && data.snapshot_reference == null) return true;
+  const uri = pinned ? reference : data.snapshot_reference;
+  const pin = snapshotPattern.exec(uri)?.groups;
+  if (!pin || (data.snapshot_reference != null && data.snapshot_reference !== uri)
+      || data.domain?.project !== pin.project || data.domain?.location !== pin.location || data.domain?.id !== pin.id
+      || !Number.isSafeInteger(data.revision) || String(data.revision) !== pin.revision
+      || !["google_snapshot","google_bigquery_counts","google_bigquery_metadata"].includes(data.origin)) return false;
+  const datasetId = "kc_" + pin.id.replaceAll("-","_") + "_r" + pin.revision + "_" + pin.stamp.slice(0,12);
+  const dataset = "//bigquery.googleapis.com/projects/" + pin.project + "/datasets/" + datasetId;
+  const table = dataset + "/tables/editorial_content_v1";
+  const catalog = data.targets?.catalog ?? data.storage?.catalog ?? (data.dataset ? data : null);
+  if (catalog) {
+    const group = typeof catalog.entry_group === "string" ? catalog.entry_group.split("/") : [];
+    const groupPrefix = "kc-" + pin.id.slice(0,24).replace(/-+$/,"") + "-r" + pin.revision + "-";
+    if (catalog.scope_mode !== "entry_group" || catalog.entry_group_uid !== pin.uid
+        || group.length !== 6 || group[0] !== "projects" || ![pin.project, data.domain.project_number].includes(group[1])
+        || group[2] !== "locations" || group[3] !== pin.location || group[4] !== "entryGroups"
+        || !group[5].startsWith(groupPrefix) || !/^[a-f0-9]{20}$/.test(group[5].slice(groupPrefix.length))) return false;
+  }
+  if ((data.dataset != null && data.dataset !== dataset) || (data.table != null && data.table !== table)
+      || (data.storage && data.storage.table !== table) || (data.targets && (data.targets.bigquery?.resource !== table
+        || data.targets.bigquery.table !== pin.project + "." + datasetId + ".editorial_content_v1"))
+      || ((data.targets || data.storage || data.dataset) && !catalog)) return false;
+  // A newly issued receipt names its verified page record. Subsequent pages can contain different records.
+  const anchorEntry = data.records?.[0]?.catalog_entry;
+  return pinned || (qualified.test(reference) && typeof anchorEntry === "string" && anchorEntry.endsWith("/entries/record-" + pin.anchor));
+}
 
 function matchesDomain(domain, {reference, project, location}, native = domain?.state === "native_domain") {
   if (!domain?.id || !domain.reference) return false;
   const sameProject = value => value === domain.project || value === domain.project_number;
   if ((project && !sameProject(project)) || (location && location !== domain.location)) return false;
   const actual = qualified.exec(domain.reference);
+  const pin = snapshotPattern.exec(domain.reference)?.groups;
   const matchesHome = match => sameProject(match[1]) && match[2] === domain.location && match[4] === domain.id
     && (match[3] === "dataDomains") === native;
-  if (actual ? !matchesHome(actual) : domain.reference !== legacy + domain.id || native) return false;
+  if (pin) {
+    if (native || domain.project !== pin.project || domain.location !== pin.location || domain.id !== pin.id
+        || !Number.isSafeInteger(domain.revision) || String(domain.revision) !== pin.revision) return false;
+  } else if (actual ? !matchesHome(actual) : domain.reference !== legacy + domain.id || native) return false;
+  if (reference?.startsWith(snapshotPrefix)) return !!pin && domain.reference === reference;
   const wanted = qualified.exec(reference);
-  if (wanted) return !!actual && matchesHome(wanted);
+  if (wanted) return (!!actual || !!pin) && matchesHome(wanted);
   if (reference?.startsWith("kc-domain://projects/")) return false;
   if (reference?.startsWith(legacy)) return reference === legacy + domain.id;
   return !reference?.startsWith("@") || reference === "@" + domain.id;
@@ -61,11 +103,13 @@ function matchesDomain(domain, {reference, project, location}, native = domain?.
 function checkScope(data, args) {
   const error = "The response does not match the selected domain, revision or filters. Reopen the domain.";
   if (data?.choices || data?.domains) {
-    const reference = data.choices ? args.reference : qualified.test(args.query) ? args.query : undefined;
+    const exact = googleReference(args.query) || args.query?.startsWith(snapshotPrefix);
+    const reference = data.choices ? args.reference : exact ? args.query : undefined;
     if (!(data.choices || data.domains).every(row => matchesDomain(row, {...args, reference}))) throw Error(error);
     return;
   }
   const native = data?.state === "native_domain";
+  if (data?.domain && !matchesPublication(data)) throw Error(error);
   if (["ontology_graph","catalog_assets","catalog_counts"].includes(data?.state)) {
     if (!matchesDomain(data.domain, args, false) || !Number.isSafeInteger(data.revision) || data.revision < 1
         || (args.revision != null && data.revision !== args.revision)) throw Error(error);
@@ -503,7 +547,7 @@ function directory(data) {
     const li = el("li");
     const choose = action(row.title, () => chosen(row, ambiguous));
     choose.dataset.domain = domainIdentity(row);
-    const type = row.state === "native_domain" ? "Native data domain" : qualified.test(row.reference) ? "Editorial publication" : null;
+    const type = row.state === "native_domain" ? "Native data domain" : googleReference(row.reference) ? "Editorial publication" : null;
     const label = [row.id, row.project || "Project unassigned", row.location, type].filter(Boolean).join(" · ");
     choose.setAttribute("aria-label", row.title + " · " + label);
     li.append(choose, el("p", label, "muted"));
@@ -568,6 +612,10 @@ function target(data) {
     if (location) query.append(el("code", location));
     if (url) query.append(el("p", url, "muted"));
     panel.append(query);
+    if (data.snapshot_reference) {
+      const ref = el("code", data.snapshot_reference);
+      panel.append(details("Snapshot reference", ref, action("Copy snapshot reference", copyValue(data.snapshot_reference, ref))));
+    }
   } else {
     panel.append(el("h2", "Editorial workspace"), details("MCP read", el("pre", JSON.stringify(route.mcp, null, 2))));
     if (data.scope_note) panel.append(details("Workspace review scope", el("p", data.scope_note)));
@@ -582,7 +630,7 @@ function recordArguments(data, record, index) {
 }
 
 function sameRecord(result, data, args) {
-  return matchesDomain(result.domain, {...args, location:data.domain.location}, false)
+  return matchesPublication(result) && matchesDomain(result.domain, {...args, location:data.domain.location}, false)
     && domainIdentity(result.domain) === domainIdentity(data.domain) && result.revision === args.revision
     && result.origin === data.origin && result.content_key === args.content_key && result.approval_status === args.status
     && (args.citation_index == null || result.citation_index === args.citation_index);
@@ -655,7 +703,7 @@ function documentControl(record, index, ref) {
     if (Object.hasOwn(unavailable, result.state)) return [el("p", unavailable[result.state], "muted")];
     const doc = result.document;
     const home = doc?.origin === "google_snapshot" ? "Google snapshot" : "Editorial workspace";
-    const expectedOrigin = qualified.test(data.domain.reference) ? "google_snapshot" : "editorial_workspace";
+    const expectedOrigin = googleReference(data.domain.reference) ? "google_snapshot" : "editorial_workspace";
     const expectedRevision = expectedOrigin === "google_snapshot" ? data.revision : data.domain.revision;
     const offset = args.offset, limit = args.limit, end = Math.min(offset + limit, doc?.text_length);
     if (result.state !== "ready" || doc?.source_id !== ref.source_id || doc.sha256 !== ref.sha256
