@@ -20,7 +20,7 @@ function matchesDomain(data, domain) {
     && (!pin || data.domain?.selected_publication?.fingerprint === pin) && data.origin === "google_snapshot";
 }
 
-async function loadPage($, state, kind, status, offset = 0) {
+export async function loadPage($, state, kind, status, offset = 0) {
   const records = state.records, domain = state.selected;
   const version = ++records.version;
   Object.assign(records, { open: true, status, kind, rows: [], detail: null, next: null, offset,
@@ -75,7 +75,7 @@ async function loadRecord($, state, row) {
 }
 
 export function recordControls($, event, state) {
-  if (!state.selected || !state.counts.length) return [];
+  if (!state.selected) return [];
   const { Text, Select, Button } = $.ui.resolve(event);
   const records = state.records;
   if (!records.open) return [Button({ key: "record-browser", children: "Browse records",

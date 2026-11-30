@@ -55,7 +55,7 @@ function deferred() {
 // This function runs in the fixture's browser. Its only dependencies are the
 // official SDK classes supplied by the bundle and the forwarded stdio tool.
 async function mount(html, initial, hostName, AppBridge, PostMessageTransport) {
-  const iframe = document.querySelector("iframe");
+  const iframe = document.querySelector("iframe:last-of-type");
   const bridge = new AppBridge(
     null,
     { name: hostName, version: "1" },
@@ -68,6 +68,9 @@ async function mount(html, initial, hostName, AppBridge, PostMessageTransport) {
       },
     },
   );
+  (window.curatorPanels ??= []).push(bridge);
+  window.listViewTools = () => bridge.listTools({});
+  window.callViewTool = (name,input) => bridge.callTool({name,arguments:input});
   window.setCatalogTheme = (theme) => bridge.setHostContext({ theme });
   window.deliverCatalogResult = (result) => bridge.sendToolResult(result);
   window.deliverPortableResult = async (args,result) => {
@@ -92,7 +95,10 @@ async function mount(html, initial, hostName, AppBridge, PostMessageTransport) {
   await bridge.connect(
     new PostMessageTransport(iframe.contentWindow, iframe.contentWindow),
   );
-  iframe.srcdoc = html;
+  const webmcp = "<script>const testRegistry = new Map();"
+    + "Object.defineProperty(document,'modelContext',{value:{registerTool(tool){testRegistry.set(tool.name,tool);}}});"
+    + "window.webCuratorTool=(name,input)=>testRegistry.get(name).execute(input);</script>";
+  iframe.srcdoc = html.replace("<head>", "<head>" + webmcp);
 }
 
 try {
@@ -419,6 +425,31 @@ try {
       .click();
   // A fresh computer can have no local registrations for a real Google project.
   await app.getByRole("button", {name: "Open domain " + supportTitle, exact: true}).waitFor();
+  // Each mounted document owns its protocol handlers, including across two conversations.
+  const firstFrame = page.frames().find(frame => frame.parentFrame() === page.mainFrame());
+  await firstFrame.evaluate(() => window.webCuratorTool("navigate_curator_view",{view:"glossary",domain_id:"ventas"}));
+  await page.evaluate(async ([html,result]) => {
+    const frame = document.querySelector("iframe").cloneNode(false);
+    frame.removeAttribute("srcdoc"); document.body.append(frame);
+    const names = ["listViewTools","callViewTool","setCatalogTheme","deliverCatalogResult","deliverPortableResult"];
+    const original = names.map(name => window[name]);
+    await window.mount(html, result, "Second conversation");
+    names.forEach((name,index) => {window[name] = original[index];});
+  }, [resource.contents[0].text, initial]);
+  await page.frameLocator("iframe").nth(1).getByRole("button",{name:"Open domain "+supportTitle,exact:true}).waitFor();
+  const secondTools = await page.evaluate(() => window.curatorPanels[1].listTools({}));
+  assert.deepEqual(secondTools.tools.map(t => t.name).sort(), ["inspect_curator_view","navigate_curator_view"]);
+  const second = await page.evaluate(() => window.curatorPanels[1].callTool({
+    name:"navigate_curator_view",arguments:{view:"taxonomy",domain_id:"soporte"},
+  }));
+  assert.ok(!second.isError, JSON.stringify(second));
+  assert.equal(second.structuredContent.section, "Taxonomies");
+  assert.equal(second.structuredContent.domain_id, "soporte");
+  const stillFirst = JSON.parse(await firstFrame.evaluate(() => window.webCuratorTool("inspect_curator_view",{})));
+  assert.equal(stillFirst.domain_id, "ventas");
+  assert.equal(stillFirst.section, "Glossary");
+  await page.evaluate(() => document.querySelectorAll("iframe")[1].remove());
+  await firstFrame.evaluate(() => window.webCuratorTool("navigate_curator_view",{view:"sources",domain_id:"soporte"}));
   const emptyProject = "portable-project";
   const empty = await tool("list_domains", {project: emptyProject});
   await page.evaluate(result => window.deliverCatalogResult(result), {
@@ -474,6 +505,10 @@ try {
     await page.evaluate((value) => window.deliverCatalogResult(value), {
       content: [], structuredContent: { domain: support.domain, items: [...support.items, ...items] },
     });
+    await page.waitForFunction(async count => {
+      const result = await window.callViewTool("inspect_curator_view",{});
+      return !result.structuredContent.loading && result.structuredContent.item_count === count;
+    }, support.items.length + items.length);
     await compareFeatures.click();
   };
   const comparisonDialog = app.getByRole("dialog");
@@ -549,25 +584,29 @@ try {
   await select(supportTitle);
   await app.getByText(supportSourceLabel, { exact: true }).waitFor();
   await app.getByRole("button", { name: "List", exact: true }).click();
-  const command = app.getByRole("combobox", { name: "Domain command" });
-  const runCommand = async (line) => {
-    await command.fill(line);
-    await command.press("Enter");
+  const viewTools = await page.evaluate(() => window.listViewTools());
+  assert.deepEqual(viewTools.tools.map(t => t.name).sort(), ["inspect_curator_view", "navigate_curator_view"]);
+  const callView = (name, input) => page.evaluate(([name,input]) => window.callViewTool(name,input), [name,input]);
+  const navigate = async input => {
+    const result = await callView("navigate_curator_view", input);
+    assert.ok(!result.isError, result.content[0].text);
+    return result.structuredContent;
   };
+  assert.equal(await app.getByRole("combobox", {name:"Domain command"}).count(), 0);
   assert.equal(await app.locator("html").getAttribute("lang"), "en");
-  assert.equal(await command.getAttribute("placeholder"), "/domains");
-  await runCommand("/project slow-project");
+  const slowNavigation = callView("navigate_curator_view", {view:"directory",project:"slow-project"});
   await slowProject.promise;
   assert.equal(await app.getByRole("button", {name:"Open domain " + supportTitle}).count(), 0);
-  await runCommand("/project portable-project europe-west1");
+  await navigate({view:"directory",project:"portable-project",location:"europe-west1"});
   const regionalEmpty = app.getByText("This editorial workspace has no domains registered in portable-project / europe-west1.");
   await regionalEmpty.waitFor();
   releaseProject.resolve();
+  assert.ok((await slowNavigation).isError);
   await app.getByRole("button", {name:"Refresh catalog"}).click();
   await app.getByRole("button", {name:"Refresh catalog"}).waitFor();
   await regionalEmpty.waitFor();
   assert.deepEqual(directoryReads.at(-1), {project:"portable-project", location:"europe-west1"});
-  await runCommand("/project");
+  await navigate({view:"projects"});
   const projectDialog = app.getByRole("dialog", {name:"Select project"});
   assert.equal(await projectDialog.getByLabel("Google Cloud project ID").inputValue(), "portable-project");
   await projectDialog.getByRole("button", {name:"Load more projects"}).click();
@@ -578,26 +617,20 @@ try {
   await projectDialog.getByRole("button", {name:"Open map"}).click();
   await app.getByText("This editorial workspace has no domains registered in portable-project.").waitFor();
   assert.deepEqual(directoryReads.at(-1), {project:"portable-project"});
-  await runCommand("/project all");
+  await navigate({view:"directory"});
   await app.getByRole("button", {name:"Open domain " + supportTitle}).waitFor();
   assert.deepEqual(directoryReads.at(-1), {});
-  await runCommand("/help");
-  await app.getByRole("dialog", {name:"Catalog commands"}).getByRole("button", {name:"/open", exact:true}).click();
-  await app.getByRole("heading", {name:"Domain map", exact:true}).waitFor();
-  for (const line of ["/domains", "/lista", "/map", "/dominios"]) {
-    await runCommand(line);
-    await app.getByRole("heading", { name: line === "/lista" ? "Domain directory" : "Domain map" }).waitFor();
-  }
-  await runCommand("/domain ventas");
-  await app.getByText(salesTitle + " / ventas", {exact:true}).waitFor();
-  await runCommand("/dominio soporte");
+  await navigate({view:"list"});
+  await app.getByRole("heading", {name:"Domain directory"}).waitFor();
+  await navigate({view:"directory"});
+  await app.getByRole("heading", {name:"Domain map"}).waitFor();
+  assert.equal((await navigate({view:"glossary",domain_id:"ventas"})).section, "Glossary");
+  assert.equal((await callView("inspect_curator_view",{})).structuredContent.domain_id, "ventas");
+  assert.ok((await callView("navigate_curator_view",{view:"context",domain_id:"does-not-exist"})).isError);
+  assert.equal((await callView("inspect_curator_view",{})).structuredContent.domain_id, "ventas");
+  await navigate({view:"domain",domain_id:"soporte"});
   await app.getByText(supportTitle + " / soporte", {exact:true}).waitFor();
-  await runCommand("/?");
-  const commandHelp = app.getByRole("dialog", { name: "Catalog commands" });
-  await commandHelp.getByRole("button", { name: "/ontologies", exact: true }).waitFor();
-  assert.equal(await commandHelp.getByRole("button", { name: "/ontologias", exact: true }).count(), 0);
-  await commandHelp.getByRole("button", { name: "Close" }).click();
-  await runCommand("/capabilities");
+  await navigate({view:"capabilities"});
   const stages = app.getByRole("combobox", {name:"All stages"});
   await stages.locator('option[value="Preview"]').waitFor({ state: "attached" });
   const capability = (heading) => app.locator("#rows .row").filter({has: app.getByText(heading, {exact:true})});
@@ -621,7 +654,7 @@ try {
   await toolFilter.fill("");
   const previewStages = await app.locator("#rows .cap-status").allTextContents();
   assert.ok(previewStages.length > 0 && previewStages.every((stage) => stage === "Preview"));
-  await runCommand("/sources");
+  await navigate({view:"sources"});
   await app.getByRole("button", { name: "Add source", exact: true }).click();
   const sourceForm = app.getByRole("dialog", { name: "Add source" });
   await sourceForm.getByLabel("How to request access").waitFor();
@@ -662,7 +695,7 @@ try {
   assert.equal(await dialog.count(), 0);
   assert.deepEqual(reportCalls[0], { domain_id: "soporte", expected_revision: support.domain.revision });
   // A chat with file-download support receives the exact generated bytes.
-  await runCommand("/report");
+  await app.getByRole("button", {name:"Export PDF report",exact:true}).click();
   await dialog.getByText(salesTitle + " / ventas · revision " + sales.domain.revision).waitFor();
   assert.deepEqual(reportCalls[1], { domain_id: "ventas", expected_revision: sales.domain.revision });
   await dialog.getByRole("button", { name: "Save file" }).click();
@@ -1019,7 +1052,7 @@ try {
   // The assistant can save the current revision elsewhere while the iframe lacks focus.
   await page.getByRole("button", {name:"Test conversation"}).click();
   savedZoneReceipt = {...savedZoneReceipt, revision:2, confirmation:"f".repeat(64)};
-  await app.locator("#command").focus();
+  await app.locator("#select-project").focus();
   await storage.getByText("Workspace matches the Google save", {exact:true}).waitFor();
   assert.equal(await storage.getByText("Revision 2", {exact:true}).count(), 2);
   await page.waitForFunction(()=>window.currentDomain?.storage?.google_revision===2);
@@ -1032,7 +1065,7 @@ try {
   async function showInterrupted() {
     recoveryPage=initialRecovery;
     await page.getByRole("button",{name:"Test conversation"}).click();
-    await app.locator("#command").focus();
+    await app.locator("#select-project").focus();
     await storage.getByText("1 publication attempt with incomplete identifying information.",{exact:true}).waitFor();
     await storage.getByRole("button",{name:"Check interrupted publication",exact:true}).click();
     assert.equal(await dialog.getByRole("button",{name:/Check final marker for/}).count(),1);
@@ -1102,7 +1135,7 @@ try {
   }
   await chat.click();
   await externalChange("ventas");
-  await app.locator("#command").focus();
+  await app.locator("#select-project").focus();
   await peerCount.getByRole("button", { name: salesTitle + " · Contexts · " + (oldPeerCount + 1) }).waitFor();
   assert.equal(await app.locator("#record-owner").textContent(), "Domain · " + supportTitle);
   assert.equal(await app.getByText("Context added in chat to ventas", { exact: true }).count(), 0);
@@ -1244,7 +1277,7 @@ try {
   assert.deepEqual(reportCalls.at(-1), {...reviewRequest, approval_filter:"all"});
   assert.equal(preparedArchive.approval_filter,"all");
   await dialog.getByRole("button",{name:"Close"}).click();
-  await runCommand("/domain soporte");
+  await navigate({view:"domain",domain_id:"soporte"});
   assert.equal(await inspector.getByLabel("Report source").inputValue(), "workspace");
   await inspector.getByLabel("Report source").selectOption("google");
   await inspector.getByRole("button",{name:"Export PDF report", exact:true}).click();
@@ -1265,7 +1298,7 @@ try {
   await dialog.getByText(googleNotice,{exact:true}).waitFor();
   await dialog.getByRole("button",{name:"Close"}).click();
   await inspector.getByLabel("Report source").selectOption("workspace");
-  await runCommand("/sources");
+  await navigate({view:"sources"});
   await app.getByRole("button", { name: "Discover documents", exact: true }).click();
   const seed = "https://docs.example.org/guides/";
   await dialog.getByLabel("Starting URLs").fill(seed);
@@ -1289,7 +1322,7 @@ try {
   const untouched = await client.callTool({name: "open_domain", arguments: {domain_id: "ventas"}});
   assert.equal(untouched.structuredContent.domain.revision, salesRevision);
   assert.equal(untouched.structuredContent.items.filter((i) => i.reference?.startsWith(seed)).length, 0);
-  await runCommand("/discover");
+  await app.getByRole("button", {name:"Discover documents",exact:true}).click();
   await dialog.getByLabel("Starting URLs").waitFor();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   async function tool(name, input) {
@@ -1773,7 +1806,7 @@ try {
   for (const [i,id] of ["key-alpha","key-beta"].entries())
     await tool("domain_action",{domain_id:reviewOwner,expected_revision:10+i,action:"add",
       payload:{kind:"context",id,title:"Café policy",description:"Selected context "+id}});
-  await runCommand("/domain "+reviewOwner);
+  await navigate({view:"domain",domain_id:reviewOwner});
   await inspector.getByRole("button",{name:"Review content",exact:true}).click();
   const reviewSearch=dialog.getByRole("searchbox",{name:"Search by title or identifier"});
   await dialog.getByLabel("Content",{exact:true}).selectOption("context");
@@ -1830,7 +1863,7 @@ try {
   ontologyPublication={origin:"verified_bigquery_table",domain_id:analysisOwner,revision:oldArchive.revision,
     project,location:region,dataset:"//bigquery.googleapis.com/projects/"+project+"/datasets/kc_ontology_lab_r"+oldArchive.revision+"_fixture",
     table:"editorial_content_v1",row_sha256:"a".repeat(64)};
-  await runCommand("/domain "+analysisOwner);
+  await navigate({view:"domain",domain_id:analysisOwner});
   await inspector.getByText("Local changes since the Google save",{exact:true}).waitFor();
   await openTopicForExport();
   const archiveOrigin=dialog.getByLabel("Ontology archive source");
@@ -1850,7 +1883,7 @@ try {
   assert.equal(ontologyExportCalls.at(-1).source,"google");
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
 
-  await runCommand("/sources");
+  await navigate({view:"sources"});
   const sourceCard=app.locator("#rows .row").filter({hasText:source.source_id});
   await sourceCard.getByRole("button",{name:"Review topic passages",exact:true}).click();
   await dialog.getByLabel("Passage citations").waitFor();
@@ -1862,7 +1895,7 @@ try {
     await tool("domain_action",{domain_id:id,expected_revision:1,action:"add",payload:{kind:"glossary",id:"policy",title:id+" policy"}});
   }
   await app.getByRole("button",{name:"Refresh catalog",exact:true}).click();
-  await runCommand("/domain ops-east");
+  await navigate({view:"domain",domain_id:"ops-east"});
   const comparison=app.getByRole("complementary",{name:"Domain comparison"});
   const picker=comparison.getByLabel("Compare with");
   await picker.selectOption("ops-west");

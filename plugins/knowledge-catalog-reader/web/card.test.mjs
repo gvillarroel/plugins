@@ -30,11 +30,15 @@ before(async () => {
   html = markup.replace("<!-- reader script -->", () => "<script>"+script.replaceAll("</script","<\\/script")+"</script>");
   const source = `
     import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
-    window.mount = async (html, args, state, theme, canOpen) => {
+    window.mount = async (html, args, state, theme, canOpen, expanded) => {
       const frame = document.querySelector("iframe");
-      const bridge = new AppBridge(null, {name:"Reader QA", version:"1.0"}, {serverTools:{},...(canOpen ? {openLinks:{}} : {})},
-        {hostContext:{theme,displayMode:"inline",availableDisplayModes:["inline"]}});
+      const mode = expanded ? "fullscreen" : "inline";
+      const bridge = new AppBridge(null, {name:"Reader QA", version:"1.0"}, {serverTools:{},updateModelContext:{text:{}},...(canOpen ? {openLinks:{}} : {})},
+        {hostContext:{theme,displayMode:mode,availableDisplayModes:[mode]}});
       bridge.oncalltool = async params => window.callReader(params);
+      bridge.onupdatemodelcontext = async params => { window.selectionContext = params.content[0]; return {}; };
+      window.panelTools = () => bridge.listTools({});
+      window.panelCall = (name,args) => bridge.callTool({name,arguments:args});
       bridge.onopenlink = async ({url}) => { await window.openExternal(url); window.lastOpenedUrl=url; return {}; };
       bridge.oninitialized = async () => {
         await bridge.sendToolInput({arguments:args});
@@ -55,8 +59,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-async function mount(t, state, args, handler, {width=680,theme="light",open=true,touch=false}={}) {
-  const page=await browser.newPage({viewport:{width,height:840},hasTouch:touch});
+async function mount(t, state, args, handler, {width=680,theme="light",open=true,touch=false,webBrowser,expanded=false}={}) {
+  const page=await (webBrowser || browser).newPage({viewport:{width,height:840},hasTouch:touch});
   t.after(()=>page.close());
   const requests=[], urls=[];
   await page.exposeFunction("callReader",async params => {
@@ -66,10 +70,10 @@ async function mount(t, state, args, handler, {width=680,theme="light",open=true
   });
   await page.exposeFunction("openExternal",url=>urls.push(url));
   await page.route("https://reader.test/",route=>route.fulfill({contentType:"text/html",body:
-    '<!doctype html><style>*{box-sizing:border-box}body{margin:0}iframe{width:100%;height:820px;border:0}</style><iframe title="Reader" sandbox="allow-scripts"></iframe>'}));
+    '<!doctype html><style>*{box-sizing:border-box}body{margin:0}iframe{width:100%;height:820px;border:0}</style><iframe title="Reader" '+(webBrowser ? 'allow="tools" sandbox="allow-scripts allow-same-origin"' : 'sandbox="allow-scripts"')+'></iframe>'}));
   await page.goto("https://reader.test/");
   await page.addScriptTag({content:hostJs});
-  await page.evaluate(p=>window.mount(...p),[html,args,state,theme,open]);
+  await page.evaluate(p=>window.mount(...p),[html,args,state,theme,open,expanded]);
   const frame=page.frameLocator("iframe");
   await frame.locator("h1").waitFor();
   return {page,frame,requests,urls};
@@ -625,6 +629,84 @@ const snapshotDataset = "//bigquery.googleapis.com/projects/catalog-east/dataset
 const analysis = "topic/field-science/analysis";
 const scope = {reference:home.reference,project:home.project,revision:7};
 const graphArgs = {...scope,content_key:analysis,origin:"google",status:"pending"};
+
+test("standard MCP Apps tools navigate only the addressed Reader and return its displayed selection",async t=>{
+  const start={...approved,domain:home,backend:"gcloud"};
+  const otherHome={...domain,id:"elsewhere",title:"Elsewhere",reference:"kc-domain://catalog/elsewhere"};
+  const other=await mount(t,{...approved,domain:otherHome},{reference:otherHome.reference},()=>{throw Error("Wrong Reader");});
+  const {frame,page,requests}=await mount(t,start,{reference:home.reference},({name,arguments:a})=>{
+    if (name==="read_catalog_graph") return graphFixture();
+    if (name==="get_domain_consumption") return {...start,filters:{kind:a.kind,status:a.status},
+      ...(a.kind==="analysis" && {records:[analysisRow],total:1})};
+    throw Error("Unexpected tool");
+  });
+  const call=async args=>page.evaluate(args=>window.panelCall("navigate_reader_view",args),args);
+  const listed=await page.evaluate(()=>window.panelTools());
+  assert.deepEqual(listed.tools.map(tool=>tool.name),["inspect_reader_view","navigate_reader_view"]);
+  for (const view of ["glossary","context","taxonomy"]) {
+    const result=await call({view,status:"pending"});
+    assert.equal(JSON.parse(result.content[0].text).kind,view);
+    assert.equal(await frame.getByLabel("Approval").inputValue(),"pending");
+    assert.equal(requests.at(-1).arguments.reference,home.reference);
+    assert.equal(requests.at(-1).arguments.revision,7);
+  }
+  for (const bad of [{view:"counts",status:"pending"},{view:"graph",reference:"kc-domain://projects/catalog-west/locations/us-west1/domains/research"},
+      {view:"directory",project:"../file"},{view:"projects",script:"anything"}])
+    assert.equal((await call(bad)).isError,true);
+  assert.equal(requests.length,3);
+  assert.equal(JSON.parse((await call({view:"graph",status:"pending"})).content[0].text).screen,"ontology_graph");
+  await frame.getByRole("heading",{name:"Ontology graph"}).waitFor();
+  assert.equal(JSON.parse((await call({view:"concept",concept:"Observation"})).content[0].text).concept,"observation");
+  assert.equal(await frame.getByRole("combobox",{name:"Concept"}).inputValue(),"observation");
+  await page.waitForFunction(()=>window.selectionContext?.text.includes('"concept":"observation"'));
+  assert.deepEqual(await page.evaluate(()=>window.selectionContext.annotations.audience),["assistant"]);
+  assert.equal(await other.frame.getByRole("heading",{level:1}).innerText(),"Elsewhere");
+  assert.equal(other.requests.length,0);
+});
+
+test("a real browser WebMCP tool navigates the mounted document through the MCP Apps bridge",async t=>{
+  // Playwright's pinned Chromium predates document.modelContext. Exercise the
+  // actual newer API when system Chrome is installed, without mocking a registry.
+  let webBrowser;
+  try { webBrowser=await chromium.launch({channel:"chrome",headless:true,args:["--enable-experimental-web-platform-features"]}); }
+  catch (error) { if (String(error).includes("not found") || String(error).includes("doesn't exist")) return t.skip("System Chrome unavailable"); throw error; }
+  t.after(()=>webBrowser.close());
+  const {page,frame,requests}=await mount(t,{state:"reader_home",preferred_connection:"google",scope:{project:"catalog-east",location:"us-east1"}},{},
+    ({name})=>name==="list_reader_projects" ? {source:"google",projects:[],next_page_token:""}
+      : {domains:[home],total:1,offset:0,limit:30,next_offset:null}, {webBrowser,expanded:true});
+  const panel=page.frames().find(f=>f.parentFrame());
+  if (!await panel.evaluate(()=>Boolean(document.modelContext?.getTools))) return t.skip("This browser predates document.modelContext");
+  await panel.waitForFunction(async()=> (await document.modelContext.getTools()).some(t=>t.name==="navigate_reader_view"));
+  const navigate=await panel.evaluate(async()=>{
+    const tools=await document.modelContext.getTools();
+    return JSON.parse(await document.modelContext.executeTool(tools.find(t=>t.name==="navigate_reader_view"),{view:"directory"}));
+  });
+  assert.equal(navigate.screen,"directory");
+  assert.equal(navigate.domains[0].reference,home.reference);
+  assert.equal(requests.at(-1).name,"find_catalog_domains");
+  assert.deepEqual(requests.at(-1).arguments,{project:"catalog-east",location:"us-east1",connection:"google"});
+  await frame.getByRole("heading",{name:"Catalog domains"}).waitFor();
+});
+
+test("chat keeps short names unresolved during partial discovery and refuses graph approval mismatches",async t=>{
+  const pageOf={domains:[{...home,revision:7}],limit:30,offset:0,total:1,next_offset:null,complete:false};
+  const {page,requests}=await mount(t,pageOf,{project:home.project,location:home.location},({name})=>{
+    if (name==="find_catalog_domains") return pageOf;
+    if (name==="get_domain_consumption") return {...first,domain:home,total:1,next_offset:null,
+      filters:{kind:"analysis",status:"pending"},records:[{...analysisRow,approval_status:"approved"}]};
+    throw Error("Only scoped directory and analysis reads were expected");
+  });
+  const call=args=>page.evaluate(args=>window.panelCall("navigate_reader_view",args),args);
+  const unresolved=JSON.parse((await call({view:"domain",reference:home.id})).content[0].text);
+  assert.equal(unresolved.screen,"directory"); assert.equal(unresolved.complete,false);
+  assert.equal(unresolved.outcome,"discovery_incomplete");
+  assert.equal(unresolved.reference,undefined);
+  const rejected=await call({view:"graph",reference:home.reference,status:"pending"});
+  assert.equal(rejected.isError,true);
+  assert.match(rejected.content[0].text,/approval state/);
+  assert.deepEqual(requests.map(r=>r.name),["find_catalog_domains","get_domain_consumption"]);
+});
+
 function graphFixture() {
   return {state:"ontology_graph",domain:home,revision:7,status:"pending",approval_status:"pending",origin:"google_snapshot",
     approval_scope:"analysis_record",content_key:analysis,storage:{table:snapshotDataset+"/tables/editorial_content_v1",sha256:digest},

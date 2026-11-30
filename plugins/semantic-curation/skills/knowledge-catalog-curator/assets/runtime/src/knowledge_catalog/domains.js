@@ -354,7 +354,6 @@
     $("refresh").disabled = value || !model.available;
     $("new-domain").disabled = value || !model.available;
     $("google-cloud").disabled = value || !model.available;
-    $("execute").disabled = !model.available;
     $("inspector").setAttribute("aria-busy", String(value));
     $("dialog")
       .querySelectorAll("button")
@@ -401,7 +400,7 @@
     );
     render();
   }
-  async function selectDomain(id) {
+  async function selectDomain(id, navigation) {
     if (model.busy && $("dialog").open) return;
     const ticket = ++model.epoch;
     selectScope(id);
@@ -412,16 +411,18 @@
     setBusy(true);
     message("Opening " + titleOf(id) + "…");
     try {
-      const value = await call("open_domain", { domain_id: id });
+      const value = await call("open_domain", { domain_id: id, ...navigation });
       if (ticket !== model.epoch) return;
       applyDetail(value);
       message();
-      return true;
+      if (navigation) await displayDomainView(value);
+      return ticket === model.epoch;
     } catch (err) {
       if (ticket === model.epoch) {
         model.loadError = err.message || String(err);
         renderInspector();
         notifyError(err);
+        if (navigation) throw err;
       }
     } finally {
       if (ticket === model.epoch) setBusy(false);
@@ -568,20 +569,11 @@
         selectScope(id);
         applyDetail(initialDetail);
         message();
-        if (initialDetail.graph_focus) {
-          const focus=initialDetail.graph_focus;
-          const topics=(initialDetail.ontology_topics || []).filter(t=>t.analysis_revision);
-          const topic=topics.find(t=>t.topic_id===focus.topic_id && t.analysis_revision===focus.analysis_revision);
-          if (topic || (!topics.length && !focus.topic_id))
-            await openOntologyGraph(topic,null,focus.concept_id,focus.layer,null,
-              focus.component_anchor ? {component:focus.component_anchor} : null);
-          else if (!focus.topic_id && topics.length)
-            openDialog("Choose an ontology",scopeOf(initialDetail.domain),
-              topics.map(t=>button(t.title+" · r"+t.analysis_revision,()=>openOntologyGraph(t,null,null,focus.layer),{icon:"ontology"})),null,null);
-          else message("This ontology has changed. Choose a topic in the selected domain.", true);
-        }
+        await displayDomainView(initialDetail);
       } else if (id) {
         const opened = await selectDomain(id);
+        if (!opened) return false;
+        if (initialDetail?.workspace_view) displaySection(initialDetail.workspace_view);
         if (opened && ontologyFile) await presentOntologyArchive(report,portableInput);
         else if (opened && report) await exportDomainReport(report, glossaryFile ? "glossary_zip" : specimenFile ? "pdf_with_specimens" : "pdf");
       }
@@ -592,6 +584,9 @@
         render();
         message();
       }
+      if (listing.directory_view === "list") showGraphMode("list");
+      if (listing.directory_view === "projects") chooseDirectoryProject();
+      return true;
     } catch (err) {
       if (ticket === model.epoch) notifyError(err);
     } finally {
@@ -677,7 +672,7 @@
   function switchProject(project, location) {
     if ((project && !/^(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})$/.test(project)) ||
         (location && (!project || !/^[a-z][a-z0-9-]{0,62}$/.test(location)))) {
-      message("Use /project PROJECT [LOCATION] with a valid Google Cloud project and location.", true);
+      message("Enter a valid Google Cloud project and location.", true);
       return;
     }
     if (dlg.open) dlg.close();
@@ -1571,7 +1566,7 @@
     const viewTitle = source ? "Source ontology graph" : catalogued ? "Specimen evidence graph" :
       reviewed ? "Ontology schema" : "Ontology graph";
     openDialog(viewTitle, scope, [...(returnLink ? [button(returnLink.label,returnLink.run)] : []), body], null, null);
-    const session = activeGraph = {domainId:domain.id, domainRevision:domain.revision};
+    const session = activeGraph = {domainId:domain.id, domainRevision:domain.revision, topicId:topic?.topic_id, layer};
     const live = () => activeGraph === session && body.isConnected && dlg.open &&
       current()?.domain.id === domain.id && current()?.domain.revision === domain.revision;
     const status = el("p","details","Loading ontology concepts and relationships…"); body.append(status);
@@ -1725,7 +1720,7 @@
         scopeNote:source ? [source.source_id+(source.sha256 ? " · Document "+source.sha256.slice(0,12) : ""),
           ...(returnLink?.originNote ? [returnLink.originNote] : [])].join(" · ") :
           reviewed ? (catalogued ? "Schema concepts, specimens and scoped observations." : "Reusable concepts and their supported relationships.") : null});
-    } catch(err) { if(live()) body.replaceChildren(el("p","error",err.message || String(err))); }
+    } catch(err) { if(live()) { session.error = err.message || String(err); body.replaceChildren(el("p","error",session.error)); } }
   }
   function openOntologyAnalysis(preferredTopic, resumePage = null, returnLink = null) {
     const domain = current()?.domain;
@@ -4530,96 +4525,83 @@
       },
     );
   }
-  const commands = {
-    open: () => showGraphMode("map", true),
-    project: chooseDirectoryProject,
-    help: showCommandHelp,
-    google: openGoogleCloud,
-    domains: () => showGraphMode("map", true),
-    map: () => showGraphMode("map", true),
-    evidence: () => showGraphMode("evidence", true),
-    list: () => showGraphMode("list", true),
-    request: requestDomain,
-    explore,
-    report: exportDomainReport,
-    sources: () => changeTab("source"),
-    discover: () => discoverDocuments(),
-    ontologies: () => changeTab("ontology"),
-    synthesis: () => openOntologyAnalysis(),
-    taxonomies: () => changeTab("taxonomy"),
-    glossary: () => changeTab("glossary"),
-    contexts: () => changeTab("context"),
-    evaluations: () => changeTab("evaluation"),
-    operators: () => changeTab("operator"),
-    governance: () => changeTab("governance"),
-    capabilities: () => changeTab("capabilities"),
-  };
-  const commandAliases = {
-    dominio: "domain", dominios: "domains", mapa: "map", evidencia: "evidence",
-    lista: "list", solicitar: "request", explorar: "explore", fuentes: "sources",
-    ontologias: "ontologies", taxonomias: "taxonomies", glosario: "glossary",
-    contextos: "contexts", evaluaciones: "evaluations", operadores: "operators",
-    gobernanza: "governance", capacidades: "capabilities",
-  };
-  function executeCommand() {
-    const line = $("command").value.trim(),
-      [name, ...args] = line
-        .replace(/^\//, "")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .split(/\s+/);
-    const key = Object.hasOwn(commandAliases, name) ? commandAliases[name] : name;
-    if (key === "project" && args.length) {
-      if (args.length === 1 && args[0] === "all") switchProject(null, null);
-      else if (args.length <= 2) switchProject(args[0], args[1] || null);
-      else message("Use /project PROJECT [LOCATION].", true);
-      return;
+  const sectionTabs = {sources:"source", ontology:"ontology", glossary:"glossary", taxonomy:"taxonomy",
+    context:"context", evaluations:"evaluation", operators:"operator", governance:"governance", capabilities:"capabilities"};
+
+  function displaySection(view) {
+    if (view === "evidence") showGraphMode("evidence", true);
+    else if (Object.hasOwn(sectionTabs, view)) {
+      changeTab(sectionTabs[view]);
+      $("section-name").scrollIntoView({block:"nearest"});
     }
-    if (key === "domain" && args.length === 1) {
-      const d = model.domains.find((d) => d.id === args[0]);
-      if (d) selectDomain(d.id);
-      else message("No domain has that ID.", true);
-      return;
-    }
-    if (Object.hasOwn(commands, key) && !args.length) {
-      message();
-      commands[key]();
-      return;
-    }
-    showCommandHelp();
   }
-  function showCommandHelp() {
-    const list = el("div", "command-list");
-    Object.entries(commands).forEach(([k, fn]) =>
-      list.append(
-        button("/" + k, () => {
-          dlg.close();
-          $("command").value = "/" + k;
-          fn();
-        }),
-      ),
-    );
-    openDialog(
-      "Catalog commands",
-      model.selected ? "Active domain · " + model.selected : null,
-      [el("p", "mono", "/project PROJECT [LOCATION] · /project all · /domain ID"), list],
-      null,
-      null,
-    );
+  async function displayDomainView(detail) {
+    if (detail.workspace_view) displaySection(detail.workspace_view);
+    const focus = detail.graph_focus;
+    if (!focus) return;
+    const topics = (detail.ontology_topics || []).filter(topic => topic.analysis_revision);
+    const topic = topics.find(t => t.topic_id === focus.topic_id && t.analysis_revision === focus.analysis_revision);
+    if (topic || (!topics.length && !focus.topic_id)) {
+      await openOntologyGraph(topic, null, focus.concept_id, focus.layer, null,
+        focus.component_anchor ? {component:focus.component_anchor} : null);
+      if (activeGraph?.error) throw Error(activeGraph.error);
+    } else if (!focus.topic_id && topics.length) {
+      openDialog("Choose an ontology", scopeOf(detail.domain), topics.map(t => button(t.title+" · r"+t.analysis_revision,
+        () => openOntologyGraph(t,null,null,focus.layer), {icon:"ontology"})), null, null);
+    } else throw Error("This ontology has changed. Choose a topic in the selected domain.");
   }
-  $("execute").addEventListener("click", executeCommand);
-  $("command").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      executeCommand();
+  function inspectCuratorView() {
+    const detail = current();
+    const graph = dlg.open && activeGraph;
+    return {
+      directory_project:model.directoryProject, directory_location:model.directoryLocation,
+      domain_id:detail?.domain.id ?? null, domain_project:detail?.domain.project ?? null,
+      domain_location:detail?.domain.location ?? null, revision:detail?.domain.revision ?? null,
+      map_mode:model.mode, section:categories[model.tab]?.[0], item_count:detail?.items.length ?? 0, loading:model.busy,
+      dialog:dlg.open ? $("dialog-title").textContent : null,
+      available_domains:model.domains.slice(0,100).map(d => ({id:d.id,title:d.title})),
+      domain_count:model.domains.length,
+      topics:(detail?.ontology_topics || []).filter(t => t.analysis_revision)
+        .map(t => ({topic_id:t.topic_id,analysis_revision:t.analysis_revision})),
+      graph:graph ? {topic_id:graph.topicId ?? null, layer:graph.layer, concept_id:graph.selected ?? null} : null,
+    };
+  }
+  let navigationRequest = 0;
+  async function navigateCuratorView({view, project, location, domain_id, topic_id, concept_id}) {
+    const directory = ["directory","list","projects"].includes(view);
+    const graph = ["ontology_graph","catalogued_graph"].includes(view);
+    if ((directory && domain_id) || (view !== "directory" && view !== "list" && (project || location)) ||
+        (location && !project) || (!graph && (topic_id || concept_id)))
+      throw Error("These fields do not apply to the requested view.");
+    const id = domain_id ?? current()?.domain.id;
+    if (!directory && !id) throw Error("Select a domain in this panel.");
+    if (dlg.open && submitDialog && $("dialog-title").textContent !== "Select project")
+      throw Error("Finish or cancel the open form before navigating.");
+    const request = ++navigationRequest;
+    if (!directory && !model.domains.some(d => d.id === id)) {
+      // A conversation can create a domain after this panel's last refresh.
+      const projectBefore = model.directoryProject, locationBefore = model.directoryLocation;
+      const listing = await listWorkspaceDomains();
+      if (request !== navigationRequest || projectBefore !== model.directoryProject || locationBefore !== model.directoryLocation)
+        throw Error("The directory changed during navigation.");
+      const found = listing.domains.find(d => d.id === id);
+      if (!found) throw Error("Choose a domain from this panel's directory or change its project first.");
+      if (!model.domains.some(d => d.id === id)) model.domains.push(found);
     }
-  });
-  Object.keys(commands).forEach((k) => {
-    const opt = el("option");
-    opt.value = "/" + k;
-    $("commands").append(opt);
-  });
+    if (dlg.open) dlg.close();
+    if (view === "projects") {
+      chooseDirectoryProject();
+    } else if (directory) {
+      const loaded = await switchProject(project ?? null, location ?? null);
+      if (!loaded || request !== navigationRequest) throw Error("The directory navigation did not complete.");
+      showGraphMode(view === "list" ? "list" : "map", true);
+    } else {
+      if (!await selectDomain(id, {view, ...(topic_id && {topic_id}), ...(concept_id && {concept_id})}) ||
+          request !== navigationRequest) throw Error("The domain navigation was superseded.");
+    }
+    return inspectCuratorView();
+  }
+  host?.bindChatView?.({inspect:inspectCuratorView, navigate:navigateCuratorView});
   $("new-domain").addEventListener("click", () => requestDomain());
   $("select-project").addEventListener("click", chooseDirectoryProject);
   $("google-cloud").addEventListener("click", openGoogleCloud);

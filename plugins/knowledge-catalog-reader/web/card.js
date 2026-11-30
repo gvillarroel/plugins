@@ -1,8 +1,9 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
+import { registerReaderChat } from "./chat-view.js";
 
 const root = document.querySelector("#card");
 const statusLine = document.querySelector("#status");
-const app = new App({name: "Knowledge Catalog Reader", version: "1.0.0"}, {availableDisplayModes: ["inline", "fullscreen"]});
+const app = new App({name: "Knowledge Catalog Reader", version: "1.0.0"}, {tools:{}, availableDisplayModes: ["inline", "fullscreen"]});
 const find = "find_catalog_domains";
 const read = "get_domain_consumption";
 const documentTool = "read_catalog_document";
@@ -13,6 +14,8 @@ let view, busy = false, ticket = 0, input = {}, hostInput = {};
 let directoryReturn;
 let connection = "configured";
 let detailReturn;
+let liveNavigation = false;
+let projectDiscovery;
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -187,6 +190,10 @@ function checkScope(data, args) {
       || (args.origin === "workspace" && data.origin !== "editorial_workspace")
       || (args.status && data.filters.status !== args.status) || (args.kind && data.filters.kind !== args.kind))
     throw Error(error);
+  if (data.filters.kind === "analysis" && data.records.some(row => row.category !== "analysis"
+      || !["approved","pending"].includes(row.approval_status)
+      || (data.filters.status !== "all" && row.approval_status !== data.filters.status)))
+    throw Error("The returned analysis does not match the requested category or approval state.");
 }
 
 async function request(name, args, focus, fromDirectory, detailButton, expectedDataset) {
@@ -200,7 +207,7 @@ async function request(name, args, focus, fromDirectory, detailButton, expectedD
   try {
     const data = unwrap(await callReader(name, args));
     if (id !== ticket) return;
-    if (showLostPublication(data,args)) return;
+    if (showLostPublication(data,args)) return data;
     checkScope(data, args);
     if (expectedDataset && data.targets?.bigquery?.resource !== expectedDataset + "/tables/editorial_content_v1")
       throw Error("This publication no longer points to the selected dataset.");
@@ -222,6 +229,7 @@ async function request(name, args, focus, fromDirectory, detailButton, expectedD
       addBack();
     }
     (root.querySelector(focus || "h1") || root.querySelector("h1"))?.focus();
+    return data;
   } catch (err) {
     if (id === ticket) {
       // Restore the old page and its filters on a failed or stale revision.
@@ -235,6 +243,7 @@ async function request(name, args, focus, fromDirectory, detailButton, expectedD
     if (id === ticket) {
       busy = false;
       root.setAttribute("aria-busy", "false");
+      queueReaderContext();
     }
   }
 }
@@ -661,6 +670,8 @@ function domainMap(rows) {
     const versionLabel=button.querySelector("small");
     versionLabel.textContent="Revision "+data.revision+" selected"+(data.revision!==domain.revision ? " · Latest visible "+domain.revision : "");
     const scope=publicationScope(domain,data.revision);
+    selection.dataset.scope = JSON.stringify(scope);
+    queueReaderContext();
     const comparing = baseline && (baseline.domain.reference !== domain.reference || baseline.revision!==data.revision
       || baseline.domain.selected_publication?.fingerprint!==domain.selected_publication?.fingerprint);
     const open=action("Open domain",()=>request(read,{...scope,origin:"google"},null,null,open));
@@ -693,6 +704,9 @@ function domainMap(rows) {
     }
     const scope = publicationScope(domain,revision);
     const previous = previousRevision ? [...selection.childNodes] : [];
+    const previousScope = selection.dataset.scope;
+    delete selection.dataset.scope;
+    queueReaderContext();
     selection.replaceChildren(el("p","Reading " + domain.title + "…","muted"));
     try {
       const data = unwrap(await callReader(countsTool, scope));
@@ -712,6 +726,8 @@ function domainMap(rows) {
     } catch (err) {
       if (current()) {
         selection.replaceChildren(...previous,el("p",domain.title+" · "+String(err.message || err)));
+        if (previous.length && previousScope) selection.dataset.scope = previousScope;
+        queueReaderContext();
         const picker=selection.querySelector("select");
         if (picker && previousRevision) picker.value=String(previousRevision);
         if (previousRevision) (picker || button).focus();
@@ -818,7 +834,7 @@ function connectProjectPicker(connectionSelect, project, menu, controls) {
   });
   project.addEventListener("input", sync);
   connectionSelect.addEventListener("change", () => load(""));
-  load("");
+  projectDiscovery = load("");
 }
 
 function readerHome() {
@@ -834,6 +850,8 @@ function readerHome() {
   select.value = view.preferred_connection || connection;
   connectionLabel.append(select);
   const project = el("input"), location = el("input");
+  project.name = "project";
+  location.name = "location";
   const projectLabel = el("label", "Project ID or number"), locationLabel = el("label", "Location");
   project.placeholder = "Optional";
   location.placeholder = "Optional";
@@ -842,6 +860,7 @@ function readerHome() {
   projectLabel.append(project);
   locationLabel.append(location);
   const available = el("select"), availableLabel = el("label", "Available projects");
+  available.name = "available-projects";
   availableLabel.append(available);
   const projectControls = el("div", null, "controls project-discovery");
   const browse = action("Browse domains", () => {
@@ -859,6 +878,7 @@ function readerHome() {
     el("p", "Google publications reads the hosting project with the active gcloud account. Sign in with gcloud auth login on the machine running the Reader. Configured connection uses your existing catalog or workspace settings."),
     el("p", "A hosted connector lists the projects its operator has configured. Select a project to browse its published domains.")),
     details("Chat commands",
+      el("p", "In an expanded ChatGPT Desktop Reader, ask in the conversation: “List domains in my selected project”, “Open the glossary for this domain” or “Show its pending ontology graph”."),
       el("p", "Choose catalog-open in the connector's prompt menu to reopen this card. Choose catalog-project to enter another project and optional location."),
       el("p", "In a local Codex chat, type $catalog-open or $catalog-project followed by the project ID and region.")));
   connectProjectPicker(select, project, available, projectControls);
@@ -1478,6 +1498,7 @@ function graphView(data, branch="") {
   function selectNode(id,center=false) {
     const restore = inspector.contains(document.activeElement);
     selectedNode=id; selectedEdge=undefined; chooser.value=id||""; edgeChooser.value=""; inspector.replaceChildren(); highlight();
+    queueReaderContext();
     if (!id) return;
     const n=byId.get(id);
     inspector.append(el("h2",n.label));
@@ -1496,6 +1517,7 @@ function graphView(data, branch="") {
   function selectEdge(i,center=false) {
     const restore = inspector.contains(document.activeElement);
     selectedEdge=i; selectedNode=undefined; chooser.value=""; edgeChooser.value=String(i); highlight();
+    queueReaderContext();
     const edge=edges[i];
     const row=el("div",null,"controls");
     row.append(action(byId.get(edge.from_id).label,()=>selectNode(edge.from_id,true)),
@@ -1746,6 +1768,167 @@ function render(data,operation=read) {
     }));
     root.querySelector("header")?.append(controls);
   }
+  queueReaderContext();
+}
+
+function currentReaderView(includeChoices = true) {
+  if (busy || !view || !root.querySelector("h1")) return {screen:busy ? "loading" : "unavailable"};
+  const mapScope = root.querySelector(".map-selection")?.dataset.scope;
+  const mapped = mapScope ? JSON.parse(mapScope) : null;
+  const rows = view.domains || view.choices;
+  const domain = view.domain || rows?.find(row => row.reference === mapped?.reference && row.project === mapped.project);
+  const home = view.state === "reader_home";
+  const selected = name => root.querySelector('select[aria-label="' + name + '"]');
+  const revision = mapped?.revision || view.revision;
+  const guard = mapped ? mapped.expected_publication
+    : domain?.selected_publication?.revision === revision ? domain?.selected_publication?.fingerprint : undefined;
+  const concept = selected("Concept"), relationship = selected("Relationship")?.selectedOptions[0];
+  const projectPicker = home && root.querySelector('[name="available-projects"]');
+  return {
+    screen:view.state || (rows ? "directory" : "unavailable"),
+    connection:(home && selected("Connection")?.value) || connection,
+    project:(home ? root.querySelector('[name="project"]')?.value.trim() : domain?.project || input.project) || undefined,
+    location:(home ? root.querySelector('[name="location"]')?.value.trim() : domain?.location || input.location) || undefined,
+    reference:domain?.reference, revision, expected_publication:guard,
+    status:view.filters?.status || view.status, kind:view.filters?.kind, content_key:view.content_key,
+    concept:concept?.value || undefined, relationship:relationship?.value ? relationship.text : undefined,
+    ...(includeChoices && {
+      projects:projectPicker ? [...projectPicker.options].filter(opt => opt.value).map(opt => ({id:opt.value,label:opt.text})) : undefined,
+      project_discovery:home ? root.querySelector(".project-discovery [aria-live]")?.textContent : undefined,
+      domains:rows?.map(({id,title,reference,project,location}) => ({id,title,reference,project,location})),
+      complete:rows ? view.complete !== false && view.next_offset == null && (view.total == null || view.total === rows.length) : undefined,
+      analyses:view.filters?.kind === "analysis" ? view.records.map(({content_key,approval_status}) => ({content_key,approval_status})) : undefined,
+      concepts:concept ? [...concept.options].filter(opt => opt.value).slice(0,100).map(opt => ({id:opt.value,label:opt.text})) : undefined,
+      concept_count:concept ? concept.options.length - 1 : undefined,
+    }),
+  };
+}
+
+let contextTimer, lastContext, publishingContext = false;
+function queueReaderContext() {
+  if (!app.getHostCapabilities()?.updateModelContext?.text) return;
+  clearTimeout(contextTimer);
+  contextTimer = setTimeout(async () => {
+    if (publishingContext) return;
+    // Keep catalog data in scoped read tools. The host only needs the current
+    // display selection and the names of its document tools to route a request.
+    const selection = currentReaderView(false);
+    const context = JSON.stringify({...selection, ...(liveNavigation && {view_tool:"navigate_reader_view"})});
+    if (context === lastContext) return;
+    publishingContext = true;
+    try {
+      await app.updateModelContext({content:[{type:"text",text:"Knowledge Catalog Reader selection " + context,
+        annotations:{audience:["assistant"]}}]});
+      lastContext = context;
+    } catch { return; }
+    finally { publishingContext = false; }
+    queueReaderContext();
+  }, 100);
+}
+
+async function navigateReaderView(options) {
+  const state = currentReaderView(false), target = options.view;
+  if (busy || !view || ["unavailable","loading"].includes(state.screen)) throw Error("Wait for the Reader view to finish loading.");
+  async function show(tool, args) {
+    const result = await request(tool, args);
+    if (!result || view !== result) throw Error(statusLine.textContent || "A newer selection replaced the requested view.");
+    return result;
+  }
+  if (target === "projects" || target === "directory") {
+    const project = options.project || state.project;
+    const location = options.location || (options.project ? undefined : state.location);
+    const scope = {...(project && {project}), ...(location && {location})};
+    if (target === "projects") {
+      ++ticket;
+      input = {}; directoryReturn = undefined; detailReturn = undefined;
+      render({state:"reader_home", preferred_connection:state.connection, scope});
+      const home = view;
+      await projectDiscovery;
+      if (home !== view || busy) throw Error("A newer selection replaced the project picker.");
+    } else {
+      connection = state.connection;
+      await show(find, {...scope,...(options.query && {query:options.query})});
+    }
+    return currentReaderView();
+  }
+  if (target === "concept") {
+    if (state.screen !== "ontology_graph" || !options.concept) throw Error("Open the ontology graph and supply a concept ID or label.");
+    const wanted = options.concept;
+    const exact = view.graph.nodes.find(node => node.id === wanted);
+    const matches = exact ? [exact] : view.graph.nodes.filter(node => node.label === wanted);
+    if (matches.length !== 1) throw Error("Choose a unique concept ID from the displayed graph.");
+    const group = root.querySelector("#graph-group");
+    if (group?.value && group.value !== matches[0].group_id) {
+      group.value = ""; group.dispatchEvent(new Event("change"));
+    }
+    const picker = root.querySelector('select[aria-label="Concept"]');
+    picker.value = matches[0].id;
+    picker.dispatchEvent(new Event("change"));
+    return currentReaderView();
+  }
+
+  let reference = options.reference || state.reference;
+  if (!reference) throw Error("Choose a domain from the directory or supply its exact reference.");
+  connection = state.connection;
+  // Unqualified identifiers must resolve inside the visible project AND
+  // location. Never let a short name guess between publications or data domains.
+  let domain = view.domain?.reference === reference ? view.domain : null;
+  if (!domain) {
+    const matches = rows => rows.filter(row => row.reference === reference || row.id === reference.replace(/^@/,"") || row.title === reference);
+    const visible = matches(view.domains || view.choices || []);
+    if (visible.length === 1 && (visible[0].reference === reference || (view.complete !== false && view.next_offset == null
+        && view.total === (view.domains || view.choices).length)))
+      domain = visible[0];
+    if (!domain && !googleReference(reference)) {
+      const page = await show(find, {query:reference, ...(state.project && {project:state.project}),
+        ...(state.location && {location:state.location})});
+      const filtered = matches(page.domains || []);
+      if (filtered.length !== 1 || page.complete === false || page.next_offset != null) {
+        const outcome = page.complete === false || page.next_offset != null ? "discovery_incomplete"
+          : filtered.length ? "choose_domain" : "no_exact_domain";
+        return {...currentReaderView(),outcome};
+      }
+      domain = filtered[0];
+    }
+  }
+  reference = domain?.reference || reference;
+  const qualifiedHome = qualified.exec(reference), pin = snapshotPattern.exec(reference)?.groups;
+  const refProject = domain?.project || qualifiedHome?.[1] || pin?.project;
+  const refLocation = domain?.location || qualifiedHome?.[2] || pin?.location;
+  if ((state.project && refProject && ![refProject,domain?.project_number].includes(state.project))
+      || (state.location && refLocation && state.location !== refLocation))
+    throw Error("The domain belongs to a different catalog home. Open its project and location first.");
+  const current = state.reference === reference;
+  const revision = options.revision ?? (current ? state.revision : domain?.revision);
+  const guard = current && revision === state.revision ? state.expected_publication
+    : domain?.selected_publication?.revision === revision ? domain?.selected_publication?.fingerprint : undefined;
+  const scope = {reference, ...(refProject && {project:refProject}), ...(revision && {revision}), ...(guard && {expected_publication:guard})};
+  if (target === "counts" || target === "assets") {
+    await show(target === "counts" ? countsTool : assetsTool, scope);
+    return currentReaderView();
+  }
+  const status = options.status ?? (current ? state.status : undefined) ?? "approved";
+  if (target === "graph") {
+    if (status === "all" && options.content_key) throw Error("Choose approved or pending for an exact graph.");
+    const page = await show(read, {...scope,kind:"analysis",status,origin:"google"});
+    if (page.state !== "ready") return currentReaderView();
+    const records = page.records.filter(row => row.read_graph?.tool === graphTool && (!options.content_key || row.content_key === options.content_key));
+    if (records.length === 1 && (options.content_key || (page.total === 1 && page.next_offset == null))) {
+      const record = records[0], args = recordArguments(page,record);
+      if (!matchesActionArguments(record.read_graph.arguments,args,false) || (record.read_graph.server && record.read_graph.server !== "knowledge-catalog-reader"))
+        throw Error("The graph action does not match the selected domain and revision.");
+      await show(graphTool, args);
+    } else if (options.content_key) {
+      if (page.next_offset != null) await show(graphTool, {...publicationScope(page.domain,page.revision),origin:"google",status,content_key:options.content_key});
+      else throw Error("The selected domain has no visible graph matching that key and approval state.");
+    } else return {...currentReaderView(),outcome:records.length || page.next_offset != null ? "choose_analysis" : "no_visible_graph"};
+  } else {
+    const kind = ["glossary","context","taxonomy"].includes(target) ? target
+      : options.kind || (target === "records" && current && state.kind) || "all";
+    const origin = view.origin === "editorial_workspace" ? "workspace" : view.origin?.startsWith("google_") ? "google" : undefined;
+    await show(read, {...scope,kind,status, ...(current && origin && {origin})});
+  }
+  return currentReaderView();
 }
 
 function theme(ctx) {
@@ -1767,14 +1950,17 @@ app.ontoolinput = ({arguments: args}) => {
     root.setAttribute("aria-busy","true");
     notice();
   }
+  queueReaderContext();
 };
 app.ontoolcancelled = () => {
   ++ticket;
   detailReturn = undefined;
   busy = false;
+  view = undefined;
   root.setAttribute("aria-busy","false");
   root.replaceChildren(heading("Catalog read cancelled"));
   notice();
+  queueReaderContext();
 };
 app.ontoolresult = result => {
   ++ticket;
@@ -1789,13 +1975,29 @@ app.ontoolresult = result => {
     render(data);
   }
   catch (err) {
+    view = undefined;
     root.replaceChildren(heading("Catalog read unavailable"));
     root.setAttribute("aria-busy", "false");
     notice(String(err.message || err));
+    queueReaderContext();
   }
 };
 app.onhostcontextchanged = theme;
-app.connect().then(() => theme(app.getHostContext())).catch(() => {
+function foundViewTools() {
+  liveNavigation = true;
+  queueReaderContext();
+}
+const registerWebTools = registerReaderChat(app, currentReaderView, navigateReaderView,
+  inventoryKinds.map(([,kind]) => kind), foundViewTools);
+root.addEventListener("change", queueReaderContext);
+root.addEventListener("input", queueReaderContext);
+root.addEventListener("click", queueReaderContext);
+app.connect().then(async () => {
+  theme(app.getHostContext());
+  try { if (await registerWebTools()) foundViewTools(); }
+  catch { /* A host can disable WebMCP for embedded documents. The MCP card still works. */ }
+  queueReaderContext();
+}).catch(() => {
   root.replaceChildren(heading("Catalog connection unavailable", "Read the tool result in your conversation."));
   root.setAttribute("aria-busy", "false");
 });

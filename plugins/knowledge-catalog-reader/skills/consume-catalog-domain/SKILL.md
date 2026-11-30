@@ -5,7 +5,7 @@ description: Find where to consume content from a named Knowledge Catalog domain
 
 # Consume a catalog domain
 
-For a request to open the UI or check a new installation, use `open_catalog_reader`. It opens the Reader before connecting to a data source. Choose **Google publications**, the hosting project and region, then **Browse domains** for shared cloud data. **Configured connection** uses the existing workspace or remote settings. In a text client, pass `connection="google"` to `find_catalog_domains` for the same direct read, then carry `connection="google"` alongside the returned tool arguments on subsequent reads.
+When asked to change what is on screen, use the [chat navigation skill](../catalog-view/SKILL.md) on the active panel. For a request to open the UI or check a new installation, use `open_catalog_reader`. It opens the Reader before connecting to a data source. Choose **Google publications**, the hosting project and region, then **Browse domains** for shared cloud data. **Configured connection** uses the existing workspace or remote settings. In a text client, pass `connection="google"` to `find_catalog_domains` for the same direct read, then carry `connection="google"` alongside the returned tool arguments on subsequent reads.
 
 Use the Knowledge Catalog Reader tools in this conversation. Start with the domain reference the user supplied. A domain ID, `@domain-id`, a `kc-domain://catalog/domain-id` reference or an exact title can identify the domain. Preserve an explicitly named hosting project.
 

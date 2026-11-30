@@ -3,7 +3,8 @@
 from pathlib import Path
 
 
-RESOURCE = "ui://knowledge-catalog-reader/consumption-v2.html"
+RESOURCE = "ui://knowledge-catalog-reader/consumption-v3.html"
+PREVIOUS_RESOURCE = "ui://knowledge-catalog-reader/consumption-v2.html"
 SAVED_RESOURCE = "ui://knowledge-catalog-reader/consumption-v1.html"
 CARD_META = {"ui": {"resourceUri": RESOURCE}, "openai/outputTemplate": RESOURCE}
 
@@ -16,7 +17,8 @@ def render_card():
 
 
 def register_card(server):
-    for uri, name in ((RESOURCE, "catalog_consumption_card"), (SAVED_RESOURCE, "saved_catalog_consumption_card")):
+    for uri, name in ((RESOURCE, "catalog_consumption_card"), (PREVIOUS_RESOURCE, "catalog_consumption_v2"),
+                      (SAVED_RESOURCE, "saved_catalog_consumption_card")):
         server.resource(
             uri, name=name, title="Knowledge Catalog sources",
             mime_type="text/html;profile=mcp-app",

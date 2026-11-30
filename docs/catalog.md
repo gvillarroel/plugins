@@ -244,6 +244,7 @@ Find Knowledge Catalog domains and retrieve the sources, Google resources and sc
 
 - [catalog-open](../plugins/knowledge-catalog-reader/skills/catalog-open/SKILL.md)
 - [catalog-project](../plugins/knowledge-catalog-reader/skills/catalog-project/SKILL.md)
+- [catalog-view](../plugins/knowledge-catalog-reader/skills/catalog-view/SKILL.md)
 - [consume-catalog-domain](../plugins/knowledge-catalog-reader/skills/consume-catalog-domain/SKILL.md)
 
 ## knowledge-tools
@@ -438,6 +439,7 @@ Manage distinct Knowledge Catalog domains, curate ontologies and sources, and bu
 - [curate-semantic-model](../plugins/semantic-curation/skills/curate-semantic-model/SKILL.md)
 - [domains-open](../plugins/semantic-curation/skills/domains-open/SKILL.md)
 - [domains-project](../plugins/semantic-curation/skills/domains-project/SKILL.md)
+- [domains-view](../plugins/semantic-curation/skills/domains-view/SKILL.md)
 - [extract-ontologies](../plugins/semantic-curation/skills/extract-ontologies/SKILL.md)
 - [extract-with-ontology](../plugins/semantic-curation/skills/extract-with-ontology/SKILL.md)
 - [index-knowledge-questions](../plugins/semantic-curation/skills/index-knowledge-questions/SKILL.md)

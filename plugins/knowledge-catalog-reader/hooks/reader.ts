@@ -5,7 +5,9 @@ export async function read($, tool, args) {
   const result = await $.mcp.call(connection.server, tool, { ...args, connection: "google" });
   const text = result.content?.find(block => block.type === "text")?.text || "";
   if (result.isError) throw new Error(text || "The Reader could not complete this request.");
-  return result.structuredContent || JSON.parse(text);
+  if (result.structuredContent) return result.structuredContent;
+  try { return JSON.parse(text); }
+  catch { throw new Error("Claude could not display the Reader’s complete response. Try a smaller page or an individual record."); }
 }
 
 export function scopeOf(domain) {

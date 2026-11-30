@@ -1,25 +1,50 @@
 """Host-discoverable workflows for exploring and editing scoped catalog content."""
 
 import json
+from typing import Literal
 
 from . import domain_home
 from .domains import _id
 
 
 def register_domain_prompts(mcp):
+    def navigation(view, scope, fallback, fallback_args):
+        return (
+            f"In this conversation, if the Curator panel offers navigate_curator_view, call it with "
+            f"{json.dumps({'view': view, **scope})} and report the displayed selection. "
+            f"Otherwise call {fallback} with {json.dumps(fallback_args)} to show a new inline view."
+        )
+
     @mcp.prompt(name="catalog-open", title="Open the Knowledge Catalog domain map")
     def catalog_open() -> str:
-        """Show the interactive editorial directory across registered projects."""
-        return "Call list_domains with {} and display its interactive Knowledge Catalog map in this chat."
+        """Navigate the open Curator panel to the editorial directory across projects."""
+        return navigation("directory", {}, "list_domains", {})
 
-    @mcp.prompt(name="catalog-project", title="Open the domain map for a Google Cloud project")
-    def catalog_project(project: str, location: str | None = None) -> str:
-        """Select the project's editorial map, optionally limited to a single location."""
+    @mcp.prompt(name="catalog-project", title="Choose or switch the domain map's Google Cloud project")
+    def catalog_project(project: str | None = None, location: str | None = None) -> str:
+        """Show the project picker, or open a project's map in this conversation."""
+        if project is None and location is None:
+            return navigation("projects", {}, "list_domains", {"view": "projects"})
         scope = {"project": domain_home.project_id(project)}
         if location is not None:
             domain_home.coordinates(project, location)
             scope["location"] = location
-        return f"Call list_domains with {json.dumps(scope)} and display the filtered domain map in this chat."
+        return navigation("directory", scope, "list_domains", scope)
+
+    @mcp.prompt(name="catalog-view", title="Show a domain section or ontology graph")
+    def catalog_view(view: Literal["domain", "sources", "glossary", "ontology", "taxonomy", "context",
+                                   "evaluations", "operators", "governance", "capabilities", "evidence",
+                                   "ontology_graph", "catalogued_graph"], domain_id: str | None = None) -> str:
+        """Use a registered domain ID, or the selected domain from this conversation's panel."""
+        if domain_id is None:
+            return (
+                f"Inspect this conversation's open Curator panel with inspect_curator_view. "
+                f"If it has a selected domain, call navigate_curator_view with view={view!r}. "
+                "Otherwise resolve the requested domain from this conversation, or ask which domain to use. "
+                f"Then call open_domain with its explicit domain_id and view={view!r} for an inline result."
+            )
+        scope = {"domain_id": _id(domain_id)}
+        return navigation(view, scope, "open_domain", {"view": view, **scope})
 
     @mcp.prompt(title="Build a topic ontology from every assigned source")
     def curate_topic_ontology(domain_id: str, topic_id: str) -> str:

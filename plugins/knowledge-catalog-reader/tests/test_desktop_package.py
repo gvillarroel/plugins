@@ -70,12 +70,13 @@ def test_extracted_desktop_bundle(tmp_path, local_catalog):
                 opened = await session.call_tool("open_catalog_reader", {})
                 assert not opened.isError and opened.structuredContent["state"] == "reader_home"
                 resource = tools["open_catalog_reader"].meta["ui"]["resourceUri"]
-                previous = "ui://knowledge-catalog-reader/consumption-v1.html"
-                assert resource != previous
                 card, = (await session.read_resource(resource)).contents
                 assert card.mimeType == "text/html;profile=mcp-app" and "Browse domains" in card.text
-                saved, = (await session.read_resource(previous)).contents
-                assert saved.text == card.text and saved.mimeType == card.mimeType
+                for version in ("v1", "v2"):
+                    previous = f"ui://knowledge-catalog-reader/consumption-{version}.html"
+                    assert resource != previous
+                    saved, = (await session.read_resource(previous)).contents
+                    assert saved.text == card.text and saved.mimeType == card.mimeType
                 result = await session.call_tool("find_catalog_domains", {})
                 if local_catalog:
                     assert not result.isError, result.content

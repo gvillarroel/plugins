@@ -5,6 +5,8 @@ description: "Build or verify the Knowledge Catalog domain explorer inside Claud
 
 # Knowledge Catalog Claude Desktop Chat UI
 
+Expose inspection and navigation as tools on the active MCP App before connecting the bridge. Test a host-issued call that changes the visible section of the same card. Use scoped server reads and describe the new card when the host only supports inline results.
+
 Open the domain card in Claude Chat and inspect **Content approval**. Select a definitions or context count to see the entries with that status. Inspect the proposed change and its cited source, then preview and confirm the selected entry. **Partially approved** means that the domain has both approved and pending context. For the reader report or the specimen review, select **Approved only** to read the approved domain or **Pending changes only** to inspect additions, modifications and deletions awaiting review. The glossary evidence ZIP includes the whole evidence archive.
 
 Start with the pending human decision. Read

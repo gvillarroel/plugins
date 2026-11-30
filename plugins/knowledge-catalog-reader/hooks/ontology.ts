@@ -16,7 +16,7 @@ function inScope(result, domain) {
     && (!fingerprint || result.domain?.selected_publication?.fingerprint === fingerprint);
 }
 
-async function loadAnalyses($, state, status, offset = 0) {
+export async function loadAnalyses($, state, status, offset = 0) {
   const view = state.ontology, domain = state.selected;
   const generation = ++view.generation;
   Object.assign(view, { open: true, status, offset, next: null, analyses: [], graph: null, message: "Loading analyses…" });
@@ -72,9 +72,39 @@ async function loadGraph($, state, record) {
   $.ui.invalidate("ui.render");
   try {
     // Keep the server, method, Google home and approval state local to this selection.
-    const data = await read($, "read_catalog_graph", { ...scopeOf(domain), origin: "google", status: view.status, content_key: record.content_key });
-    if (state.ontology !== view || generation !== view.generation) return;
-    view.graph = graphData(data, domain, record, view.status);
+    const nodes = [], edges = [];
+    let offset = 0, pin = "", nodeCount = 0, edgeCount = 0;
+    while (true) {
+      const data = await read($, "read_catalog_graph", { ...scopeOf(domain), origin: "google", status: view.status,
+        content_key: record.content_key, projection: "pane", offset });
+      if (state.ontology !== view || generation !== view.generation) return;
+      if (data.state !== "ontology_graph") {
+        graphData(data, domain, record, view.status);
+        break;
+      }
+      if (!inScope(data, domain) || data.status !== view.status || data.approval_status !== view.status
+          || data.approval_scope !== "analysis_record" || data.content_key !== record.content_key
+          || data.topic_id !== record.content_key.split("/")[1] || data.graph?.domain_id !== domain.id
+          || data.graph?.topic_id !== data.topic_id) throw new Error("The ontology does not match the selected analysis.");
+      const page = data.projection;
+      if (!Array.isArray(data.graph.nodes) || !Array.isArray(data.graph.edges) || page?.kind !== "pane"
+          || page.offset !== offset || !/^[0-9a-f]{64}$/.test(page.sha256)
+          || !Number.isSafeInteger(page.node_count) || page.node_count < 1
+          || !Number.isSafeInteger(page.edge_count) || page.edge_count < 1
+          || (offset && (pin !== page.sha256 || nodeCount !== page.node_count || edgeCount !== page.edge_count))) {
+        throw new Error("The ontology pages do not match the verified analysis.");
+      }
+      pin = page.sha256; nodeCount = page.node_count; edgeCount = page.edge_count;
+      nodes.push(...data.graph.nodes); edges.push(...data.graph.edges);
+      const end = nodes.length + edges.length;
+      if (end <= offset || nodes.length > nodeCount || edges.length > edgeCount
+          || page.next_offset !== (end < nodeCount + edgeCount ? end : null)) throw new Error("Invalid ontology page boundaries.");
+      if (page.next_offset == null) {
+        view.graph = graphData({ ...data, graph: { ...data.graph, nodes, edges } }, domain, record, view.status);
+        break;
+      }
+      offset = page.next_offset;
+    }
     view.activeId = view.graph.nodes[0].id;
     view.message = "";
   } catch (error) {

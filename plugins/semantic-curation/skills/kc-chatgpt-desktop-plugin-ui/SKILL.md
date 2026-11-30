@@ -5,6 +5,8 @@ description: "Build or verify Knowledge Catalog domain views in ChatGPT Desktop 
 
 # Knowledge Catalog ChatGPT Desktop UI
 
+For requests typed in the ChatGPT composer, expose read-only inspection and navigation on the active expanded document via WebMCP. Use the returned domain, project and revision to confirm the visible selection. Exercise two panels with different scopes and a delayed response to detect misdirected updates.
+
 In a local thread, open a domain and inspect **Content approval**. The approved and pending counts open the corresponding definitions or context at the displayed revision. Inspect an entry, its proposed change and its source before previewing and applying the decision. **Partially approved** means that the domain has both approved and pending context. For either PDF, choose **Approved only** for the approved domain or **Pending changes only** for the additions, modifications and deletions awaiting review. The glossary evidence ZIP includes the whole evidence archive.
 
 Start with the pending human decision. Read

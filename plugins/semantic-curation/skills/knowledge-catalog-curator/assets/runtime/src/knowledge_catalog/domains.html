@@ -107,7 +107,6 @@
       .inline,
       .primary,
       .button,
-      .command,
       .node-icon {
         display: flex;
         align-items: center;
@@ -598,34 +597,6 @@
       .domain-option[aria-pressed="true"] .mono {
         color: var(--ink);
       }
-      .command {
-        margin-top: 15px;
-        gap: 9px;
-        border: 1px solid var(--border);
-        border-radius: 9px;
-        background: var(--paper);
-        padding: 7px 9px 7px 12px;
-        min-height: 45px;
-      }
-      .command > svg {
-        color: var(--brand);
-      }
-      .command input {
-        flex: 1;
-        min-width: 0;
-        border: 0;
-        color: var(--ink);
-        background: transparent;
-        font: 14px var(--sans);
-        padding: 6px;
-      }
-      .command input::placeholder {
-        color: var(--sub);
-      }
-      .command .icon-button {
-        min-height: 28px;
-        width: 30px;
-      }
       #notice:empty {
         display: none;
       }
@@ -662,7 +633,7 @@
         width: 100%;
         padding: 7px 9px;
       }
-      input:not(.command input),
+      input,
       select,
       textarea {
         border: 1px solid var(--border);
@@ -738,11 +709,6 @@
       dialog .actions {
         justify-content: flex-end;
         margin-top: 14px;
-      }
-      .command-list {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 7px;
       }
       .cap-status {
         font: 11px var(--sans);
@@ -835,9 +801,6 @@
         }
         .row .actions {
           justify-content: flex-start;
-        }
-        .command {
-          margin-top: 10px;
         }
       }
       @media (max-width: 410px) {
@@ -1338,25 +1301,6 @@
         </div>
         <div class="rows" id="rows"></div>
       </section>
-      <div class="command">
-        <span data-icon="terminal"></span
-        ><input
-          id="command"
-          aria-label="Domain command"
-          placeholder="/domains"
-          autocomplete="off"
-          spellcheck="false"
-          list="commands"
-        /><datalist id="commands"></datalist
-        ><button
-          id="execute"
-          class="icon-button"
-          type="button"
-          title="Run command"
-          aria-label="Run command"
-          data-icon="enter"
-        ></button>
-      </div>
       <p id="notice" role="status" aria-live="polite"></p>
       <footer class="workspace-footer">
         <nav class="actions" aria-label="Map navigation">

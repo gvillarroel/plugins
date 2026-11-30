@@ -1,6 +1,6 @@
 {
   "name": "knowledge-catalog-reader",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "description": "Find Knowledge Catalog domains and retrieve the sources, Google resources and scoped queries for consuming their content.",
   "author": {
     "name": "Gerardo Villarroel"
@@ -11,7 +11,7 @@
     "category": "Data",
     "defaultPrompt": [
       "Use $catalog-open to open Knowledge Catalog Reader.",
-      "Use $catalog-project to choose a Google Cloud project and location."
+      "Show the pending glossary of the current domain in the open Reader."
     ]
   },
   "skills": "./skills/",

@@ -1,7 +1,6 @@
 """Serve domain references and consumption locations to native MCP hosts."""
 
 from contextlib import AsyncExitStack, asynccontextmanager
-import json
 import os
 from typing import Any, Literal
 
@@ -12,6 +11,7 @@ from mentions import register_mentions
 from citations import read_citation
 from assets import catalog_assets
 from chatgpt_settings import SETTINGS_CAPABILITY, register_settings, stored_scope
+from chat_prompts import register_chat_prompts
 from counts import catalog_counts
 from compact import json_tool
 from documents import read_record_document
@@ -39,7 +39,7 @@ def create_server(*, connector=None, **settings):
 
     server = FastMCP(
         "Knowledge Catalog Reader",
-        instructions="Use open_catalog_reader when asked to open the Reader interface. Find a domain and keep its returned reference, revision, approval state and selected connection when reading records or captured documents.",
+        instructions="For requests to change an already-open panel, prefer its navigate_reader_view and inspect_reader_view tools when the host exposes them. Use open_catalog_reader to open a new Reader card. Keep the selected project, location, domain reference, revision, approval state and connection when reading.",
         lifespan=lifespan, **settings,
     )
     read = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
@@ -68,7 +68,7 @@ def create_server(*, connector=None, **settings):
 
     @json_tool(server, title="Open Knowledge Catalog Reader", annotations=read, meta={**CARD_META, **entrypoints, **security})
     async def open_catalog_reader(project: str | None = None, location: str | None = None) -> dict[str, Any]:
-        """Open the Reader or switch its start screen to a GCP project and optional region in this conversation."""
+        """Open a new Reader card, optionally scoped to a GCP project and region. Use navigate_reader_view for a mounted panel."""
         if local_preferences and project is None and location is None:
             defaults = stored_scope()
             project, location = defaults.get("project"), defaults.get("location")
@@ -81,19 +81,7 @@ def create_server(*, connector=None, **settings):
                 "message": "Choose Browse domains to read the directory. "
                 "In text clients, call find_catalog_domains with an optional project and location."}
 
-    @server.prompt(name="catalog-open", title="Open Knowledge Catalog Reader")
-    def catalog_open() -> str:
-        """Open the embedded Reader start screen."""
-        return "Call open_catalog_reader with {} and show its interactive card in this conversation."
-
-    @server.prompt(name="catalog-project", title="Change catalog project")
-    def catalog_project(project: str, location: str | None = None) -> str:
-        """Start a new Reader view scoped to a Google Cloud project and optional region."""
-        validate_catalog_scope(project, location)
-        args = {"project": project}
-        if location is not None:
-            args["location"] = location
-        return f"Call open_catalog_reader with {json.dumps(args)} and show the new project selection."
+    register_chat_prompts(server)
 
     @json_tool(server, title="Find catalog domains", annotations=read, meta={**CARD_META, **security})
     async def find_catalog_domains(query: str = "", project: str | None = None, limit: int = 30,
@@ -152,11 +140,12 @@ def create_server(*, connector=None, **settings):
     @json_tool(server, title="Read the domain ontology graph", annotations=read, meta={**CARD_META, **security})
     async def read_catalog_graph(reference: str, content_key: str, revision: int, status: str,
                                  origin: str = "google", project: str | None = None,
-                                 expected_publication: str | None = None, connection: Connection = "configured") -> dict[str, Any]:
-        """Follow an analysis record's read_graph to view its connected, witnessed RDF schema and review state."""
+                                 expected_publication: str | None = None, connection: Connection = "configured",
+                                 projection: Literal["full", "pane"] = "full", offset: int = 0) -> dict[str, Any]:
+        """Read the witnessed RDF schema. The pane projection pages graph labels, definitions and directed edges."""
         read_upstream = server.get_context().request_context.lifespan_context[connection]
         return await project_analysis(read_upstream, reference, content_key, revision, status, origin, project,
-                                      expected_publication)
+                                      expected_publication, projection, offset)
 
     @json_tool(server, title="Count a domain's editorial records", annotations=read, meta={**CARD_META, **security})
     async def get_catalog_counts(reference: str, project: str | None = None, revision: int | None = None,

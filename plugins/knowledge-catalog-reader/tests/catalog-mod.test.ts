@@ -22,10 +22,13 @@ const result = data => ({ value: { isError: false, content: [{ type: "text", tex
 
 test("registers a single command without colliding with the catalog-project skill", async ($, on) => {
   const commands = [];
+  const tools = [];
+  on("tool.register", ($, e) => { tools.push(e.name); return { value: { tool: e.name } }; });
   on("command.register", ($, e) => { commands.push(e.name); return { value: undefined }; });
   on("session.start", () => ({ cwd: "/work" }));
   await $.session.start({ surface: "desktop", isInteractive: true, cwd: "/work" });
   expect(commands).toEqual(["catalog"]);
+  expect(tools).toEqual(["navigate_catalog"]);
 });
 
 for (const surface of ["terminal", "desktop", "vscode"]) {
@@ -126,7 +129,8 @@ function sampleGraph(d) {
   }));
   return { state: "ontology_graph", origin: "google_snapshot", domain: d, revision: d.revision,
     content_key: analysisKey, approval_scope: "analysis_record", approval_status: "pending", status: "pending",
-    topic_id: "model", graph: { nodes, edges, domain_id: d.id, topic_id: "model" } };
+    topic_id: "model", projection: { kind: "pane", offset: 0, next_offset: null, node_count: nodes.length,
+      edge_count: edges.length, sha256: "c".repeat(64) }, graph: { nodes, edges, domain_id: d.id, topic_id: "model" } };
 }
 for (const surface of ["desktop", "vscode", "terminal"]) {
   test(`${surface}: navigate a scoped ontology, direction, adjacent nodes, pages and a second domain`, async ($, on) => {
@@ -151,7 +155,7 @@ for (const surface of ["desktop", "vscode", "terminal"]) {
     const last = calls[calls.length-1];
     expect(last).toEqual({ name: "read_catalog_graph", ...{
       reference, revision: 3, project, expected_publication: domain.selected_publication.fingerprint },
-      connection: "google", origin: "google", status: "pending", content_key: analysisKey });
+      connection: "google", origin: "google", status: "pending", content_key: analysisKey, projection: "pane", offset: 0 });
     expect(await ui.find({ type: "Text", text: "model · 9 concepts · 8 relationships" })).toBeDefined();
     const diagram = await ui.find({ type: "Svg" });
     if (surface === "terminal") expect(diagram).toBeUndefined();
@@ -219,4 +223,78 @@ test("a scoped response containing another project is withheld", async ($, on) =
   const answer = await $.command.run({ command: "catalog", args: "project " + project });
   expect(answer.text).toContain("unexpected project or location");
   expect(answer.text).not.toContain(domain.id + " · ");
+});
+
+const navigationTool = "mcp__knowledge-catalog-reader__navigate_catalog";
+
+function navigationBackend(on, phased = false, changed = false) {
+  on("ui.open", () => ({ value: { isPlaced: true } }));
+  on("mcp.connect", () => ({ value: { isConnected: true, server } }));
+  on("mcp.call", ($, e) => {
+    const args = e.args;
+    if (e.tool === "find_catalog_domains") {
+      expect(args.query).toBe("@example");
+      return result(page);
+    }
+    if (e.tool === "get_catalog_counts") return result(counts);
+    if (e.tool === "read_catalog_graph") {
+      const data = sampleGraph(domain);
+      if (phased) {
+        if (args.offset === 0) {
+          data.graph.edges = [];
+          data.projection.next_offset = data.graph.nodes.length;
+        } else {
+          data.projection.offset = data.graph.nodes.length;
+          data.graph.nodes = [];
+          if (changed) data.projection.sha256 = "d".repeat(64);
+        }
+      }
+      return result(data);
+    }
+    if (args.kind === "analysis") return result(analysisPage(domain, args));
+    const rows = [{ label: "Pending term", category: args.kind, approval_status: args.status, content_key: "record/glossary/term" }];
+    return result({ state: "ready", domain, origin: "google_snapshot", revision: domain.revision, filters: { kind: args.kind, status: args.status },
+      records: rows, total: 1, offset: 0, limit: 5, next_offset: null });
+  });
+}
+
+for (const surface of ["desktop", "terminal", "vscode"]) {
+  test(surface + ": main conversation commands and the model tool update one mounted pane", async ($, on) => {
+    navigationBackend(on, true);
+    const ui = await $.ui.mount({ ...pane, surface });
+    const opened = await $.command.run({ command: "catalog", args: "open demo-project us-central1 example ontology pending" });
+    expect(opened.text).toContain("9 concepts · 8 relationships");
+    expect(await ui.find({ key: "relationship-0" })).toBeDefined();
+    const selected = await $.tool.call({ tool: navigationTool, section: "glossary", status: "pending" });
+    expect(selected.result).toContain("Pending term");
+    expect(await ui.find({ type: "Button", text: "Pending term" })).toBeDefined();
+    expect(await ui.find({ key: "relationship-0" })).toBeUndefined();
+    await $.command.run({ command: "catalog", args: "view ontology approved" });
+    expect(await ui.find({ type: "Text", text: "No approved ontology analyses in this revision." })).toBeDefined();
+    expect(await ui.find({ key: "record-0" })).toBeUndefined();
+    await ui.unmount();
+  });
+}
+
+test("the pane withholds pages from different physical analyses", async ($, on) => {
+  navigationBackend(on, true, true);
+  const r = await $.tool.call({ tool: navigationTool, project, location, domain: "example", section: "ontology", status: "pending" });
+  expect(r.result).toContain("pages do not match");
+  const ui = await $.ui.mount({ ...pane, surface: "desktop" });
+  expect(await ui.find({ key: "relationship-0" })).toBeUndefined();
+  await ui.unmount();
+});
+
+test("a missing selection, invalid approval or ambiguous domain never reads another publication", async ($, on) => {
+  const calls = [];
+  on("ui.open", () => ({ value: { isPlaced: true } }));
+  on("mcp.connect", () => ({ value: { isConnected: true, server } }));
+  on("mcp.call", ($, e) => {
+    calls.push(e.tool);
+    return result({ ...page, total: 2, domains: [domain, { ...domain, state: "native_domain", revision: null }] });
+  });
+  expect((await $.command.run({ command: "catalog", args: "view glossary pending" })).text).toContain("Select a domain");
+  expect((await $.tool.call({ tool: navigationTool, project, domain: "example", section: "ontology", status: "any" })).result).toContain("approval filter");
+  expect((await $.tool.call({ tool: navigationTool, project, location, domain: "example" })).result).toContain("Several domains");
+  expect(calls).toEqual(["find_catalog_domains"]);
 });

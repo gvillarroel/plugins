@@ -76,12 +76,22 @@ async def check(bundle, profile, emit_fixture=None, native_entrypoints=False):
             raise ValueError("The isolated directory did not start empty.")
         prompts = {prompt.name for prompt in (await session.list_prompts()).prompts}
         if not {"catalog-open", "catalog-project"} <= prompts:
-            raise ValueError("The connector did not advertise both catalog commands.")
+            raise ValueError("The connector did not advertise the catalog chat commands.")
         sample = {"project": "sample-project", "location": "us-central1"}
         project_prompt = await session.get_prompt("catalog-project", sample)
         instructions = "\n".join(getattr(m.content, "text", "") for m in project_prompt.messages)
         if not all(value in instructions for value in [tool_name, *sample.values()]):
             raise ValueError("The project command did not target the selected project, location and UI tool.")
+        if "catalog-view" in prompts:
+            panel_tool = "navigate_reader_view" if tool_name == "open_catalog_reader" else "navigate_curator_view"
+            if panel_tool not in instructions:
+                raise ValueError("The project command did not target the active panel.")
+            domain_arg = "reference" if tool_name == "open_catalog_reader" else "domain_id"
+            view_args = {"view": "glossary", domain_arg: "harnesses"}
+            section = await session.get_prompt("catalog-view", view_args)
+            route = "\n".join(getattr(message.content, "text", "") for message in section.messages)
+            if not all(value in route for value in (panel_tool, "glossary", "harnesses")):
+                raise ValueError("The chat command did not select the requested domain and section.")
         scoped = await session.call_tool(tool_name, sample)
         if scoped.isError:
             raise ValueError("The first screen could not switch projects without credentials.")
@@ -97,7 +107,8 @@ async def check(bundle, profile, emit_fixture=None, native_entrypoints=False):
             }, ensure_ascii=False), encoding="utf-8")
         print(f"{manifest['name']} {manifest['version']} | {tool_name} | {uri}")
         print(f"PASS: retrieved {len(card.text.encode())} bytes of UI and opened a fresh profile without Google credentials.")
-        print("PASS: catalog-open and catalog-project are available, including a project-scoped first screen.")
+        if "catalog-view" in prompts:
+            print("PASS: The chat commands target the open panel and preserve the requested scope.")
 
 
 def main():

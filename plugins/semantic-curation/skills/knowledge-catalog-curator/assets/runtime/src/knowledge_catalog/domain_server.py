@@ -30,6 +30,7 @@ RESOURCE = f"ui://kc/domain-workspace-{__version__}.html"
 LEGACY_RESOURCE = "ui://kc/domain-workspace.html"
 # Saved conversations keep the exact resource URI that their tool call advertised.
 SAVED_WORKSPACES = {
+    "ui://kc/domain-workspace-0.55.0.html",
     "ui://kc/domain-workspace-0.54.0.html",
     "ui://kc/domain-workspace-0.53.1.html",
     "ui://kc/domain-workspace-0.53.0.html",
@@ -123,9 +124,13 @@ def domain_tools(store, *, local_project_discovery=True):
     """Both the widget and the chat use this exact typed, domain-scoped entry point."""
     from .domain_ontology_tools import ontology_tools
 
-    def list_domains(project: str | None = None, location: str | None = None) -> dict[str, Any]:
+    def list_domains(project: str | None = None, location: str | None = None,
+                     view: Literal["directory", "projects", "list"] = "directory") -> dict[str, Any]:
         """Open the editorial domain map, optionally scoped to a hosting project and its location."""
-        return store.execute("list_domains", {"project": project, "location": location})
+        listing = store.execute("list_domains", {"project": project, "location": location})
+        if view != "directory":
+            listing["directory_view"] = view
+        return listing
 
     def get_domain_reader_references(domain_id: str, expected_revision: StrictInt) -> dict[str, Any]:
         """Get read-only Knowledge Catalog Reader calls for one workspace revision.
@@ -234,7 +239,8 @@ def domain_tools(store, *, local_project_discovery=True):
 
     def open_domain(
         domain_id: str,
-        view: Literal["workspace", "ontology_graph", "catalogued_graph"] = "workspace",
+        view: Literal["workspace", "domain", "sources", "ontology", "glossary", "taxonomy", "context", "evaluations",
+                      "operators", "governance", "capabilities", "evidence", "ontology_graph", "catalogued_graph"] = "workspace",
         topic_id: str | None = None,
         concept_id: str | None = None,
         component_anchor: str | None = None,
@@ -252,9 +258,11 @@ def domain_tools(store, *, local_project_discovery=True):
         anchor_id as component_anchor with the original topic_id, layer and analysis_revision.
         """
         detail = store.execute("open_domain", {"domain_id": domain_id, "include_google_revision": True})
-        if view == "workspace":
+        if view not in {"ontology_graph", "catalogued_graph"}:
             if any(value is not None for value in (topic_id, concept_id, component_anchor, analysis_revision)):
                 raise ValueError("Choose ontology_graph or catalogued_graph to focus a topic or concept.")
+            if view not in {"domain", "workspace"}:
+                detail["workspace_view"] = view
             return detail
         topics = {t["topic_id"]: t for t in detail.get("ontology_topics", []) if t["analysis_revision"]}
         if component_anchor is not None and (topic_id is None or analysis_revision is None):
@@ -714,7 +722,9 @@ def make_mcp(store, **settings):
             "Use export_domain_report for an approved-only PDF. Set approval_filter='pending_changes' "
             "to review only proposed additions, edits and removals against the last approved content. "
             "Use approval_filter='all' for the full current draft. Every PDF states the pending definition count. "
-            "Follow the confirmation controls of the host."
+            "When the user asks to change an open panel, prefer inspect_curator_view and navigate_curator_view "
+            "on that panel. If the host offers only server tools, use list_domains or open_domain with the "
+            "requested view for an inline result. Follow the confirmation controls of the host."
         ),
         **settings,
     )

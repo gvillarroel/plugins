@@ -5,6 +5,8 @@ description: "Build or verify native Knowledge Catalog commands, Mods and contro
 
 # Knowledge Catalog Claude Code UI
 
+Register the Reader's native commands and model-callable navigation tool against the same session-local pane. Validate both a slash command from the conversation and a model tool call while the pane stays open.
+
 Start with the pending human decision. Read
 [micro-decisions.md](references/micro-decisions.md) for the default agent UI:
 one bounded question, only decision-relevant evidence, and a typed result

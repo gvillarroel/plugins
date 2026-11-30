@@ -107,7 +107,7 @@ async def check_protocol(reader, writer, *, hosted=False):
         ]
         assert tools["list_domains"].title == "Knowledge Catalog domains"
         assert {p.name for p in (await session.list_prompts()).prompts} == {
-            "catalog-open", "catalog-project", "compare_domain_inventories", "improve_domain", "curate_topic_ontology"
+            "catalog-open", "catalog-project", "catalog-view", "compare_domain_inventories", "improve_domain", "curate_topic_ontology"
         }
         legacy = await session.get_prompt("mejorar_dominio", {"domain_id": "ventas", "objetivo": "Precisar el término"})
         assert "Improve domain ventas" in legacy.messages[0].content.text
@@ -153,6 +153,8 @@ async def check_protocol(reader, writer, *, hosted=False):
         assert set(report_tool.inputSchema["required"]) == {"domain_id", "expected_revision"}
         assert (await session.call_tool("list_domains", {})).structuredContent == {"domains": []}
         assert (await session.call_tool("request_domain", {"id": "ventas", "title": "Ventas"})).isError
+        picker = await session.call_tool("list_domains", {"view": "projects"})
+        assert picker.structuredContent == {"domains": [], "directory_view": "projects"}
         assert tools["list_catalog_projects"].inputSchema["properties"]["discover"]["default"] is True
         projects = await session.call_tool("list_catalog_projects", {"discover": False})
         assert not projects.isError and "projects" in projects.structuredContent
@@ -166,6 +168,11 @@ async def check_protocol(reader, writer, *, hosted=False):
         header = await session.read_resource(link["uri"])
         assert json.loads(header.contents[0].text) == {"id": "ventas", "title": "Ventas"}
         assert created.structuredContent["domain"]["id"] == "ventas"
+        section = await session.call_tool("open_domain", {"domain_id": "ventas", "view": "glossary"})
+        assert section.structuredContent["workspace_view"] == "glossary"
+        assert section.structuredContent["domain"]["id"] == "ventas"
+        assert (await session.call_tool("open_domain", {"domain_id": "ventas", "view": "glossary",
+                                                       "topic_id": "unrelated"})).isError
         linked = await session.call_tool(
             "request_domain", {"id": "pedidos", "title": "Pedidos", "parent_id": "ventas",
                                "project": "orders-project", "location": "europe-west1"}

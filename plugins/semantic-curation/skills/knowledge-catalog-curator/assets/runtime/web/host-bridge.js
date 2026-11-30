@@ -1,3 +1,4 @@
+import { registerCuratorChat } from "./curator-chat.js";
 import {
   App,
   applyDocumentTheme,
@@ -11,7 +12,7 @@ const app = new App(
   domains
     ? { name: "Knowledge Catalog Domains", version: "0.4.0" }
     : { name: "Knowledge Catalog Lineage", version: "0.3.0" },
-  domains ? { availableDisplayModes: ["inline", "fullscreen"] } : {},
+  domains ? { tools: {}, availableDisplayModes: ["inline", "fullscreen"] } : {},
 );
 const ready = [];
 window.kcHost = {
@@ -103,6 +104,7 @@ if (domains) {
   let pendingContext = Promise.resolve();
   window.catalogHost = {
     surface: "mcp",
+    bindChatView: registerCuratorChat(app),
     onResult: (callback) => window.kcHost.onResult(callback),
     onContext(callback) {
       contextListeners.add(callback);

@@ -5,7 +5,7 @@ description: Open Knowledge Catalog Reader in ChatGPT's sidebar, conversation pa
 
 # Open Knowledge Catalog Reader
 
-For a request to open the Reader in chat, call `open_catalog_reader` with no arguments and show the returned MCP App. Its first screen works before Google sign-in.
+If the conversation already exposes `inspect_reader_view`, inspect that Reader and use `$catalog-view` for navigation. To open the Reader for the first time in chat, call `open_catalog_reader` with no arguments and show the returned MCP App. Its first screen works before Google sign-in.
 
 For an explicit request for the native ChatGPT sidebar, direct the user to **Open Knowledge Catalog Reader** in ChatGPT's plugin navigation. For a side panel, use the same entry in the conversation's content tabs. On a desktop with the `gvillarroel-plugins` marketplace installed, the Reader's global entrypoint is `codex://plugins/knowledge-catalog-reader@gvillarroel-plugins/app/open_catalog_reader`. Only report the panel as opened after observing the requested placement.
 

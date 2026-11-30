@@ -1,6 +1,7 @@
 """Project the reviewed ontology of one exact Google editorial analysis record."""
 
 from collections import Counter
+import json
 import re
 
 from ontology_projection.domain_rdf_graph import connected_groups, project_graph
@@ -112,8 +113,42 @@ def _project(bundle):
     return {"state": "ontology_graph", "graph": graph, "schema_review": summary}
 
 
-async def read_catalog_graph(call, reference, content_key, revision, status, origin="google", project=None, expected_publication=None):
+def _pane_page(identity, result, offset):
+    """Transport just the native pane's fields, in compact pages of one verified graph."""
+    domain = {key: identity["domain"][key] for key in ("id", "project", "location", "reference", "selected_publication")
+              if key in identity["domain"]}
+    scope = {key: identity[key] for key in ("content_key", "origin", "revision", "status", "approval_status", "approval_scope", "topic_id")}
+    scope.update(domain=domain, state=result["state"])
+    if result["state"] != "ontology_graph":
+        return {**scope, "reason": result["reason"]}
+    graph = result["graph"]
+    nodes, edges = graph["nodes"], graph["edges"]
+    total = len(nodes) + len(edges)
+    if offset >= total:
+        raise ValueError("The graph page is outside this projection.")
+    page = {"nodes": [], "edges": [], "domain_id": graph["domain_id"], "topic_id": graph["topic_id"]}
+    used = 0
+    for index in range(offset, total):
+        is_node = index < len(nodes)
+        row = nodes[index] if is_node else edges[index - len(nodes)]
+        keys = ("id", "label", "definition") if is_node else ("from_id", "predicate", "to_id")
+        item = {key: row[key] for key in keys}
+        size = len(json.dumps(item, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        if used and used + size > 10000:
+            break
+        page["nodes" if is_node else "edges"].append(item)
+        used += size
+    end = offset + len(page["nodes"]) + len(page["edges"])
+    return {**scope, "graph": page, "projection": {"kind": "pane", "offset": offset,
+            "next_offset": end if end < total else None, "node_count": len(nodes), "edge_count": len(edges),
+            "sha256": identity["storage"]["sha256"]}}
+
+
+async def read_catalog_graph(call, reference, content_key, revision, status, origin="google", project=None,
+                             expected_publication=None, projection="full", offset=0):
     """Read one SHA-256-verified analysis and project its witnessed, reviewed schema graph."""
+    if projection not in ("full", "pane") or type(offset) is not int or offset < 0 or (projection == "full" and offset):
+        raise ValueError("Choose the full graph or a pane page with a nonnegative offset.")
     match = re.fullmatch(r"topic/([a-z][a-z0-9-]{0,62})/analysis", content_key) if isinstance(content_key, str) else None
     if not match:
         raise ValueError("Select the exact topic/<topic-id>/analysis content key.")
@@ -136,4 +171,4 @@ async def read_catalog_graph(call, reference, content_key, revision, status, ori
     except (ValueError, TypeError, KeyError, AttributeError, IndexError):
         # A legacy or malformed editorial payload remains available from read_catalog_record.
         return {**identity, "state": "graph_unavailable", "reason": "invalid_analysis"}
-    return {**identity, **result}
+    return _pane_page(identity, result, offset) if projection == "pane" else {**identity, **result}

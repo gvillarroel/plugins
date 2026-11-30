@@ -25,6 +25,8 @@ const hostScript = await build({
         const frame = document.querySelector("iframe");
         const bridge = new AppBridge(null, {name:"Knowledge Catalog desktop QA",version:"1"},
           {serverTools:{}}, {hostContext:{theme:"light", displayMode:"inline", availableDisplayModes:["inline"]}});
+        window.callPanel = (name, args = {}) => bridge.callTool({name, arguments:args});
+        window.panelTools = () => bridge.listTools({});
         window.unexpectedCalls = [];
         bridge.oncalltool = async ({name, arguments: args}) => {
           if (name === tool && !Object.keys(args ?? {}).length) return toolResult;
@@ -107,6 +109,22 @@ try {
     return inkSamples;
   }, png.toString("base64"));
   assert.ok(ink > 70, "The first screen painted too few dark pixels for a visible heading and controls");
+  const panel = isCurator ? "curator" : "reader";
+  const tools = await page.evaluate(() => window.panelTools());
+  for (const name of ["inspect_" + panel + "_view", "navigate_" + panel + "_view"])
+    assert.ok(tools.tools.some(tool => tool.name === name), "Missing document tool " + name);
+  const inspect = await page.evaluate(id => window.callPanel("inspect_" + id + "_view"), panel);
+  assert.ok(!inspect.isError && inspect.content.length > 0);
+  const navigate = await page.evaluate(id => window.callPanel("navigate_" + id + "_view",
+    id === "reader" ? {view:"projects", project:"release-project", location:"us-west1"} : {view:"projects"}), panel);
+  assert.ok(!navigate.isError, JSON.stringify(navigate.content));
+  if (isCurator) {
+    const selector = frame.getByRole("dialog", {name:"Select project"});
+    await selector.waitFor({timeout:5000});
+    await selector.getByRole("button", {name:"Cancel", exact:true}).click();
+  } else {
+    assert.equal(await frame.getByLabel("Project ID or number", {exact:true}).inputValue(), "release-project");
+  }
   if (isCurator) {
     await control.click();
     await frame.getByRole("dialog", {name:"Open published domains"}).waitFor({timeout:5000});

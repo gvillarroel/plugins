@@ -111,6 +111,33 @@ def test_edge_previews_are_scoped_to_local_source_assertions_and_bounded_without
     assert second["quote_truncated"] and second["quote"] == "📖" * 400 and second["locator"] == "page 1"
 
 
+def test_pane_pages_preserve_the_verified_graph_labels_definitions_predicates_and_approval():
+    raw = analysis()
+    for concept in raw[0]["concepts"]:
+        concept["definition"] = "ñ" * 3000
+    row = editorial(raw)
+    full = read(row)
+    nodes, edges, offsets = [], [], []
+    offset = 0
+    while offset is not None:
+        offsets.append(offset)
+        page = read(row, projection="pane", offset=offset)
+        metadata = page["projection"]
+        assert metadata["offset"] == offset and metadata["sha256"] == row["content_sha256"]
+        assert metadata["node_count"] == 2 and metadata["edge_count"] == 1
+        assert page["status"] == page["approval_status"] == "pending" and page["domain"]["reference"] == full["domain"]["reference"]
+        nodes.extend(page["graph"]["nodes"])
+        edges.extend(page["graph"]["edges"])
+        offset = metadata["next_offset"]
+    assert offsets == [0, 1]
+    assert nodes == [{k: n[k] for k in ("id", "label", "definition")} for n in full["graph"]["nodes"]]
+    assert edges == [{k: e[k] for k in ("from_id", "predicate", "to_id")} for e in full["graph"]["edges"]]
+    assert "projection" not in full and full["graph"]["edges"][0]["passage_previews"]
+    for invalid in ({"offset": 1}, {"projection": "pane", "offset": -1}, {"projection": "pane", "offset": 3}):
+        with pytest.raises(ValueError):
+            read(row, **invalid)
+
+
 def test_strict_schema_gate_distinguishes_unreviewed_specimen_leak_missing_witness_and_no_connections():
     raw = analysis()
     del raw[0]["schema_review"]

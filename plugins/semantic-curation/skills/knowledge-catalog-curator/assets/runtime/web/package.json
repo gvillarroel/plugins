@@ -11,6 +11,7 @@
   "devDependencies": {
     "@dagrejs/dagre": "1.1.5",
     "@modelcontextprotocol/ext-apps": "2.0.3",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "zod": "4.6.7"
   }
 }
