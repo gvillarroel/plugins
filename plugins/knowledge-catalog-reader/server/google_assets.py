@@ -50,10 +50,7 @@ def _asset(row, snapshot, owners):
     return asset
 
 
-async def list_assets(api, snapshot, *, limit=25, offset=0):
-    """Read dataset and table metadata. Data, table schemas and SQL jobs are never requested."""
-    _bounds(limit, offset, 100)
-    scope = _scope(snapshot)
+async def verified_dataset(api, snapshot, scope):
     owners = {snapshot["project"], snapshot.get("project_number")} - {None}
     url = f"{BIGQUERY}/projects/{scope['project']}/datasets/{snapshot['dataset']}"
     dataset = await api.get(url, params={"datasetView": "METADATA", "fields": "datasetReference,location,labels"})
@@ -64,6 +61,14 @@ async def list_assets(api, snapshot, *, limit=25, offset=0):
             or labels.get("kc_snapshot") != snapshot["snapshot"] or labels.get("kc_domain") != scope["domain_id"]
             or labels.get("kc_editorial") != "v1"):
         raise ValueError("BigQuery dataset metadata does not match the selected Google domain revision.")
+    return url, owners
+
+
+async def list_assets(api, snapshot, *, limit=25, offset=0):
+    """Read dataset and table metadata. Data, table schemas and SQL jobs are never requested."""
+    _bounds(limit, offset, 100)
+    scope = _scope(snapshot)
+    url, owners = await verified_dataset(api, snapshot, scope)
 
     params = {"maxResults": _PAGE_SIZE,
               "fields": "nextPageToken,totalItems,tables(tableReference,type,creationTime,expirationTime)"}

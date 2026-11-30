@@ -9,6 +9,7 @@ from mcp.types import ToolAnnotations
 from mentions import register_mentions
 from citations import read_citation
 from assets import catalog_assets
+from counts import catalog_counts
 from compact import json_tool
 from documents import read_record_document
 from graphs import read_catalog_graph as project_analysis
@@ -86,6 +87,12 @@ def create_server(*, connector=None, **settings):
         """Follow an analysis record's read_graph to view its connected, witnessed RDF schema and review state."""
         read_upstream = server.get_context().request_context.lifespan_context
         return await project_analysis(read_upstream, reference, content_key, revision, status, origin, project)
+
+    @json_tool(server, title="Count a domain's editorial records", annotations=read, meta={**CARD_META, **security})
+    async def get_catalog_counts(reference: str, project: str | None = None, revision: int | None = None) -> dict[str, Any]:
+        """Count approved and pending records by category and show the projected totals if the changes are accepted."""
+        read_upstream = server.get_context().request_context.lifespan_context
+        return await catalog_counts(read_upstream, reference, project, revision)
 
     register_mentions(server, find_catalog_domains, security)
     register_card(server)

@@ -4,6 +4,7 @@ import os
 
 from google_content import read_content, read_document
 from google_assets import list_assets
+from counts import read_counts
 from google_directory import discover
 from google_witness import read_witness
 
@@ -52,4 +53,6 @@ class GoogleCatalog:
             return await read_witness(self.api, snapshot, **{k: args[k] for k in ("source_id", "sha256", "locator", "quote")})
         if name == "list_google_assets":
             return await list_assets(self.api, snapshot, limit=args["limit"], offset=args["offset"])
+        if name == "read_google_counts":
+            return await read_counts(self.api, snapshot)
         raise ValueError("The direct Google connection supports catalog reads only.")

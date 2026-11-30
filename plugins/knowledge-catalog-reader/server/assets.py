@@ -3,8 +3,7 @@
 from reader import _directory, _page, _paging, _resolve, _tool
 
 
-async def catalog_assets(call, reference, project=None, revision=None, limit=25, offset=0):
-    _paging(limit, offset)
+async def snapshot_read(call, reference, project, revision, operation, **options):
     if revision is not None and (type(revision) is not int or revision < 1):
         raise ValueError("Choose a positive integer snapshot revision.")
     directory = await _directory(call, project, reference)
@@ -16,19 +15,29 @@ async def catalog_assets(call, reference, project=None, revision=None, limit=25,
         return native
     if directory.publications is None:
         return {"state": "google_connection_required", "domain": domain,
-                "message": "Open this inventory with the Reader's gcloud backend."}
+                "message": "Open this domain with the Reader's gcloud backend."}
     selected = domain["revision"] if revision is None else revision
-    scope = {"reference": domain["reference"], "project": domain["project"], "revision": selected}
     scoped_read = directory.reader(call, domain, selected)
-    page = await scoped_read("list_google_assets", {"domain_id": domain["id"], "limit": limit, "offset": offset})
+    page = await scoped_read(operation, {"domain_id": domain["id"], **options})
     if ((page["domain_id"], page["project"], page["location"], page["revision"]) !=
-            (domain["id"], domain["project"], domain["location"], selected)
-            or page["origin"] != "google_bigquery_metadata"):
-        raise ValueError("The asset inventory belongs to a different Google publication.")
+            (domain["id"], domain["project"], domain["location"], selected)):
+        raise ValueError("The result belongs to a different Google publication.")
+    return {**page, "domain": domain, "backend": "gcloud"}
+
+
+async def catalog_assets(call, reference, project=None, revision=None, limit=25, offset=0):
+    _paging(limit, offset)
+    page = await snapshot_read(call, reference, project, revision, "list_google_assets", limit=limit, offset=offset)
+    if "state" in page:
+        return page
+    if page["origin"] != "google_bigquery_metadata":
+        raise ValueError("Google returned an unexpected inventory origin.")
+    domain = page["domain"]
+    scope = {"reference": domain["reference"], "project": domain["project"], "revision": page["revision"]}
     total = page["total"]
     if (type(total) is not int or total < 0 or len(page["assets"]) != min(limit, max(0, total - offset))
             or any(page[key] != value for key, value in _page(total, limit, offset).items())):
         raise ValueError("Google returned an inconsistent asset inventory page.")
     continuation = None if page["next_offset"] is None else _tool(
         "list_catalog_assets", {**scope, "limit": limit, "offset": page["next_offset"]}, server="knowledge-catalog-reader")
-    return {**page, "domain": domain, "state": "catalog_assets", "backend": "gcloud", "next_page": continuation}
+    return {**page, "state": "catalog_assets", "next_page": continuation}
