@@ -75,7 +75,7 @@
       "name": "knowledge-catalog-reader",
       "source": "./plugins/knowledge-catalog-reader",
       "description": "Find Knowledge Catalog domains and retrieve the sources, Google resources and scoped queries for consuming their content.",
-      "version": "1.12.0"
+      "version": "1.13.0"
     },
     {
       "name": "knowledge-tools",
@@ -135,7 +135,7 @@
       "name": "semantic-curation",
       "source": "./plugins/semantic-curation",
       "description": "Manage distinct Knowledge Catalog domains, curate ontologies and sources, and build and query Semantic OKF snapshots and entity graphs.",
-      "version": "1.51.1"
+      "version": "1.52.0"
     },
     {
       "name": "semantic-graphs",

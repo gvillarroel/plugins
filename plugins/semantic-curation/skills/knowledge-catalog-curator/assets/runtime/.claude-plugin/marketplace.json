@@ -9,7 +9,7 @@
       "name": "kc-curator",
       "source": "./plugin",
       "description": "Semantic metadata curation with human approval",
-      "version": "0.53.1"
+      "version": "0.54.0"
     }
   ]
 }
