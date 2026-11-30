@@ -1,6 +1,6 @@
 {
   "name": "kc-curator",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "description": "Analyze documents locally, inspect Knowledge Catalog and review ontology quality before human-approved metadata publication.",
   "author": {
     "name": "Knowledge Catalog Curator contributors"

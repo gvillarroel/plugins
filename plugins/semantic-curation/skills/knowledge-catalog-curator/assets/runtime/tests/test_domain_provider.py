@@ -8,6 +8,7 @@ import pytest
 import requests
 
 from knowledge_catalog import domain_provider as dp
+from knowledge_catalog import google_identity as identity
 from knowledge_catalog.gcp import API_ROOT, CatalogError
 
 PARENT = "projects/mixed-catalog/locations/us-central1"
@@ -186,11 +187,11 @@ def test_handoffs_bind_verified_assets_and_do_not_start_jobs():
 def test_gcloud_session_reuses_credential_per_page_and_refreshes_after_401(monkeypatch):
     monkeypatch.setenv("KC_GOOGLE_AUTH", "gcloud")
     monkeypatch.setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "quota-project")
-    monkeypatch.setattr(dp, "_gcloud_path", lambda: "/sdk/gcloud")
+    monkeypatch.setattr(identity, "_gcloud_path", lambda: "/sdk/gcloud")
     runner = Mock(
         side_effect=[subprocess.CompletedProcess([], 0, stdout=token) for token in ("test-first", "test-new")]
     )
-    monkeypatch.setattr(dp.subprocess, "run", runner)
+    monkeypatch.setattr(identity.subprocess, "run", runner)
     headers = []
     responses = iter([(401, {}), (200, {"nextPageToken": "next"}), (200, {"dataDomains": [{"name": SALES}]})])
 
@@ -220,7 +221,7 @@ def test_gcloud_session_reuses_credential_per_page_and_refreshes_after_401(monke
 def test_auth_selection_respects_explicit_credentials_and_uses_adc_without_sdk(monkeypatch):
     monkeypatch.delenv("KC_GOOGLE_AUTH", raising=False)
     monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
-    monkeypatch.setattr(dp, "_gcloud_path", lambda: "/sdk/gcloud")
+    monkeypatch.setattr(identity, "_gcloud_path", lambda: "/sdk/gcloud")
     assert dp.google_auth_mode() == "gcloud"
     monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "/deployment/adc")
     assert dp.google_auth_mode() == "adc"
@@ -228,7 +229,7 @@ def test_auth_selection_respects_explicit_credentials_and_uses_adc_without_sdk(m
     assert dp.google_auth_mode() == "gcloud"
     monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS")
     monkeypatch.delenv("KC_GOOGLE_AUTH")
-    monkeypatch.setattr(dp, "_gcloud_path", lambda: None)
+    monkeypatch.setattr(identity, "_gcloud_path", lambda: None)
     assert dp.google_auth_mode() == "adc"
     monkeypatch.setenv("KC_GOOGLE_AUTH", "typo")
     with pytest.raises(CatalogError, match="KC_GOOGLE_AUTH"):
@@ -241,7 +242,7 @@ def test_adc_session_supports_deployment_identity_and_quota_project(monkeypatch)
     monkeypatch.setenv("KC_GOOGLE_AUTH", "adc")
     monkeypatch.setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "quota-project")
     adc = Mock(return_value=(AnonymousCredentials(), "other-project"))
-    monkeypatch.setattr(dp.google.auth, "default", adc)
+    monkeypatch.setattr(identity.google.auth, "default", adc)
     with dp.google_session("mixed-catalog"):
         adc.assert_called_once_with(
             scopes=["https://www.googleapis.com/auth/cloud-platform"], quota_project_id="quota-project"
@@ -259,12 +260,12 @@ def test_adc_session_supports_deployment_identity_and_quota_project(monkeypatch)
 def test_bad_gcloud_credentials_never_expose_output_or_fall_back(monkeypatch, stdout, status):
     monkeypatch.setenv("KC_GOOGLE_AUTH", "gcloud")
     monkeypatch.delenv("GOOGLE_CLOUD_QUOTA_PROJECT", raising=False)
-    monkeypatch.setattr(dp, "_gcloud_path", lambda: "/sdk/gcloud")
+    monkeypatch.setattr(identity, "_gcloud_path", lambda: "/sdk/gcloud")
     monkeypatch.setattr(
-        dp.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess([], status, stdout)
+        identity.subprocess, "run", lambda *a, **kw: subprocess.CompletedProcess([], status, stdout)
     )
     adc = Mock()
-    monkeypatch.setattr(dp.google.auth, "default", adc)
+    monkeypatch.setattr(identity.google.auth, "default", adc)
     with dp.google_session("mixed-catalog") as session:
         assert session.credentials.quota_project_id == "mixed-catalog"
         with pytest.raises(CatalogError, match="gcloud auth login") as error:
@@ -275,7 +276,7 @@ def test_bad_gcloud_credentials_never_expose_output_or_fall_back(monkeypatch, st
 
 def test_active_project_uses_current_config_and_handles_unset_value(monkeypatch):
     gcloud = Mock(side_effect=["project-foo", "(unset)"])
-    monkeypatch.setattr(dp, "_gcloud", gcloud)
+    monkeypatch.setattr(identity, "_gcloud", gcloud)
     assert dp.gcloud_project() == "project-foo"
     assert gcloud.call_args.args == ("config", "get", "project")
     with pytest.raises(CatalogError, match="config set project"):
@@ -286,10 +287,10 @@ def test_missing_or_unusable_sdk_gives_actionable_error(monkeypatch):
     monkeypatch.setenv("KC_GCLOUD_PATH", "gcloud.cmd")
     with pytest.raises(CatalogError, match="absolute path"):
         dp.gcloud_project()
-    monkeypatch.setattr(dp, "_gcloud_path", lambda: None)
+    monkeypatch.setattr(identity, "_gcloud_path", lambda: None)
     with pytest.raises(CatalogError, match="Google Cloud CLI"):
         dp.gcloud_project()
-    monkeypatch.setattr(dp, "_gcloud_path", lambda: "/sdk/gcloud")
-    monkeypatch.setattr(dp.subprocess, "run", Mock(side_effect=subprocess.TimeoutExpired([], 25)))
+    monkeypatch.setattr(identity, "_gcloud_path", lambda: "/sdk/gcloud")
+    monkeypatch.setattr(identity.subprocess, "run", Mock(side_effect=subprocess.TimeoutExpired([], 25)))
     with pytest.raises(CatalogError, match="timed out"):
         dp.gcloud_project()

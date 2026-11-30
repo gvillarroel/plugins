@@ -20,6 +20,8 @@ verified domain member it reads current metadata directly from the Knowledge Cat
 REST API. The tool returns its endpoint and transport. To choose Google's managed
 MCP explicitly, use `google_mcp_entry` with `transport="managed_mcp"`. An explicitly permitted project and location can also
 create a Google DataDomain and track the returned long-running operation.
+With `KC_GOOGLE_AUTH=gcloud`, catalog inventory, lineage, reviewed publication
+and BigQuery snapshot operations use the operator's Google Cloud CLI profile.
 Use `kc domains --help` for the workspace CLI and
 `python -I -m knowledge_catalog.domain_server --help` for its transports.
 Run `kc domains linked-demo` to populate the shared panel with the synthetic

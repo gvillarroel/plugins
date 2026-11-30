@@ -2,9 +2,12 @@
 
 import copy
 import json
+from unittest.mock import Mock
 
 import pytest
+import requests
 
+from knowledge_catalog import google_identity
 from knowledge_catalog.gcp import (
     API_ROOT,
     ASPECT_TYPE_ID,
@@ -212,6 +215,38 @@ def test_live_plan_reads_snapshot_and_publishes_dependencies_before_entry(client
     count = len(client.session.writes)
     assert client.apply_plan(plan)["status"] == "unchanged"
     assert len(client.session.writes) == count
+
+
+def test_classic_plan_publication_and_lineage_use_the_selected_gcloud_profile(metadata, monkeypatch):
+    from knowledge_catalog.lineage_gcp import LineageClient
+
+    monkeypatch.setenv("KC_GOOGLE_AUTH", "gcloud")
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "/unavailable/adc.json")
+    monkeypatch.setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "reader-quota")
+    monkeypatch.setattr(google_identity.google.auth, "default", Mock(side_effect=AssertionError("Unexpected ADC")))
+    token = Mock(return_value="fixture-token")
+    monkeypatch.setattr(google_identity, "_gcloud", token)
+    remote = MemorySession()
+
+    def transport(session, method, url, **kwargs):
+        assert kwargs["headers"]["authorization"] == "Bearer fixture-token"
+        assert kwargs["headers"]["x-goog-user-project"] == "reader-quota"
+        if url.startswith("https://datalineage.googleapis.com/"):
+            assert method == "GET"
+            return Response({"processes":[]})
+        return remote.request(method, url, **kwargs)
+
+    monkeypatch.setattr(requests.Session, "request", transport)
+    client = CatalogClient("synthetic-demo")
+    client.build_plan(metadata)
+    token.assert_not_called()
+    plan = client.build_plan(metadata, remote_snapshot=True)
+    assert remote.calls and not remote.writes
+    assert client.apply_plan(plan)["status"] == "published"
+    assert {m for m, _, _ in remote.writes} == {"POST"}
+    assert LineageClient("synthetic-demo", "global").list_processes()["processes"] == []
+    assert token.call_count == 2
+    assert all(call.args == ("auth", "print-access-token") for call in token.call_args_list)
 
 
 def test_patch_updates_only_managed_aspect_and_preserves_source(client, metadata):

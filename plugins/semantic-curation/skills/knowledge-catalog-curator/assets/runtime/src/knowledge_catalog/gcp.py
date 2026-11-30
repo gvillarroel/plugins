@@ -15,6 +15,8 @@ import time
 from typing import Any
 from urllib.parse import quote
 
+from . import CatalogError
+
 API_ROOT = "https://dataplex.googleapis.com/v1/"
 MANAGER = "knowledge-catalog-claude"
 ASPECT_TYPE_ID = "claude-dataset-metadata-v1"
@@ -24,10 +26,6 @@ _LOCATION = re.compile(r"[a-z][a-z0-9-]{0,62}\Z")
 _CUSTOM_ID = re.compile(r"[a-z][a-z0-9-]{0,61}[a-z0-9]\Z")
 # Aspect.data is a protobuf Struct whose numeric values use IEEE754 doubles.
 _MAX_EXACT_COUNT = 2**53 - 1
-
-
-class CatalogError(RuntimeError):
-    """A catalog request or local API contract failed."""
 
 
 class PlanConflict(CatalogError):
@@ -234,20 +232,9 @@ class CatalogClient:
     @property
     def session(self):
         if self._session is None:
-            try:
-                import google.auth
-                from google.auth.transport.requests import AuthorizedSession
-            except ImportError as exc:
-                raise CatalogError("Install project dependencies to use Google Cloud authentication") from exc
-            try:
-                credentials, _ = google.auth.default(
-                    scopes=["https://www.googleapis.com/auth/cloud-platform"]
-                )
-                self._session = AuthorizedSession(credentials)
-            except google.auth.exceptions.DefaultCredentialsError as exc:
-                raise CatalogError(
-                    "Application Default Credentials are required for live catalog access"
-                ) from exc
+            from .google_identity import google_session
+
+            self._session = google_session(self.project)
         return self._session
 
     def _request(

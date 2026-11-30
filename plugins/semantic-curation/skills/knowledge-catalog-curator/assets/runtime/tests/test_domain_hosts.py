@@ -200,7 +200,7 @@ async def check_protocol(reader, writer):
         resource = (await session.read_resource(RESOURCE)).contents[0]
         for saved_uri in (
             LEGACY_RESOURCE, "ui://kc/domain-workspace-0.7.1.html", "ui://kc/domain-workspace-0.8.0.html",
-            "ui://kc/domain-workspace-0.9.0.html",
+            "ui://kc/domain-workspace-0.9.0.html", "ui://kc/domain-workspace-0.40.0.html",
         ):
             saved = (await session.read_resource(saved_uri)).contents[0]
             assert str(saved.uri) == saved_uri
@@ -246,6 +246,23 @@ def http_service(app):
         finally:
             svc.should_exit = True
             thread.join(5)
+
+
+def test_cloud_entrypoint_uses_operator_auth_selection(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from knowledge_catalog import domain_server, google_identity
+
+    monkeypatch.setenv("KC_HOME", str(tmp_path))
+    monkeypatch.delenv("KC_GOOGLE_AUTH", raising=False)
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    monkeypatch.setattr(google_identity, "_gcloud_path", lambda: "/sdk/gcloud")
+    monkeypatch.setattr("knowledge_catalog.domain_oauth.cloud_settings", lambda env: {})
+    service = Mock()
+    monkeypatch.setattr(domain_server, "make_mcp", lambda *args, **kwargs: service)
+    domain_server.main(["cloud"])
+    service.run.assert_called_once_with("streamable-http")
+    assert google_identity.google_auth_mode() == "gcloud"
 
 
 def test_cloud_protocol_and_operator_boundaries(tmp_path):

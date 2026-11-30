@@ -4,7 +4,7 @@ import re
 
 from requests.exceptions import RequestException
 
-from . import domain_provider as google
+from . import google_identity as google
 from .gcp import CatalogError
 from .workflow import Workflow
 
@@ -27,7 +27,7 @@ def catalog_projects(home, *, discover=False, page_token="", local_discovery=Tru
         if page_token:
             params["pageToken"] = page_token
         try:
-            with google._authorized_session(default or None) as session:
+            with google.authorized_session(default or None) as session:
                 response = session.get("https://cloudresourcemanager.googleapis.com/v3/projects:search",
                                        params=params, timeout=15, allow_redirects=False)
                 if response.status_code != 200:

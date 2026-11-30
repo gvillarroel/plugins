@@ -65,7 +65,7 @@ guide this workflow in clients that support prompts.
 For an ontology built from a topic's sources, follow the [source ontology and alignment workflow](references/source-ontologies.md). The extraction and curation skills guide the agent's semantic decisions. The catalog verifies the local evidence, stores the source graphs and applies the reviewed common model. Use this workflow when asked what different products share, which native concepts remain distinct, or how much of a corpus has been reviewed.
 
 - Inspect `status`, `inventory`, `search`, or `get` for catalog questions. Remote
-  reads need a configured project/location and authorized user ADC.
+  reads use the configured project and location. Set `KC_GOOGLE_AUTH=gcloud` to use the active Google Cloud CLI profile for catalog, lineage, and reviewed publication operations.
 - Run `analyze PATH` for supported local documents and datasets. Add the actual
   source folder to `allowed_roots` when needed. Retain provenance and limitations.
 - Open `ui` for **Choose → Describe → Check quality → Plan → Decide**. Concept

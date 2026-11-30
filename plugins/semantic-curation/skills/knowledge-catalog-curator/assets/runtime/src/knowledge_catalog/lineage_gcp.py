@@ -204,7 +204,7 @@ def export_openlineage(graph: dict, project: str, location: str) -> dict:
     No clock, credentials, network, storage or live execution is introduced.
     Unsupported/inconsistent graphs fail before creating a misleading export.
     """
-    client = CatalogClient(project, location)  # Identifier validation only; ADC is lazy.
+    client = CatalogClient(project, location)  # Identifier validation only; Google authentication is lazy.
     graph, datasets, processes, mappings = _model(graph)
     graph_hash = canonical_hash(graph)
     graph_key = _text(graph.get("id", f"graph-{graph_hash[:20]}"), "graph.id")

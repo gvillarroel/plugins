@@ -6,7 +6,7 @@ Enable the connector or mention the plugin and ask **“Open my Knowledge Catalo
 | --- | --- | --- |
 | Claude Desktop Chat | Local MCPB extension or local server named `catalog-domains` | Local SQLite and the user's Google Cloud CLI session or application default credentials (ADC). |
 | ChatGPT Desktop Work or Codex local thread | The `semantic-curation` marketplace plugin with MCP stdio | Can share Claude Desktop's exact `KC_HOME`. |
-| Claude or ChatGPT remote connector | HTTPS MCP endpoint with OAuth | Persistent SQLite and the deployment's ADC. Each instance has its own operator. |
+| Claude or ChatGPT remote connector | HTTPS MCP endpoint with OAuth | Persistent SQLite and the deployment's configured gcloud or ADC identity. Each instance has its own operator. |
 | Claude Code or Codex CLI | Local marketplace package | The same scoped tools with structured text results. |
 
 ## Connect Google Cloud
@@ -19,7 +19,7 @@ To set the project's defaults in this workspace, run the following command using
 kc --home "$env:USERPROFILE/.knowledge-catalog-curator" configure --project PROJECT --location REGION
 ```
 
-The local server supports `KC_GOOGLE_AUTH=gcloud`, `adc` or `auto`. Automatic mode uses ADC specified by `GOOGLE_APPLICATION_CREDENTIALS`, an available gcloud SDK session or environment ADC. Set `KC_GCLOUD_PATH` if the desktop needs an absolute path and `GOOGLE_CLOUD_QUOTA_PROJECT` for a different quota project. The HTTPS deployment defaults to ADC. Google credentials stay on the server.
+Local and hosted servers support `KC_GOOGLE_AUTH=gcloud`, `adc` or `auto`. Automatic mode uses ADC specified by `GOOGLE_APPLICATION_CREDENTIALS`, an available gcloud SDK session or environment ADC. Set `KC_GCLOUD_PATH` if the desktop needs an absolute path and `GOOGLE_CLOUD_QUOTA_PROJECT` for a different quota project. Set `KC_GOOGLE_AUTH=gcloud` for a deployment with a dedicated Google Cloud CLI profile, or `adc` for a workload identity. Google credentials stay on the server.
 
 The server verifies the bound DataDomain UID and searches with that DataDomain as the exact `contexts` filter. It calls `entries.get` only for a returned member, using the project and location of that entry. The status indicator checks the public REST discovery document. A successful domain or entry read verifies Google IAM access for that operation. To select Google's managed endpoint, pass `transport="managed_mcp"` to `google_mcp_entry` or `google_mcp_status`. Each result identifies the endpoint used. [Search entries](https://docs.cloud.google.com/knowledge-catalog/docs/reference/rest/v1/projects.locations/searchEntries) · [Managed remote MCP](https://docs.cloud.google.com/knowledge-catalog/docs/use-remote-mcp)
 
@@ -72,6 +72,6 @@ export KC_OAUTH_SUBJECT=operator-sub-from-your-issuer
 python -I -m knowledge_catalog.domain_server cloud --host 127.0.0.1 --port 8000
 ```
 
-Provide persistent storage for SQLite. Terminate HTTPS at a proxy that preserves the Host header and serves both `/mcp` and `/.well-known/oauth-protected-resource/mcp`. Configure a separate directory and authorized subject for each operator. Google reads use the instance's ADC and Google IAM. The connector's OAuth token authenticates its operator to this plugin.
+Provide persistent storage for SQLite. Terminate HTTPS at a proxy that preserves the Host header and serves both `/mcp` and `/.well-known/oauth-protected-resource/mcp`. Configure a separate directory and authorized subject for each operator. Google reads and reviewed publications use the instance's configured identity and Google IAM. The connector's OAuth token authenticates its operator to this plugin.
 
 Create a custom connector using that HTTPS `/mcp` endpoint in Claude or ChatGPT. Choose OAuth, link the account and invoke `list_domains` in a chat with the connector enabled. Hosts with MCP Apps support render the widget in the chat. Editorial publication belongs to the selected instance. Connect multiple clients to the same endpoint and authorized operator to share a remote catalog. [Connect ChatGPT](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps)

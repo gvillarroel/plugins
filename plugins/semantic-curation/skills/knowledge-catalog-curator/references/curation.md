@@ -24,7 +24,7 @@ kc ui
 
 Here `kc` stands for the command passed to the wrapper; omit that leading word
 after `--`. `configure --allow-root` replaces the allowed-root list: include all
-needed source roots in the same invocation. ADC and gcloud login are separate.
+needed source roots in the same invocation. Set `KC_GOOGLE_AUTH=gcloud` to use the active gcloud account for search, inventory, lineage, live plans and reviewed publication. Domain import and snapshot reads use this profile for BigQuery REST.
 Use the user's intended identity and project; inspect permission failures before
 assuming an IAM role is the sole cause. Writes remain disabled by default.
 

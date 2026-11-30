@@ -49,7 +49,7 @@ def test_project_discovery_limits_and_error_handling(tmp_path, monkeypatch):
     session = MagicMock()
     session.__enter__.return_value.get.return_value = reply
     new_session = Mock(return_value=session)
-    monkeypatch.setattr(domain_projects.google, "_authorized_session", new_session)
+    monkeypatch.setattr(domain_projects.google, "authorized_session", new_session)
     store = DomainStore(tmp_path / "domains.sqlite3")
     hosted = domain_tools(store, local_project_discovery=False)["list_catalog_projects"](discover=True)
     assert [p["project_id"] for p in hosted["projects"]] == ["configured-project"]

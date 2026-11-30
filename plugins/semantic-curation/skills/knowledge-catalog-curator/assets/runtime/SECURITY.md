@@ -82,8 +82,8 @@ can act between the final read and write.
 
 A partially completed operation may require remote-state inspection before
 retrying. Network errors and pending operations must not be reported as confirmed
-success. ADC authenticates the client; the service still requires enabled APIs
-and appropriate IAM permissions.
+success. The service checks API enablement and IAM permissions for the configured
+gcloud or ADC identity.
 
 The separate Data Lineage module is **read and export only**. Exported request
 plans are never executed by that module. `searchLinks` can return links from all

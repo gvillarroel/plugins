@@ -29,6 +29,7 @@ RESOURCE = f"ui://kc/domain-workspace-{__version__}.html"
 LEGACY_RESOURCE = "ui://kc/domain-workspace.html"
 # Saved conversations keep the exact resource URI that their tool call advertised.
 SAVED_WORKSPACES = {
+    "ui://kc/domain-workspace-0.40.0.html",
     "ui://kc/domain-workspace-0.39.0.html",
     "ui://kc/domain-workspace-0.36.2.html",
     "ui://kc/domain-workspace-0.36.1.html",
@@ -792,7 +793,6 @@ def main(argv=None):
     if args.command == "cloud":
         from .domain_oauth import cloud_settings
 
-        os.environ.setdefault("KC_GOOGLE_AUTH", "adc")
         try:
             settings = cloud_settings(os.environ)
         except ValueError as error:
