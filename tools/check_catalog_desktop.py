@@ -65,6 +65,19 @@ async def check(bundle, profile, emit_fixture=None):
             raise ValueError(f"{tool_name} did not return a first screen in the empty profile.")
         if tool_name == "list_domains" and result.structuredContent.get("domains") != []:
             raise ValueError("The isolated directory did not start empty.")
+        prompts = {prompt.name for prompt in (await session.list_prompts()).prompts}
+        if not {"catalog-open", "catalog-project"} <= prompts:
+            raise ValueError("The connector did not advertise both catalog commands.")
+        sample = {"project": "sample-project", "location": "us-central1"}
+        project_prompt = await session.get_prompt("catalog-project", sample)
+        instructions = "\n".join(getattr(m.content, "text", "") for m in project_prompt.messages)
+        if not all(value in instructions for value in [tool_name, *sample.values()]):
+            raise ValueError("The project command did not target the selected project, location and UI tool.")
+        scoped = await session.call_tool(tool_name, sample)
+        if scoped.isError:
+            raise ValueError("The first screen could not switch projects without credentials.")
+        if tool_name == "open_catalog_reader" and scoped.structuredContent.get("scope") != sample:
+            raise ValueError("The Reader did not open on the requested project and location.")
         if emit_fixture is not None:
             emit_fixture.parent.mkdir(parents=True, exist_ok=True)
             emit_fixture.write_text(json.dumps({
@@ -75,6 +88,7 @@ async def check(bundle, profile, emit_fixture=None):
             }, ensure_ascii=False), encoding="utf-8")
         print(f"{manifest['name']} {manifest['version']} | {tool_name} | {uri}")
         print(f"PASS: retrieved {len(card.text.encode())} bytes of UI and opened a fresh profile without Google credentials.")
+        print("PASS: catalog-open and catalog-project are available, including a project-scoped first screen.")
 
 
 def main():
