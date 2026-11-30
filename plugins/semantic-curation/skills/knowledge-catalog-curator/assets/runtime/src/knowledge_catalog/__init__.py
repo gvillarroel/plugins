@@ -1,6 +1,6 @@
 """Semantic metadata curation for Claude and GCP Knowledge Catalog."""
 
-__version__ = "0.53.0"
+__version__ = "0.53.1"
 
 
 class CatalogError(RuntimeError):

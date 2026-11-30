@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "version": "0.53.0",
+  "version": "0.53.1",
   "files": {
-    ".claude-plugin/marketplace.json": "219c195e956666895ecc3297b4090178fbb5c2046beccb4ae26730900367649d",
-    "desktop/manifest.json": "23f60f5990305532a62ac0c6b2c9ae30efb2e776cdb1ad579f947b29ac39d15b",
+    ".claude-plugin/marketplace.json": "37cf53c1f9b6508dcebe586848d26b2ba613c34e26262e6c7ccc4dffceb49fe6",
+    "desktop/manifest.json": "6f5c731a0ab5a1ab6943f9dcbd1188f255d141139f1dfbe355c3977282da2c25",
     "desktop/run-server.cjs": "54c5bd7b128e871035418a446f2ef921981d69ef03ed76deca233ebaa1849035",
     "examples/harnesses-competency-cases.json": "24d493f76f15383e9206c3485a7ee29dc651a33970bf17ba9094787098f37558",
     "examples/harnesses-glossary-claims.json": "3fde64e884d6cc2d6148649d20772000f0c514bcf956d065f7f230508ed4ed36",
@@ -14,7 +14,7 @@
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "ontology/domain.ttl": "6316ffa16106eeb18d5748a865d6678f5740bf7efda989dbd0407a5a84e50ffb",
     "ontology/shapes.ttl": "eed4c8b661d1cd87136e7c8db984461d6ff49fafa953f4bfff314dc95f80a845",
-    "plugin/.claude-plugin/plugin.json": "84f0cffe981686f007fcddfc0774739d068fd64c690da9b8c2338a5aa74b4de2",
+    "plugin/.claude-plugin/plugin.json": "9cf167ca00821a19f9e33680064ba21d14df8754b381125e253ea9dbe209fef1",
     "plugin/commands/analyze.md": "98cc9efff917e0d4a3a76563b484cb67fd07ce3820eb23a13c835180bc1eede9",
     "plugin/commands/demo.md": "0ab34c90c2e9f6106640802135cdf06cdfce659269ea5bbf9ab722d34fc49daa",
     "plugin/commands/explore.md": "234bb630482bf2220edfd853a86b00d8e249f326a78cc7a3eecb3a0f293fc685",
@@ -26,7 +26,7 @@
     "plugin/commands/status.md": "8a98c1569d27d1ef17c65c6bdda2a0f63071d336fd436f66fc4cfe6e6b4d2560",
     "plugin/commands/taxonomy.md": "4334ea2f096c49fad773732c3f8b907002895cf1075fdb5f05250895378b4fa1",
     "plugin/run-server.cjs": "54c5bd7b128e871035418a446f2ef921981d69ef03ed76deca233ebaa1849035",
-    "pyproject.toml": "69414606463833170a5264b23cebb5f04bf1cbf626cedbb544bdbc99fb113a5c",
+    "pyproject.toml": "b4ff19f569868b90bbb0780d01553312250774f4c6ccae092b929f2c482e8af8",
     "README.md": "5b1456d502d571e2bacba555a2d0a60612377377ea286846a80178ab4eaa0ea7",
     "scripts/audit_english_content.py": "9335ce8e3ed67fe8cc73b3fd191d7073a4f73cf2e08b50ff7eda7bbaa935cfa4",
     "scripts/build_web_notices.py": "84a8296b1f3bf925666a8576fdb2fbcd149343a886351bd854d518632b320df7",
@@ -34,7 +34,7 @@
     "scripts/install_local.py": "cb216f10b4308ba96c961740a72f80b0d194c8dbba9224bdb42114ddf251d757",
     "scripts/install_open_ontologies.py": "cf5fee7feb10633768a4abd7dbc85b76d35e512ab9f038a5da011ffcd99d95f1",
     "SECURITY.md": "7613b1f7a354020a1887b5089ee5e377ac843257ed419624cbf96fc9abb977de",
-    "src/knowledge_catalog/__init__.py": "e604d09098d45b1ff679648db2dd639aef3f79dba5fb3deab5a86d6b8334a864",
+    "src/knowledge_catalog/__init__.py": "b286d1e6412bdae040ac83a7cc1b8c80719eb57d51f5bcb396760670dc86b117",
     "src/knowledge_catalog/analysis.py": "2731d1e795a4e335186954c66fbd6eca0501304525e9cfce353a2140812f2746",
     "src/knowledge_catalog/cli.py": "1effbc4c65335a6266a49910507cf8ca410258d677776d087f0e11b5ee51d996",
     "src/knowledge_catalog/data_agent_kit.zip": "943907ea65421395e36fdeed3d982ee8f38ea9c3e3a57f94481ae23cca631702",
@@ -92,7 +92,7 @@
     "src/knowledge_catalog/domain_scans.py": "9ebac653177e683ad3e2a494ca32838ef265b625c6049e97e093536d7008d0f0",
     "src/knowledge_catalog/domain_schema_review.py": "74988194f2968993dbe7dc66c9d28590141075059b3eb52a84f818b83c0782f6",
     "src/knowledge_catalog/domain_semantics.py": "cc81725a79b369d63e94335533560a0f5ee4e8ca66d67defee09eb948bd780ac",
-    "src/knowledge_catalog/domain_server.py": "95b03b022462a1d43459d554f54f2ed6617979393115811d207e308787a9efe5",
+    "src/knowledge_catalog/domain_server.py": "6ce9193389c0cdd7dc5424a3dc647b6574ae4e4133ef8d49f475b3681979f754",
     "src/knowledge_catalog/domain_skill_library.py": "e43226bafa84ebaf67ef96e3722843f45a484c5d6faf4ca40f64fe04ae8acf5c",
     "src/knowledge_catalog/domain_skills.py": "99b62a971daf509703828dcdaa0680f1369ce7cc6251f0e9630cd2360e30c9a0",
     "src/knowledge_catalog/domain_source_vocabulary.py": "a9163973696278d66c334dd049f7fd24da7f5e9e898fabc8591dce264a0dbf8f",
@@ -155,7 +155,7 @@
     "tests/test_domain_google_import.py": "ffddcf630ea5ddf2139d129930092f6962c22988d3af5fb349492f4da166615f",
     "tests/test_domain_google_projection.py": "ff12ffd1763a02bfc2f2f7167fef4c34167eaf75cd856b9aad67d08e0512ff5a",
     "tests/test_domain_home.py": "4914f92bb763793267da306f737b828270dca660f9d4a8ca4dc01ad6bad568da",
-    "tests/test_domain_hosts.py": "f0276c6eb2f732f37935f32d80080aacb469125abdad7c25b8021a75c430afcb",
+    "tests/test_domain_hosts.py": "9c6f46c08bc0fcb415734187560af6070106eb962afe0ffc6c97414e72ac3b32",
     "tests/test_domain_lineage.py": "da64d73c1d1d60d9ccc77bd13efcba1ddca42b73429003edeca3ee4d8444f012",
     "tests/test_domain_managed_resources.py": "8fe566d2793b9d89a739deaa6d2a06c6941874938236f61df8b54b6fa4b96504",
     "tests/test_domain_mcp.py": "6973633ed93791394daf6ef48c85978dac94df950a7836c4393691da2cfd647f",
@@ -229,7 +229,7 @@
     "tests/test_web_discovery.py": "bfdb2490ffd6a7bcc139024b22eedc5be12a32e89e1a346ede3ee124bb81d359",
     "tests/test_workflow.py": "e6b734876d4f1c4a0810b37e925d73e437588a6771aa308a78a8ce5aea435ab4",
     "tests/test_workflow_rounds.py": "a3cb69df68b4316b014478299ad835b703505075479c876bddd4a7995ea25568",
-    "uv.lock": "5bbc455601311ed6039014157271ed396e5e9f1ac70683d4331e69bb11bc052b",
+    "uv.lock": "dd79fe83d44f4d0a6643434f58d784ba6f5c957ebec4823c19170d7b62efe833",
     "web/graph-layout.js": "bec833c57f697e77e6eb106f9a7aa2fa61713ad8f88933404c64d07c75b9c3fa",
     "web/host-bridge.js": "a8946f132f26568dd4011cd13194ae0deff1fd93ea9889c0f43c3e4ff65c3f93",
     "web/package-lock.json": "d5b488f680cd439b4994f571d530ce6fe503d73af50c0526ebcc95049fa301cd",
@@ -238,5 +238,5 @@
     "web/qa-server.mjs": "68204503856711e8a2d5594945ce34a156534f981dd0c2cd9697d814e313bbb3",
     "web/test-domain-chat.mjs": "994ec13cfd77cdf17db7b4504367eda19da33ebab9908cbfd2ac5d0d1cb78543"
   },
-  "sha256": "be249fb00b0704c54ff7fca2367a81dec79eaa68583bd3ad8419c341e52902a1"
+  "sha256": "e143ad4d8189cbfa31c6047e0f46335d84f0dfbafb3fcfcc26c04b03c1444ebc"
 }
