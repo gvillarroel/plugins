@@ -120,6 +120,17 @@ def domain_tools(store, *, local_project_discovery=True):
         """Open the domain directory across projects, optionally filtering by its hosting project ID."""
         return store.execute("list_domains", {"project": project} if project is not None else {})
 
+    def get_domain_reader_references(domain_id: str, expected_revision: StrictInt) -> dict[str, Any]:
+        """Get read-only Knowledge Catalog Reader calls for one workspace revision.
+
+        Google publication targets require a registered completion receipt. A native target identifies the bound
+        Google data domain by resource and UID. A workspace target requires a Reader connected to this workspace.
+        The initial editorial call is approved sources. The caller can explicitly request pending content.
+        """
+        from .domain_reader_references import reader_references
+
+        return reader_references(store, domain_id, expected_revision)
+
     def list_catalog_projects(discover: StrictBool = False, page_token: str = "") -> dict[str, Any]:
         """List configured home projects and regions. Request discovery to also list accessible local Google projects.
 
@@ -594,6 +605,7 @@ def domain_tools(store, *, local_project_discovery=True):
 
     functions = (
         list_domains,
+        get_domain_reader_references,
         list_catalog_projects,
         assign_domain_home,
         publish_google_snapshot,

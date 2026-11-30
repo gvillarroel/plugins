@@ -40,6 +40,7 @@ async def check_protocol(reader, writer):
             "list_catalog_projects",
             "assign_domain_home",
             "publish_google_snapshot",
+            "get_domain_reader_references",
             "list_google_publication_recoveries",
             "recover_google_publication",
             "open_domain",
@@ -110,6 +111,7 @@ async def check_protocol(reader, writer):
         assert tools["mention_domains"].annotations.readOnlyHint is True
         assert tools["mention_domains"].meta["ui"]["visibility"] == ["app"]
         assert "domain_id" in tools["domain_action"].inputSchema["required"]
+        assert tools["get_domain_reader_references"].annotations.readOnlyHint and not tools["get_domain_reader_references"].annotations.openWorldHint
         assert tools["review_domain_content"].annotations.readOnlyHint
         assert not tools["preview_domain_approval"].annotations.readOnlyHint
         assert not tools["apply_domain_approval"].annotations.readOnlyHint

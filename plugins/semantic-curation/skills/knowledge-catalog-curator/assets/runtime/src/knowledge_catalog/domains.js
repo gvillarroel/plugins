@@ -234,6 +234,7 @@
     "assign_domain_home",
     "publish_google_snapshot",
     "list_google_publication_recoveries",
+    "get_domain_reader_references",
     "recover_google_publication",
     "read_google_domain_content",
     "domain_action",
@@ -427,8 +428,8 @@
     const glossaryFile = initial?.content_type === "application/zip" && initial.domain_id &&
       initial.filename === initial.domain_id + "-r" + initial.revision + "-glossary.zip";
     const specimenFile = initial?.content_type === "application/pdf" && initial.domain_id &&
-      initial.filename === initial.domain_id + "-r" + initial.revision +
-        reportSuffix("pdf_with_specimens", initial.approval_filter || "approved");
+      (initial.filename === initial.domain_id + "-r" + initial.revision +
+        reportSuffix("pdf_with_specimens", initial.approval_filter || "approved") || oldCombinedFilename(initial,"pdf_with_specimens"));
     const report = (initial?.content_type === "application/pdf" || glossaryFile) && initial.domain_id ? initial : null;
     const initialDetail =
       initial?.domain && Array.isArray(initial?.items) ? initial : null;
@@ -850,6 +851,103 @@
       data.revision === d.storage.google_revision && data.project === d.project && data.location === d.location &&
       data.dataset === d.storage.resource && data.table === "editorial_content_v1" && data.row_sha256 === d.storage.editorial_row_sha256;
   }
+  function readerTargetMatches(d, target) {
+    const args = target?.arguments;
+    if (!args || args.project !== (d.project || undefined)) return false;
+    if (target.kind === "native_domain") {
+      return !!d.google_uid && target.match?.uid === d.google_uid && target.match.binding === d.binding &&
+        args.origin === "google" && d.binding.startsWith("projects/" + d.project + "/locations/" + d.location + "/dataDomains/") &&
+        args.reference === "kc-domain://" + d.binding;
+    }
+    if (args.status !== "approved" || args.kind !== "source") return false;
+    if (target.kind === "workspace") return target.requires === "same_editorial_workspace" && args.origin === "workspace" &&
+      args.revision === d.revision && args.reference === "kc-domain://catalog/" + d.id;
+    const proof = receiptVerification(d);
+    return target.kind === "publication" && !!proof && args.origin === "google" && args.revision === proof.expected_revision &&
+      args.reference === "kc-domain://projects/" + d.project + "/locations/" + d.location + "/domains/" + d.id &&
+      target.match?.dataset === d.storage.resource && target.match.writer_confirmation === proof.expected_confirmation;
+  }
+  async function openReaderReferences(d) {
+    const body = el("div","reader-reference"), feedback = el("p","details","Loading references…");
+    feedback.setAttribute("role","status");
+    openDialog("Use in Knowledge Catalog Reader",scopeOf(d),[body,feedback],null,null);
+    dialogOwner = d;
+    const active = () => dlg.open && body.isConnected && current()?.domain.id === d.id &&
+      current().domain.revision === d.revision && current().domain.project === d.project && current().domain.location === d.location;
+    try {
+      const response = await call("get_domain_reader_references",{domain_id:d.id,expected_revision:d.revision});
+      if (!active()) return;
+      if (response.domain_id !== d.id || response.workspace_revision !== d.revision || response.project !== d.project ||
+          response.location !== d.location || response.server !== "knowledge-catalog-reader" || response.tool !== "get_domain_consumption" ||
+          !Array.isArray(response.targets) || !response.targets.length ||
+          new Set(response.targets.map(t=>t.kind)).size !== response.targets.length ||
+          !response.targets.every(target=>readerTargetMatches(current().domain,target)))
+        throw Error("The returned references do not match the selected domain and its recorded identities.");
+      const options=response.targets, labels={publication:"Google publication",native_domain:"Native Google data domain",workspace:"Editorial workspace"};
+      const source=field("reference-source","Read from",{type:"select",value:options[0].kind,
+        choices:options.map(t=>[t.kind, labels[t.kind]+(t.arguments.revision ? " · revision "+t.arguments.revision : "")])});
+      const approval=field("reference-approval","Approval",{type:"select",value:"approved",
+        choices:[["approved","Approved only"],["pending","Pending only"],["all","Approved and pending"]]});
+      source.querySelector("select").setAttribute("aria-label","Read from");
+      approval.querySelector("select").setAttribute("aria-label","Approval");
+      const reference=field("reference-uri","Domain reference",{}), uri=reference.querySelector("input");
+      uri.readOnly=true;uri.spellcheck=false;
+      const info=el("p","details"), cmds=el("details"), name=el("summary","","Reader tool call"), code=el("textarea","mono");
+      code.readOnly=true;code.spellcheck=false;code.rows=6;code.setAttribute("aria-label","Reader tool call JSON");
+      const actions=el("div","actions"), copyCall=button("Copy tool call",()=>copy(code,true));
+      cmds.append(name,code,copyCall);
+      actions.append(button("Copy reference",()=>copy(uri,false)));
+      body.append(source,approval,reference,info,actions,cmds);
+      function selected(){return options.find(t=>t.kind===source.querySelector("select").value);}
+      function envelope(target) {
+        const a=target.arguments, args={reference:a.reference,origin:a.origin};
+        if (a.project) args.project=a.project;
+        if (target.kind!=="native_domain") Object.assign(args,{revision:a.revision,status:approval.querySelector("select").value,kind:"source"});
+        return {name:response.tool,arguments:args};
+      }
+      function stillValid(){
+        if (active() && readerTargetMatches(current().domain,selected())) return true;
+        feedback.textContent="The selected domain has changed. Reopen its Reader references."; return false;
+      }
+      async function copy(control,tool) {
+        if (!stillValid()) return;
+        try {
+          await navigator.clipboard.writeText(control.value);
+          if (active()) feedback.textContent=tool?"Reader tool call copied.":"Domain reference copied.";
+        } catch {
+          if (!active()) return;
+          control.focus(); control.select();
+          feedback.textContent=(tool?"Tool call":"Domain reference")+" selected. Use your device’s Copy command.";
+        }
+      }
+      function renderChoice() {
+        const target=selected();
+        uri.value=target.arguments.reference;
+        approval.hidden=target.kind==="native_domain";
+        feedback.textContent="";
+        info.textContent=target.kind==="workspace" ? "Requires a Reader connected to this same editorial workspace." :
+          target.kind==="native_domain" ? "Reads the Google data domain and its bindings. Registered UID · "+target.match.uid :
+          "Reads the saved Google revision. Registered dataset · "+target.match.dataset;
+        code.value=JSON.stringify(envelope(target),null,2);
+      }
+      if (host.canAskChat?.()) actions.append(button("Ask in chat",async () => {
+        if (!stillValid()) return;
+        const target=selected(), request=envelope(target);
+        let prompt="Use the Knowledge Catalog Reader tool "+JSON.stringify(request)+". ";
+        if (target.kind==="publication") prompt+="Use the publication whose dataset is "+JSON.stringify(target.match.dataset)+
+          ". If the Reader returns multiple candidates, match this dataset and the writer confirmation "+JSON.stringify(target.match.writer_confirmation)+
+          " before continuing. Use the fingerprint supplied by the Reader for subsequent pages. ";
+        if (target.kind==="native_domain") prompt+="Check that the returned binding and UID match "+JSON.stringify(target.match)+" before using the bindings. ";
+        if (target.kind==="workspace") prompt+="Use the same editorial workspace. If the Reader has no workspace connection, report that. ";
+        prompt+=target.kind==="native_domain" ? "Show where its registered data can be consumed." :
+          "Show the source locations returned for this approval filter.";
+        try { await host.askChat(prompt); if (active()) feedback.textContent="Requested in this conversation."; }
+        catch(error){ if (active()) feedback.textContent=error.message || String(error); }
+      }));
+      source.addEventListener("change",()=>{approval.querySelector("select").value="approved";renderChoice();});
+      approval.addEventListener("change",renderChoice); renderChoice();
+    } catch(error){ if (active()) feedback.textContent=error.message || String(error); }
+  }
   function recoveryArgs(d, candidate) {
     const args = candidate?.action?.arguments;
     const prefix = "//bigquery.googleapis.com/projects/" + d.project + "/datasets/";
@@ -968,6 +1066,7 @@
     if (pending?.candidates?.some(candidate=>recoveryArgs(d,candidate))) {
       actions.append(button("Check interrupted publication",()=>openPublicationRecovery(d,pending)));
     }
+    actions.append(button("Use in Reader",()=>openReaderReferences(d)));
     const args = receiptVerification(d);
     if (args) {
       const result = el("p", "details");
@@ -1129,7 +1228,7 @@
   }
   function pdfContentsField(key) {
     const wrap = field(key, "PDF contents", {type:"select", value:model.reportFilter,
-      choices:[["approved", "Approved only"], ["pending_changes", "Pending changes only"]]});
+      choices:[["approved", "Approved only"], ["pending_changes", "Pending changes only"], ["all", "Full domain including pending"]]});
     const select = wrap.querySelector("select");
     select.setAttribute("aria-label", "PDF contents");
     select.dataset.pdfContents = "";
@@ -3982,13 +4081,18 @@
   const editionInfo = {
     approved: {suffix:"", description:"Approved content only."},
     pending_changes: {suffix:"-pending-changes", description:"Pending changes only."},
-    all: {suffix:"-with-pending", description:"Historical edition with approved and pending content."},
+    all: {suffix:"-including-pending", description:"Full domain including pending content."},
   };
   function reportSuffix(format, filter) {
     if (format === "glossary_zip") return "-glossary.zip";
     if (!Object.hasOwn(editionInfo, filter)) return null;
     const base = format === "pdf_with_specimens" ? "-specimen-review" : "-report";
     return base + editionInfo[filter].suffix + ".pdf";
+  }
+  function oldCombinedFilename(file, format) {
+    if (!file || file.approval_filter !== "all" || !["pdf","pdf_with_specimens"].includes(format)) return false;
+    const base = format === "pdf_with_specimens" ? "-specimen-review" : "-report";
+    return file.filename === file.domain_id + "-r" + file.revision + base + "-with-pending.pdf";
   }
   function reportSourceFor(d) {
     const revision = snapshotRevision(d);
@@ -4024,7 +4128,8 @@
     const filter = glossary ? null : (received ? received.approval_filter || "approved" : model.reportFilter);
     const prefix = d.id + "-r" + revision;
     const suffix = reportSuffix(format, filter);
-    if (!suffix || (received && received.filename !== prefix + suffix)) {
+    const historical = oldCombinedFilename(received,format);
+    if (!suffix || (received && !historical && received.filename !== prefix + suffix)) {
       setBusy(false);
       return message("The report filename does not match its edition.", true);
     }
@@ -4036,14 +4141,15 @@
           ...(format !== "pdf" && {format}), ...(filter && filter !== "approved" && {approval_filter:filter}) });
       if (!inScope()) return;
       const delivered = glossary ? null : file.approval_filter || "approved";
-      const regenerated = filter === "all" && !received?.content_base64 && delivered === "pending_changes";
+      const original = historical && !!received.content_base64;
       if (file.domain_id !== d.id || file.revision !== revision || (google ? !sameGoogleSnapshot(file) : !!file.google_snapshot || file.source === "google") ||
-          (delivered !== filter && !regenerated) || file.filename !== prefix + reportSuffix(format, delivered))
+          delivered !== filter || (!original && file.filename !== prefix + reportSuffix(format, delivered)))
         throw Error("The report belongs to a different domain or revision. Refresh the catalog and try again.");
-      const notes = delivered && file.approval_filter ? [el("p", "details", editionInfo[delivered].description)] : [];
+      const notes = delivered && file.approval_filter ? [el("p", "details", original ?
+        "Historical edition with approved and pending content." : editionInfo[delivered].description)] : [];
       if (google) notes.push(el("p", "details", "Google Knowledge Catalog · revision " + revision +
         (d.revision > revision ? ". Current workspace revision " + d.revision + "." : ".")));
-      if (regenerated) notes.push(el("p", "details", "The original combined file was unavailable. This download contains the pending changes for this revision."));
+      if (historical && !original) notes.push(el("p", "details", "The original combined file was unavailable. This full report was generated for the same revision."));
       showDownload(title, scopeOf({...d, revision}), file,
         glossary ? "application/zip" : "application/pdf", notes, inScope);
       message();

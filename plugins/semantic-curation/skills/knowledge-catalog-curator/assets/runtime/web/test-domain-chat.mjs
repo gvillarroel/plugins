@@ -176,7 +176,7 @@ try {
   let creation = null;
   const snapshotCalls = [];
   let savedZoneReceipt, zoneVerificationFault, failBoundUid = true;
-  let recoveryPage, nextRecovery, recoveryOutcome, recoveryPageFault;
+  let recoveryPage, nextRecovery, recoveryOutcome, recoveryPageFault, readerReferenceFault;
   const recoveryCalls=[];
   function attempt(revision, digest) {
     const scope_uid="test-zone-uid", confirmation=digest.repeat(64);
@@ -289,6 +289,14 @@ try {
     }
     const result = cloudReport ? structuredClone(snapshotReport) : cloudOntology ?
       structuredClone(savedOntologies.get(!!params.arguments.include_documents)) : await client.callTool(params);
+    if (params.name==="get_domain_reader_references" && !result.isError) {
+      const handoff=result.structuredContent;
+      if (params.arguments.domain_id==="zones" && savedZoneReceipt) handoff.targets.unshift({
+        kind:"publication",arguments:{reference:"kc-domain://projects/"+secondProject+"/locations/"+secondRegion+"/domains/zones",
+          project:secondProject,origin:"google",revision:savedZoneReceipt.revision,status:"approved",kind:"source"},
+        match:{dataset:savedZoneReceipt.resource,writer_confirmation:savedZoneReceipt.confirmation}});
+      if (readerReferenceFault) handoff.targets[0].arguments.reference="kc-domain://catalog/another-domain";
+    }
     const headers = result.structuredContent?.domains || [result.structuredContent?.domain];
     for (const d of headers.filter(header => header?.id === "zones")) {
       const revision = savedZoneReceipt?.revision ?? null;
@@ -791,6 +799,21 @@ try {
     title: supportTitle,
     revision: 3,
   });
+  const useInReader=inspector.getByRole("button",{name:"Use in Reader",exact:true});
+  readerReferenceFault=true;
+  await useInReader.click();
+  await dialog.getByRole("status").getByText(/do not match the selected domain/).waitFor();
+  assert.equal(await dialog.getByRole("button",{name:"Ask in chat"}).count(),0);
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  readerReferenceFault=false;
+  await useInReader.click();
+  await dialog.getByText("Requires a Reader connected to this same editorial workspace.",{exact:true}).waitFor();
+  const readFrom=dialog.getByLabel("Read from",{exact:true}), uri=dialog.getByLabel("Domain reference",{exact:true});
+  assert.equal(await readFrom.locator("option").count(),1);
+  assert.equal(await uri.inputValue(),"kc-domain://catalog/soporte");
+  await dialog.getByRole("button",{name:"Copy reference",exact:true}).click();
+  await dialog.getByRole("status").getByText(/Domain reference (selected|copied)/).waitFor();
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
   await app.getByRole("button", { name: "Request domain", exact: true }).click();
   await dialog.getByLabel("ID", { exact: true }).fill("zones");
   await dialog.getByLabel("Name", { exact: true }).fill("Zones");
@@ -843,6 +866,29 @@ try {
   const storage = inspector.getByRole("region", {name:"Domain storage"});
   await storage.getByText("Workspace matches the Google save", {exact:true}).waitFor();
   assert.equal(await storage.getByText("Revision 1", {exact:true}).count(), 2);
+  await useInReader.click();
+  const readerStatus=dialog.getByLabel("Approval",{exact:true}), code=dialog.getByLabel("Reader tool call JSON",{exact:true});
+  await dialog.getByRole("button",{name:"Ask in chat",exact:true}).waitFor();
+  assert.equal(await readFrom.inputValue(),"publication");
+  assert.equal(await readerStatus.inputValue(),"approved");
+  await dialog.getByText("Reader tool call",{exact:true}).click();
+  const readArgs=JSON.parse(await code.inputValue()).arguments;
+  assert.equal(readArgs.reference,"kc-domain://projects/"+secondProject+"/locations/"+secondRegion+"/domains/zones");
+  assert.equal(readArgs.revision,1); assert.equal(readArgs.origin,"google"); assert.equal(readArgs.expected_publication,undefined);
+  await readerStatus.selectOption("pending");
+  await dialog.getByRole("button",{name:"Ask in chat",exact:true}).press("Enter");
+  await dialog.getByText("Requested in this conversation.",{exact:true}).waitFor();
+  const handoffPrompt=await page.evaluate(()=>window.requestedOntology);
+  assert.ok(handoffPrompt.includes(savedZoneReceipt.confirmation) && handoffPrompt.includes(savedZoneReceipt.resource) &&
+    handoffPrompt.includes('"status":"pending"'));
+  await readFrom.selectOption("workspace");
+  assert.equal(await readerStatus.inputValue(),"approved");
+  assert.equal(JSON.parse(await code.inputValue()).arguments.origin,"workspace");
+  for (const width of [320,390,1000]){
+    await page.setViewportSize({width,height:900});
+    assert.ok(await dialog.evaluate(n=>n.scrollWidth<=n.clientWidth+1),"Reader references at "+width);
+  }
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
   const verifySnapshot = storage.getByRole("button", {name:"Verify in Google"});
   for (const [fault, feedback] of [["denied", /Could not verify.*403/], ["other", /different snapshot/], ["digest", /different snapshot/],
                                   [null, /Verified in Google · revision 1 · 2 editorial records/]]) {
@@ -1059,9 +1105,9 @@ try {
   await dialog.getByRole("button",{name:"Close"}).click();
   await page.evaluate(result => window.deliverCatalogResult(result), legacy);
   await dialog.getByText(/original combined file was unavailable/).waitFor();
-  await dialog.getByRole("link",{name:/-specimen-review-pending-changes\.pdf$/}).waitFor();
+  await dialog.getByRole("link",{name:/-specimen-review-including-pending\.pdf$/}).waitFor();
   assert.deepEqual(reportCalls.at(-1), {...reviewRequest, approval_filter:"all"});
-  assert.equal(preparedArchive.approval_filter,"pending_changes");
+  assert.equal(preparedArchive.approval_filter,"all");
   await dialog.getByRole("button",{name:"Close"}).click();
   await runCommand("/domain soporte");
   assert.equal(await inspector.getByLabel("Report source").inputValue(), "workspace");
@@ -1523,8 +1569,8 @@ try {
   await dialog.getByRole("button", {name:"Inspect " + glossaryLabel,exact:true}).click();
   await dialog.getByText(/Approved at revision .*Editorial QA/).waitFor();
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
-  assert.deepEqual(await inspector.getByLabel("PDF contents").locator("option").allTextContents(),["Approved only","Pending changes only"]);
-  for (const [approval, suffix] of [["approved", "-report.pdf"], ["pending_changes", "-report-pending-changes.pdf"]]) {
+  assert.deepEqual(await inspector.getByLabel("PDF contents").locator("option").allTextContents(),["Approved only","Pending changes only","Full domain including pending"]);
+  for (const [approval, suffix] of [["approved", "-report.pdf"], ["pending_changes", "-report-pending-changes.pdf"], ["all","-report-including-pending.pdf"]]) {
     await inspector.getByLabel("PDF contents").selectOption(approval);
     await inspector.getByRole("button", {name:"Export PDF report",exact:true}).click();
     const save = dialog.getByRole("link", {name:new RegExp(suffix.replaceAll(".", "\\.") + "$")});
