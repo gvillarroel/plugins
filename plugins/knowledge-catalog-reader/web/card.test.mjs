@@ -533,3 +533,80 @@ test("direct asset results refuse another project and an unscoped page continuat
   await frame.getByRole("status").getByText("The next asset page belongs to a different snapshot.").waitFor();
   assert.equal(await frame.getByRole("button",{name:"Next"}).count(),0);
 });
+
+function tally(approved,added,modified,deleted,after_acceptance) {
+  return {approved,pending:added+modified+deleted,added,modified,deleted,after_acceptance};
+}
+function countsFixture() {
+  return {state:"catalog_counts",domain:home,revision:7,origin:"google_bigquery_counts",
+    table:snapshotDataset+"/tables/editorial_content_v1",records:tally(6,2,2,1,7),
+    definitions:tally(2,0,0,1,1),context:tally(3,2,0,0,6),
+    categories:{context:tally(3,2,0,0,6),source:tally(3,0,2,1,1)},
+    read_category:{server:"knowledge-catalog-reader",tool:"get_domain_consumption",arguments:{...scope,origin:"google",kind:"all",status:"approved"}}};
+}
+const countsRead={tool:"get_catalog_counts",server:"knowledge-catalog-reader",arguments:scope};
+
+test("approval counts show projection and navigate the selected pending category, with nested back and focus",async t=>{
+  const initial={...first,domain:home,read_counts:countsRead};
+  const {frame,requests}=await mount(t,initial,{reference:home.reference},({name,arguments:a})=>{
+    if (name==="get_catalog_counts") return countsFixture();
+    return {...first,domain:home,records:[entry],read_counts:countsRead,filters:{kind:a.kind,status:a.status}};
+  },{width:320});
+  await frame.getByText(entry.label,{exact:true}).click();
+  await frame.getByRole("button",{name:"View approval counts"}).click();
+  await frame.getByRole("heading",{name:"Approval counts"}).waitFor();
+  assert.ok(await frame.getByText("Pending definitions",{exact:true}).isVisible());
+  assert.ok(await frame.getByText("Partially approved",{exact:true}).isVisible());
+  assert.ok(await frame.getByText("2 additions · 2 edits · 1 removals",{exact:true}).isVisible());
+  const sourceRow=frame.getByRole("row",{name:/^Source /});
+  assert.equal(await sourceRow.getByRole("cell").last().innerText(),"1");
+  const chose=frame.getByRole("button",{name:"Read 3 pending records in Source"});
+  await chose.click();
+  await frame.getByLabel("Approval").waitFor();
+  assert.equal(await frame.getByLabel("Approval").inputValue(),"pending");
+  assert.equal(await frame.getByRole("button",{name:"View approval counts"}).count(),0);
+  await frame.getByRole("button",{name:"Back to approval counts"}).click();
+  assert.ok(await chose.evaluate(n=>n===document.activeElement));
+  assert.equal(await frame.locator("html").evaluate(n=>n.scrollWidth<=innerWidth),true);
+  await frame.getByRole("button",{name:"Back to records"}).click();
+  assert.ok(await frame.getByRole("button",{name:"View approval counts"}).evaluate(n=>n===document.activeElement));
+  assert.ok(await frame.getByText(entry.content_key,{exact:true}).isVisible());
+  assert.deepEqual(requests.map(r=>r.arguments),[scope,{...scope,origin:"google",kind:"source",status:"pending"}]);
+});
+
+test("a direct count card links both recorded approval states and keeps projected totals informational",async t=>{
+  const {frame,requests}=await mount(t,countsFixture(),scope,({arguments:a})=>({...approved,domain:home,filters:{kind:a.kind,status:a.status}}));
+  const total=frame.getByRole("row",{name:/^All records /});
+  assert.equal(await total.getByRole("cell").last().getByRole("button").count(),0);
+  await total.getByRole("button",{name:"Read 6 approved records in All records"}).click();
+  await frame.getByLabel("Approval").waitFor();
+  assert.deepEqual(requests[0].arguments,{...scope,origin:"google",kind:"all",status:"approved"});
+  await frame.getByRole("button",{name:"Back to approval counts"}).click();
+  assert.equal(await frame.getByRole("button",{name:"Back to records"}).count(),0);
+});
+
+test("inconsistent counts, unauthorized category routes and other revisions cannot replace the open inventory",async t=>{
+  const changes=[
+    c=>{c.revision=8;}, c=>{c.table=c.table.replace("kc_research","kc_other");}, c=>{c.origin="editorial_workspace";},
+    c=>{c.definitions.pending=20;},c=>{c.categories.source.after_acceptance=8;},c=>{c.records.pending=-1;},
+    c=>{c.read_category.arguments.project="other-project";},c=>{c.read_category.tool="write_catalog_record";},
+    c=>{c.read_category.arguments.unknown=true;}
+  ];
+  const {frame}=await mount(t,{...first,domain:home,read_counts:countsRead},{reference:home.reference},()=>{
+    const result=countsFixture(); changes.shift()(result); return result;
+  });
+  while (changes.length) {
+    await frame.getByRole("button",{name:"View approval counts"}).click();
+    await frame.getByRole("status").getByText(/selected|reconcile|does not match/).waitFor();
+    assert.equal(await frame.getByRole("table").count(),0);
+    assert.ok(await frame.getByRole("button",{name:"View approval counts"}).isEnabled());
+  }
+});
+
+test("an empty Google revision renders zero totals without producing a fictitious category",async t=>{
+  const empty={...countsFixture(),categories:{}}; empty.records=empty.definitions=empty.context=tally(0,0,0,0,0);
+  const {frame}=await mount(t,empty,scope,()=>{throw Error("No records");},{theme:"dark"});
+  assert.ok(await frame.getByText("No context records",{exact:true}).isVisible());
+  assert.equal(await frame.getByRole("table").getByRole("button").count(),0);
+  assert.equal(await frame.getByRole("table").getByRole("row").count(),2);
+});

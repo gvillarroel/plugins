@@ -8,6 +8,7 @@ const read = "get_domain_consumption";
 const documentTool = "read_catalog_document";
 const recordTool = "read_catalog_record";
 const graphTool = "read_catalog_graph", assetsTool = "list_catalog_assets";
+const countsTool = "get_catalog_counts";
 let view, busy = false, ticket = 0, input = {}, hostInput = {};
 let directoryReturn;
 let detailReturn;
@@ -65,7 +66,7 @@ function checkScope(data, args) {
     return;
   }
   const native = data?.state === "native_domain";
-  if (data?.state === "ontology_graph" || data?.state === "catalog_assets") {
+  if (["ontology_graph","catalog_assets","catalog_counts"].includes(data?.state)) {
     if (!matchesDomain(data.domain, args, false) || !Number.isSafeInteger(data.revision) || data.revision < 1
         || (args.revision != null && data.revision !== args.revision)) throw Error(error);
     if (data.state === "ontology_graph") {
@@ -76,6 +77,8 @@ function checkScope(data, args) {
           || (data.graph?.domain_id && data.graph.domain_id!==data.domain.id)
           || (data.graph?.topic_id && data.graph.topic_id!==data.content_key.split("/")[1])
           || !/^[a-f0-9]{64}$/.test(data.storage?.sha256)) throw Error(error);
+    } else if (data.state === "catalog_counts") {
+      if (data.origin !== "google_bigquery_counts") throw Error(error);
     } else if (data.origin !== "google_bigquery_metadata" || (args.offset ?? 0) !== data.offset
         || (args.limit != null && args.limit !== data.limit)) throw Error(error);
     return;
@@ -96,7 +99,7 @@ function checkScope(data, args) {
 }
 
 async function request(name, args, focus, fromDirectory, detailButton) {
-  if (busy || ![find, read, graphTool, assetsTool].includes(name)) return;
+  if (busy || ![find, read, graphTool, assetsTool, countsTool].includes(name)) return;
   busy = true;
   const id = ++ticket;
   const controls = [...root.querySelectorAll("button:not(:disabled),select:not(:disabled)")];
@@ -107,16 +110,20 @@ async function request(name, args, focus, fromDirectory, detailButton) {
     const data = unwrap(await app.callServerTool({name, arguments: args}));
     if (id !== ticket) return;
     checkScope(data, args);
-    if ((name === graphTool && data.state !== "ontology_graph") || (name === assetsTool && data.state !== "catalog_assets"))
+    if ((name === graphTool && data.state !== "ontology_graph") || (name === assetsTool && data.state !== "catalog_assets")
+        || (name === countsTool && data.state !== "catalog_counts") || (detailButton && name===read && data.state!=="ready"))
       throw Error(unavailable(data));
     if (fromDirectory && ["ready", "native_domain"].includes(data.state)) directoryReturn = {view, input, domain:fromDirectory};
-    const previous = {view, input, nodes: [...root.childNodes]};
+    const previous = {view, input, nodes: [...root.childNodes], parent: detailReturn};
+    if (detailButton) detailReturn = {...previous, button:detailButton};
     input = args;
     try { render(data); }
-    catch (err) { root.replaceChildren(...previous.nodes); view = previous.view; input = previous.input; throw err; }
+    catch (err) {
+      root.replaceChildren(...previous.nodes); view = previous.view; input = previous.input; detailReturn=previous.parent;
+      throw err;
+    }
     if (detailButton) {
       controls.forEach(node => { node.disabled = false; });
-      detailReturn = {...previous, button:detailButton};
       addBack();
     }
     (root.querySelector(focus || "h1") || root.querySelector("h1"))?.focus();
@@ -206,12 +213,72 @@ function assetsView(data) {
   root.append(body);
 }
 
+function countsView(data) {
+  const ending="/tables/editorial_content_v1", measures=["approved","pending","added","modified","deleted","after_acceptance"];
+  const kinds=new Set(["source","ontology","taxonomy","glossary","context","evaluation","operator","analysis","concept","category","relation"]);
+  const groups=data.categories && typeof data.categories==="object" && !Array.isArray(data.categories)
+    ? Object.entries(data.categories) : null;
+  const valid=t=>t && measures.every(k=>Number.isSafeInteger(t[k]) && t[k]>=0)
+    && t.pending===t.added+t.modified+t.deleted;
+  const totals=data.records;
+  if (typeof data.table!=="string" || !data.table.endsWith(ending) || !datasetMatches(data,data.table.slice(0,-ending.length))
+      || !groups || ![totals,data.definitions,data.context].every(valid)
+      || groups.some(([kind,t])=>!kinds.has(kind) || !valid(t))
+      || measures.some(k=>groups.reduce((sum,[,t])=>sum+t[k],0)!==totals[k] || data.definitions[k]>totals[k] || data.context[k]>totals[k])
+      || totals.after_acceptance!==totals.approved+totals.added-totals.deleted)
+    throw Error("The approval counts do not reconcile with the selected snapshot.");
+  const route=data.read_category, scope={reference:data.domain.reference,project:data.domain.project,revision:data.revision,origin:"google"};
+  const expected={...scope,kind:"all",status:"approved"};
+  if (route?.tool!==read || route.server!=="knowledge-catalog-reader" || !route.arguments
+      || Object.keys(route.arguments).length!==Object.keys(expected).length
+      || Object.entries(expected).some(([key,value])=>route.arguments[key]!==value))
+    throw Error("The category read does not match this domain and revision.");
+  addBack();
+  root.append(heading("Approval counts",[data.domain.title,data.domain.project,data.domain.location,"Revision "+data.revision].join(" · ")));
+  const format=n=>n.toLocaleString("en-US");
+  const summary=el("dl",null,"count-summary");
+  for (const [title,facet] of [["Pending definitions",data.definitions],["Pending context",data.context]]) {
+    const item=el("div"), number=el("dd",format(facet.pending));
+    if (facet.pending) number.className="count-pending";
+    item.append(el("dt",title),number);
+    if (title==="Pending context") {
+      const state=facet.pending ? (facet.approved ? "Partially approved" : "Pending review") : (facet.approved ? "Approved" : "No context records");
+      item.append(el("dd",state,"muted count-caption"));
+    } else item.append(el("dd",format(facet.approved)+" approved","muted count-caption"));
+    summary.append(item);
+  }
+  const table=el("table",null,"count-table"), head=el("thead"), labels=el("tr"), body=el("tbody");
+  table.append(el("caption","Editorial records by category"));
+  for (const label of ["Category","Approved","Pending","If accepted"]) { const th=el("th",label); th.scope="col"; labels.append(th); }
+  head.append(labels); table.append(head,body);
+  function row(name,kind,counts,section) {
+    const tr=el("tr"), label=el("th",name); label.scope="row"; tr.append(label);
+    for (const status of ["approved","pending"]) {
+      const cell=el("td"), count=counts[status];
+      if (count) {
+        const btn=action(format(count),()=>request(read,{...scope,kind,status},null,null,btn),"count-link");
+        btn.setAttribute("aria-label","Read "+format(count)+" "+status+" records in "+name);
+        cell.append(btn);
+      } else cell.textContent="0";
+      tr.append(cell);
+    }
+    tr.append(el("td",format(counts.after_acceptance))); section.append(tr);
+  }
+  for (const [key,tally] of groups.sort(([a],[b])=>a.localeCompare(b))) row(key[0].toUpperCase()+key.slice(1),key,tally,body);
+  const foot=el("tfoot"); row("All records","all",totals,foot); table.append(foot);
+  const projection=el("section",null,"counts-explanation");
+  projection.append(el("h2","If all pending changes are accepted"),
+    el("p",format(totals.added)+" additions · "+format(totals.modified)+" edits · "+format(totals.deleted)+" removals"),
+    el("p","Additions create records, edits replace their approved values, and removals retire records. An edit can change a record’s category or definition status.","muted"));
+  root.append(summary,table,projection,details("Count source",el("code",data.table)));
+}
+
 function addBack() {
   if (!detailReturn || root.querySelector("[data-back-records]")) return;
-  const back = action("Back to records", () => {
+  const back = action(detailReturn.view.state==="catalog_counts" ? "Back to approval counts" : "Back to records", () => {
     ++ticket;
     const prior = detailReturn;
-    detailReturn = undefined;
+    detailReturn = prior.parent;
     view = prior.view; input = prior.input;
     root.replaceChildren(...prior.nodes);
     notice();
@@ -887,11 +954,16 @@ function graphView(data) {
 
 function ready(data) {
   const google = data.origin === "google_snapshot";
-  backToDirectory();
+  if (detailReturn) addBack(); else backToDirectory();
   root.append(heading(data.domain.title, [google ? "Google Knowledge Catalog" : "Local workspace",
     data.domain.project || "Project unassigned", data.domain.location, "Revision " + data.revision].filter(Boolean).join(" · ")));
   if (data.newer_local_revision) root.append(el("p", "Workspace revision " + data.domain.revision + " is newer.", "muted"));
   root.append(target(data));
+  if (data.read_counts && detailReturn?.view.state!=="catalog_counts") {
+    const counts=detailButton("View approval counts",countsTool,data.read_counts,
+      {reference:data.domain.reference,project:data.domain.project,revision:data.revision});
+    if (counts) root.append(counts);
+  }
   if (data.read_assets) {
     const args={reference:data.domain.reference,project:data.domain.project,revision:data.revision,
       limit:data.read_assets.arguments?.limit ?? 25,offset:0};
@@ -945,7 +1017,8 @@ function render(data) {
   notice();
   root.replaceChildren();
   root.setAttribute("aria-busy", "false");
-  if (data.state === "ontology_graph") graphView(data);
+  if (data.state === "catalog_counts") countsView(data);
+  else if (data.state === "ontology_graph") graphView(data);
   else if (data.state === "catalog_assets") assetsView(data);
   else if (data.state === "ready") ready(data);
   else if (data.state === "native_domain") nativeDomain(data);
