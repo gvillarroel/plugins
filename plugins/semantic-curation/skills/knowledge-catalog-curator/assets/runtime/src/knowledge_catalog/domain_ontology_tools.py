@@ -131,11 +131,13 @@ def _source_passages(store, scope, source, citation_filter, passage_query, offse
         if offset <= matching < offset + limit:
             excerpt_start = max(0, match.start() - 50) if match else 0
             excerpt = text[excerpt_start:excerpt_start + 240]
+            window_start = excerpt_start if match and match.end() > 16000 else 0
             rows.append({"index": index, "locator": locator, "offset": start, "length": len(text),
                          "citation_state": state, "citations_by_kind": dict(counts), "excerpt": excerpt,
                          "excerpt_offset": start + excerpt_start,
                          "read_domain_document": {**owner, "expected_revision": scope["domain_revision"],
-                                                  "offset": start, "limit": min(16000, max(1, len(text)))}})
+                                                  "offset": start + window_start,
+                                                  "limit": min(16000, max(1, len(text) - window_start))}})
         matching += 1
     end = offset + len(rows)
     return {**scope, "part": "passages", "source_id": source_id, "sha256": digest,

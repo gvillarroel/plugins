@@ -231,7 +231,8 @@ def test_source_passages_find_uncited_text_in_the_pinned_document(store):
     first = read(**args, revision=rev1, citation_filter="cited")["rows"][0]
     assert first["citations_by_kind"] == {"concepts": 2, "relations": 1, "observations": 1}
     new_paragraphs = [*original["passages"], {"locator": "p2", "text": "🔍 Retrieval uses a worker."},
-                      {"locator": "p3", "text": "Index RETRIEVAL has a [literal] query."}]
+                      {"locator": "p3", "text": "Index RETRIEVAL has a [literal] query."},
+                      {"locator": "long", "text": "🌐" * 16100 + " search target at the end"}]
     body = "\n\n".join(p["text"] for p in new_paragraphs)
     digest = hashlib.sha256(body.encode()).hexdigest()
     store.semantic._save_web_pages("tools", revision(store), [{**original, "passages": new_paragraphs,
@@ -242,7 +243,7 @@ def test_source_passages_find_uncited_text_in_the_pinned_document(store):
     filters = dict(revision=rev2, citation_filter="uncited", passage_query="retrieval", limit=1)
     front = read(**args, **filters)
     back = read(**args, **filters, offset=front["next_offset"])
-    assert front["passage_coverage"] == {"captured": 3, "cited": 1, "uncited": 2, "unresolved_citations": {}}
+    assert front["passage_coverage"] == {"captured": 4, "cited": 1, "uncited": 3, "unresolved_citations": {}}
     assert front["total"] == back["total"] == 2 and back["next_offset"] is None
     for page, locator in [(front, "p2"), (back, "p3")]:
         row, = page["rows"]
@@ -251,6 +252,10 @@ def test_source_passages_find_uncited_text_in_the_pinned_document(store):
         text = store.semantic.read_domain_document(**row["read_domain_document"])["passages"][0]["text"]
         assert text == body[row["offset"]:row["offset"] + row["length"]] == row["excerpt"]
     assert read(**args, revision=rev2, passage_query="[literal]")["total"] == 1
+    late, = read(**args, revision=rev2, passage_query="search target")["rows"]
+    pin = late["read_domain_document"]
+    assert pin["offset"] == late["excerpt_offset"] > late["offset"] + 16000
+    assert store.semantic.read_domain_document(**pin)["passages"][0]["text"] == late["excerpt"]
     old = read(**args, revision=rev1, passage_query="retrieval")
     assert old["sha256"] == original["sha256"] and old["version_status"] == "historical_verified"
     assert old["total"] == 0 and old["passage_coverage"]["captured"] == 1
