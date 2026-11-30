@@ -50,7 +50,7 @@ class GoogleGroupImport(GoogleImport):
         if saved_uid:
             entries.verify_group(self.session, **scope, entry_group=self.binding, entry_group_uid=saved_uid)
         else:
-            created = entries.ensure_group(self.session, **scope)
+            created = entries.ensure_group(self, **scope)
             saved_uid = self.receipt("entry-group-uid", created["entry_group_uid"])
 
         self.ensure_dataset()
@@ -70,17 +70,10 @@ class GoogleGroupImport(GoogleImport):
         }
         if "published_projection" in self.plan:
             result["published_projection"] = self.plan["published_projection"]
-        result["native_entries"] = entries.sync_native_entries(self.session, receipt=result)
+        result["native_entries"] = entries.sync_native_entries(self, receipt=result)
         verify_group_receipt(result, self.session)
         self.ensure_dataset()
         with self.store._transaction(write=True) as conn:
-            self.current(conn)
-            key = (self.domain["id"], self.binding, "complete/" + result["confirmation"])
-            conn.execute("INSERT OR IGNORE INTO google_import_receipts VALUES (?,?,?,?)",
-                         (*key, json.dumps(result)))
-            saved = conn.execute(
-                "SELECT value FROM google_import_receipts WHERE domain_id=? AND binding=? AND step=?", key
-            ).fetchone()
-            if json.loads(saved[0]) != result:
-                raise CatalogError("Concurrent publication returned a different Google resource identity.")
+            self.completion_owner(conn, result)
+            self.save_completion(conn, result)
         return result

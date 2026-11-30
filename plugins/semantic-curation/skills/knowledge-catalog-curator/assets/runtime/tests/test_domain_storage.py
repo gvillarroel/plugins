@@ -113,3 +113,56 @@ def test_open_domain_cannot_mix_its_revision_with_a_later_publication(workspace,
     assert opened["storage"]["state"] == "workspace_only"
     latest = api["open_domain"]("race")["domain"]
     assert latest["revision"] == latest["storage"]["google_revision"] == 2
+
+
+@pytest.mark.parametrize("mode", ["entry_group", "bound", "new_formal"])
+def test_google_completion_survives_edit_after_final_write(workspace, monkeypatch, mode):
+    from knowledge_catalog.domain_google_import import import_google
+
+    store, api, cloud = workspace
+    did = "proposal"
+    binding = f"projects/{PROJECT}/locations/{REGION}/dataDomains/{did}"
+    if mode == "bound":
+        cloud.domains[binding] = {"name": binding, "uid": "registered-uid"}
+        monkeypatch.setattr(domain_provider, "domain_context", lambda resource: cloud.domains[resource])
+    store.request_domain(did, "Proposal", project=PROJECT, location=REGION,
+                         binding=binding if mode == "bound" else "")
+    writer = domain_tools(DomainStore(store.path))
+    original = domain_google_entries.sync_native_entries
+    def edit_after_verified_index(session, *, receipt):
+        result = original(session, receipt=receipt)
+        writer["domain_action"](did, "add", 1, {"kind": "glossary", "id": "later", "title": "Pending change"})
+        return result
+    monkeypatch.setattr(domain_google_entries, "sync_native_entries", edit_after_verified_index)
+    args = dict(scope_mode="entry_group" if mode == "entry_group" else "data_domain",
+                expected_revision=1, native_entries=True, session=cloud,
+                owner_name="Ana" if mode == "new_formal" else None)
+    preview = import_google(store, did, **args)
+    receipt = import_google(store, did, confirmation=preview["confirmation"], **args)
+    assert receipt["revision"] == 1 and receipt["resource"] == preview["resource"]
+    after = api["open_domain"](did)["domain"]
+    assert after["revision"] == (3 if mode == "new_formal" else 2)
+    assert after["storage"]["state"] == "local_ahead" and after["storage"]["google_revision"] == 1
+    assert api["review_domain_content"](did, after["revision"], status="pending")["total"] >= 1
+    result = api["read_google_domain_content"](did, expected_revision=1, status="pending")
+    assert all(row["label"] != "Pending change" for row in result["rows"])
+    if mode != "entry_group":
+        assert after["binding"] == binding and after["google_uid"] == receipt["uid"]
+
+
+def test_edit_before_native_index_upload_blocks_remaining_google_writes(workspace, monkeypatch):
+    store, api, cloud = workspace
+    did = "unfinished"
+    store.request_domain(did, "Unfinished", project=PROJECT, location=REGION)
+    store.domain_action(did, "add", 1, {"kind": "glossary", "id": "first", "title": "Original term"})
+    original = domain_google_entries.sync_native_entries
+    prior = []
+    def before_index(session, *, receipt):
+        store.domain_action(did, "add", 2, {"kind": "glossary", "id": "second", "title": "Later term"})
+        prior.extend(cloud.calls)
+        return original(session, receipt=receipt)
+    monkeypatch.setattr(domain_google_entries, "sync_native_entries", before_index)
+    with pytest.raises(ValueError, match="revision changed"):
+        publish(api, did, 2)
+    assert prior and all(method == "GET" for method, _ in cloud.calls[len(prior):])
+    assert api["open_domain"](did)["domain"]["storage"]["state"] == "workspace_only"

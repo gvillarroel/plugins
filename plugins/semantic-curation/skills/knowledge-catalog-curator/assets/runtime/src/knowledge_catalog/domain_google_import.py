@@ -91,11 +91,41 @@ class GoogleImport:
         if not domain_create.can_create(self.store.path.parent, self.project, self.location):
             raise ValueError("Writes are disabled for this project and location.")
 
-    def call(self, step, *, missing=False, content=None):
-        if step["method"] != "GET":
+    def completion_owner(self, conn, result):
+        """Recheck local ownership after Google verified the immutable revision."""
+        current = self.store._summary(conn, self.domain["id"])
+        if ((current["project"], current["location"]) != (self.project, self.location)
+                or current["revision"] < self.domain["revision"]):
+            raise CatalogError("The domain home or its revision history changed during publication.")
+        original_identity = self.domain["binding"], self.domain["google_uid"]
+        current_identity = current["binding"], current["google_uid"]
+        confirmed_identity = result.get("binding"), result.get("uid")
+        if current_identity != original_identity and current_identity != confirmed_identity:
+            raise CatalogError("The Google identity changed during publication.")
+        if (result["scope_mode"] == "data_domain" and not current["binding"] and
+                (current["parent_id"], current["parent_binding"]) !=
+                (self.domain["parent_id"], self.domain["parent_binding"])):
+            raise CatalogError("The parent domain changed while its Google binding was being created.")
+        return current
+
+    def save_completion(self, conn, result):
+        key = (self.domain["id"], self.binding, "complete/" + result["confirmation"])
+        conn.execute("INSERT OR IGNORE INTO google_import_receipts VALUES (?,?,?,?)", (*key, json.dumps(result)))
+        saved = conn.execute(
+            "SELECT value FROM google_import_receipts WHERE domain_id=? AND binding=? AND step=?", key
+        ).fetchone()
+        if {**json.loads(saved[0]), "mode": "published"} != result:
+            raise CatalogError("Concurrent publication returned a different Google resource identity.")
+
+    def request(self, method, url, **kwargs):
+        """Guard every Google mutation, including writes issued by the native index helper."""
+        if method != "GET":
             with self.store._transaction() as conn:
                 self.current(conn)
-        return google_request(self.session, step, missing=missing, content=content)
+        return self.session.request(method, url, **kwargs)
+
+    def call(self, step, *, missing=False, content=None):
+        return google_request(self, step, missing=missing, content=content)
 
     def get(self, url, *, missing=False):
         return self.call({"method": "GET", "url": url}, missing=missing)
@@ -353,10 +383,10 @@ class GoogleImport:
         if self.plan.get("nativeEntries"):
             from .domain_google_entries import sync_native_entries
 
-            result["native_entries"] = sync_native_entries(self.session, receipt=result)
+            result["native_entries"] = sync_native_entries(self, receipt=result)
         with self.store._transaction(write=True) as conn:
-            self.current(conn)
-            if not self.domain["binding"]:
+            current = self.completion_owner(conn, result)
+            if not current["binding"]:
                 # Only this edge is transferred. Existing children stay attached to the same editorial ID.
                 conn.execute("DELETE FROM editorial_hierarchy WHERE domain_id=?", (self.domain["id"],))
                 conn.execute("INSERT INTO google_identities VALUES (?,?)", (self.domain["id"], remote["uid"]))
@@ -368,7 +398,7 @@ class GoogleImport:
                         self.canonical(remote.get("parentDataDomain", "")),
                     ),
                 )
-                rev = self.domain["revision"] + 1
+                rev = current["revision"] + 1
                 conn.execute(
                     "UPDATE domains SET binding=?, revision=?, status='draft' WHERE id=?",
                     (self.binding, rev, self.domain["id"]),
@@ -380,15 +410,7 @@ class GoogleImport:
                     "google-import",
                     "Verified the Google binding for the published revision.",
                 )
-            conn.execute(
-                "INSERT OR IGNORE INTO google_import_receipts VALUES (?,?,?,?)",
-                (
-                    self.domain["id"],
-                    self.binding,
-                    "complete/" + self.plan["confirmation"],
-                    json.dumps(result),
-                ),
-            )
+            self.save_completion(conn, result)
         return result
 
     def run(self):
