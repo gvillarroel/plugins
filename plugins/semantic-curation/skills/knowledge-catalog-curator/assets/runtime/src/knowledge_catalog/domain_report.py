@@ -47,6 +47,11 @@ PALE = "#f7f7f7"
 FONT = "KCReportOpenSans"
 BOLD = "KCReportOpenSansBold"
 ARROWS = "KCReportArrows"
+MATH = "KCReportMath"
+INLINE_SYMBOLS = str.maketrans({
+    "→": f'<font name="{ARROWS}">&#8594;</font>',
+    **{c: f'<font name="{MATH}">&#{ord(c)};</font>' for c in "\u2061⋅⋯"},
+})
 LEFT = 44
 PAGE_W, PAGE_H = A4
 GROUPS = {
@@ -66,6 +71,7 @@ def _register_fonts():
         pdfmetrics.registerFont(TTFont(FONT, str(folder / "open-sans-regular.ttf")))
         pdfmetrics.registerFont(TTFont(BOLD, str(folder / "open-sans-bold.ttf")))
         pdfmetrics.registerFont(TTFont(ARROWS, str(folder / "space-grotesk-arrows.ttf")))
+        pdfmetrics.registerFont(TTFont(MATH, str(folder / "dejavu-sans-math-symbols.ttf")))
 
 
 def _text(value):
@@ -79,9 +85,9 @@ def _count_label(count, singular, plural=None):
 
 def _markup(value):
     text = escape(_text(value)).replace("\r\n", "\n").replace("\n", "<br/>")
-    # Open Sans lacks the arrow. Embed a Space Grotesk subset so offline
-    # viewers can draw the glyph and extract the original Unicode text.
-    return text.replace("→", f'<font name="{ARROWS}">&#8594;</font>')
+    # Embedded subsets preserve the original code points in text and citations,
+    # including the zero-width mathematical function application character.
+    return text.translate(INLINE_SYMBOLS)
 
 
 def _http(value):

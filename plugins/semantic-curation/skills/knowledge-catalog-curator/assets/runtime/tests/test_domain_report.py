@@ -25,6 +25,27 @@ def record(kind, id_, title, **fields):
     return {"domain_id": "tools", "kind": kind, "id": id_, "title": title, **fields}
 
 
+@pytest.mark.parametrize("edition", ["approved", "pending_changes"])
+def test_quoted_math_operators_survive_pdf_extraction(edition):
+    from reportlab.pdfbase import pdfmetrics
+    from knowledge_catalog.domain_report import MATH
+
+    quote = "The study gives f\u2061(x) = x⋅y⋯z."
+    url = "https://example.org/paper"
+    data = snapshot([
+        record("source", "paper", "Research article", reference=url, document={"url": url, "sha256": "a" * 64}),
+        record("context", "method", "Study method", description="The authors record a product.",
+               evidence=dict(source_id="paper", sha256="a" * 64, locator="Methods", quote=quote)),
+    ])
+    selected = approved_fixture(data) if edition == "approved" else data
+    doc = PdfReader(BytesIO(build_domain_report(selected, approval_filter=edition)))
+    text = "\n".join(page.extract_text() for page in doc.pages)
+    assert quote in text and "\x00" not in text
+    face = pdfmetrics.getFont(MATH).face
+    assert face.charWidths[0x2061] == 0
+    assert all(face.charToGlyph[c] != 0 and face.charWidths[c] > 0 for c in (0x22C5, 0x22EF))
+
+
 def approved_fixture(data, pending=()):
     from knowledge_catalog.domain_approval import _summary, content_review
 
