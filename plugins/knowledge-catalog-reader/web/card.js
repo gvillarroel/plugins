@@ -999,8 +999,20 @@ function ready(data) {
     const browse=detailButton("Browse catalog assets",assetsTool,data.read_assets,args);
     if (browse) root.append(browse);
   }
+  if (google && data.backend === "gcloud" && data.filters.kind !== "analysis") {
+    const graphs = el("nav", null, "controls");
+    graphs.setAttribute("aria-label", "Ontology graph views");
+    for (const [status, label] of [["approved","Approved ontology graphs"],["pending","Pending ontology graphs"]]) {
+      const args = pinned(data,{kind:"analysis",status,offset:0,limit:25});
+      const button = action(label, () => request(read,args,null,null,button));
+      graphs.append(button);
+    }
+    root.append(graphs);
+  }
   const section = el("section"), bar = el("div", null, "controls");
-  const kind = data.filters.kind === "all" ? "Records" : data.filters.kind[0].toUpperCase() + data.filters.kind.slice(1) + " records";
+  const graphList = google && data.filters.kind === "analysis";
+  const kind = graphList ? "Ontology analyses" : data.filters.kind === "all" ? "Records"
+    : data.filters.kind[0].toUpperCase() + data.filters.kind.slice(1) + " records";
   bar.append(el("h2", kind));
   const label = el("label", "Approval"), filter = el("select");
   filter.id = "approval";
@@ -1022,14 +1034,19 @@ function ready(data) {
             ({added:"Addition",modified:"Edit",deleted:"Removal"}[record.change] || record.change), "muted"));
           row.append(el("code", record.content_key));
           if (data.origin === "google_snapshot" && record.read_record?.tool === recordTool) row.append(recordControl(record));
-          if (data.origin === "google_snapshot" && record.read_graph) {
+          if (data.origin === "google_snapshot" && record.read_graph && !graphList) {
             const graph=detailButton("Open ontology graph",graphTool,record.read_graph,recordArguments(data,record));
             if (graph) row.append(graph);
           }
           row.append(citations(record));
         }
       });
-      item.append(row); list.append(item);
+      item.append(row);
+      if (graphList && record.read_graph) {
+        const button = detailButton("Open ontology graph",graphTool,record.read_graph,recordArguments(data,record));
+        if (button) item.append(button);
+      }
+      list.append(item);
     }
     section.append(list);
   }

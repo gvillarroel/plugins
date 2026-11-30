@@ -109,6 +109,8 @@ Follow a Google record's `read_record` call to retrieve its definition, relation
 
 To inspect a domain's ontology in the conversation, ask “Show the pending ontology graph for `@knowledge-catalog` and select a concept to explain its relationships.” The Reader locates the topic with `kind="analysis"` and follows its `read_graph` call. The result identifies the source table, domain revision, analysis digest and editorial state. The approval label applies to the selected analysis record. A question about an individual definition uses that definition's own record and approval state.
 
+In a published domain's card, choose **Approved ontology graphs** or **Pending ontology graphs**, then **Open ontology graph** on the analysis you want to inspect. You can open pending analyses from an empty approved view. Each choice retains the same project, region and revision.
+
 To locate data for another application, ask “List the BigQuery tables in this domain and show which one filters by approval status.” The gcloud connection verifies the dataset and returns its current table inventory. Use `editorial_content_v1` for approval-filtered records. Open a table's `metadata_endpoint` to read its Google schema or `console_url` to inspect it in the console.
 
 Ask “How many glossary entries and context items are pending in each domain?” to compare two revisions. Read the counts separately with each fully qualified reference. The card distinguishes approved versions, proposed changes and the inventory after acceptance. Categories count editorial records. A topic's analysis record opens the RDF graph, whose own summary counts connected concepts and witnessed relationships.

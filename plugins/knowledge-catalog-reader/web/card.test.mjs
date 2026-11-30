@@ -480,6 +480,27 @@ function assetPage(offset=0) {
 const analysisRow={...entry,label:"Field science analysis",content_key:analysis,category:"analysis",
   read_graph:{tool:"read_catalog_graph",arguments:graphArgs,server:"knowledge-catalog-reader"}};
 
+test("the empty approved landing page opens pending ontology graphs by explicit request",async t=>{
+  const landing={...approved,domain:home,backend:"gcloud"};
+  const pending={...first,domain:home,backend:"gcloud",limit:25,total:1,next_offset:null,next_page:null,
+    filters:{kind:"analysis",status:"pending"},records:[analysisRow]};
+  const {frame,requests}=await mount(t,landing,{reference:home.reference},({name})=>name==="read_catalog_graph" ? graphFixture() : pending);
+  const pendingButton=frame.getByRole("button",{name:"Pending ontology graphs"});
+  assert.equal(requests.length,0);
+  await pendingButton.click();
+  await frame.getByRole("heading",{name:"Ontology analyses"}).waitFor();
+  assert.equal(await frame.getByLabel("Approval").inputValue(),"pending");
+  assert.deepEqual(requests[0].arguments,{...scope,origin:"google",status:"pending",kind:"analysis",limit:25,offset:0});
+  const open=frame.getByRole("button",{name:"Open ontology graph"});
+  await open.click();
+  await frame.locator("svg.kc-graph").waitFor();
+  assert.deepEqual(requests[1].arguments,graphArgs);
+  await frame.getByRole("button",{name:"Back to records"}).click();
+  assert.ok(await open.evaluate(node=>document.activeElement===node));
+  await frame.getByRole("button",{name:"Back to records"}).click();
+  assert.ok(await pendingButton.evaluate(node=>document.activeElement===node));
+});
+
 test("the analysis row opens its directed ontology, preserves each edge and returns to the exact record",async t=>{
   const {frame,requests}=await mount(t,{...first,domain:home,records:[analysisRow]},{reference:home.reference},()=>graphFixture());
   await frame.getByText(analysisRow.label,{exact:true}).click();
