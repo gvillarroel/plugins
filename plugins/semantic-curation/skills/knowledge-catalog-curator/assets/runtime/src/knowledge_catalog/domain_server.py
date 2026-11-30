@@ -29,6 +29,7 @@ RESOURCE = f"ui://kc/domain-workspace-{__version__}.html"
 LEGACY_RESOURCE = "ui://kc/domain-workspace.html"
 # Saved conversations keep the exact resource URI that their tool call advertised.
 SAVED_WORKSPACES = {
+    "ui://kc/domain-workspace-0.39.0.html",
     "ui://kc/domain-workspace-0.36.2.html",
     "ui://kc/domain-workspace-0.36.1.html",
     "ui://kc/domain-workspace-0.36.0.html",
@@ -276,13 +277,13 @@ def domain_tools(store, *, local_project_discovery=True):
         """Read Google Data Domain headers for one project/location using the server's Google identity."""
         return store.execute("list_google_domains", dict(project=project, location=location))
 
-    def google_mcp_status() -> dict[str, Any]:
-        """Check Google's public Knowledge Catalog MCP tool directory and return the configured project/region."""
-        return store.execute("google_mcp_status", {})
+    def google_mcp_status(transport: Literal["rest", "managed_mcp"] = "rest") -> dict[str, Any]:
+        """Check Google REST discovery or explicitly select the managed MCP. Return the configured project and region."""
+        return store.execute("google_mcp_status", {"transport": transport})
 
-    def google_mcp_entry(domain_id: str, source_id: str) -> dict[str, Any]:
-        """Fetch a synchronized source's current metadata via Google's managed MCP after checking its domain."""
-        return store.execute("google_mcp_entry", dict(domain_id=domain_id, source_id=source_id))
+    def google_mcp_entry(domain_id: str, source_id: str, transport: Literal["rest", "managed_mcp"] = "rest") -> dict[str, Any]:
+        """Read current Google entry metadata after checking domain membership. Uses REST unless managed_mcp is selected."""
+        return store.execute("google_mcp_entry", dict(domain_id=domain_id, source_id=source_id, transport=transport))
 
     def read_google_domain_content(domain_id: str, expected_revision: StrictInt | None = None, receipt: dict | None = None,
                                    status: Literal["all", "approved", "pending"] = "all", kind: str = "all",

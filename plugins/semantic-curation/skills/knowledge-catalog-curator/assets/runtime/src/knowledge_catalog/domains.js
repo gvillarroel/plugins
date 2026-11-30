@@ -2404,9 +2404,10 @@
               source_id: item.id,
             }),
           ),
-          button("Look up via MCP", () =>
+          button("Read Google entry", () =>
             queryTool("Google Knowledge Catalog entry", "google_mcp_entry", {
               source_id: item.id,
+              transport: "rest",
             }),
           ),
         );
@@ -2913,7 +2914,7 @@
   function googleDirectory(onSelect, manage = false) {
     const box = el("div", "fields");
     const result = el("div", "fields");
-    const status = el("p", "details", "Checking the Google MCP connection…");
+    const status = el("p", "details", "Checking the Google Knowledge Catalog API…");
     status.setAttribute("role", "status");
     result.setAttribute("aria-live", "polite");
     const project = field("_project", "Google Cloud project");
@@ -2977,8 +2978,8 @@
         if (!projectInput.dataset.edited) projectInput.value = info.project || "";
         if (!locationInput.dataset.edited) locationInput.value = info.location || "us-central1";
         const auth = { gcloud: "gcloud", adc: "Application Default Credentials (ADC)" };
-        status.textContent = (info.reachable ? "Google MCP is available" :
-          (info.message || "Google MCP is unavailable")) +
+        status.textContent = (info.reachable && info.tools?.includes("entries.get") ? "Google Knowledge Catalog REST API is available" :
+          (info.message || "Google catalog connection status is unavailable")) +
           (auth[info.auth_mode] ? " · Authentication via " + auth[info.auth_mode] : "");
       } catch (err) {
         if (!locationInput.dataset.edited) locationInput.value = "us-central1";
@@ -3449,6 +3450,10 @@
       });
     } else {
       const v = result.context || result.entry || result;
+      if (result.entry && ["rest", "managed_mcp"].includes(result.transport)) {
+        const provider = result.transport === "rest" ? "Google Knowledge Catalog REST API" : "Google managed MCP";
+        body.append(el("p", "details", provider + " · " + result.endpoint));
+      }
       if (v.title) body.append(el("h3", "", v.title));
       if (v.description) body.append(el("p", "details", v.description));
       body.append(el("pre", "", JSON.stringify(v, null, 2)));

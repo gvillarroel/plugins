@@ -115,6 +115,9 @@ async def check_protocol(reader, writer):
         assert tools["read_google_domain_content"].annotations.readOnlyHint
         assert tools["read_google_domain_content"].annotations.openWorldHint
         assert set(tools["google_mcp_entry"].inputSchema["required"]) == {"domain_id", "source_id"}
+        for tool in ("google_mcp_entry", "google_mcp_status"):
+            transport = tools[tool].inputSchema["properties"]["transport"]
+            assert transport["default"] == "rest" and transport["enum"] == ["rest", "managed_mcp"]
         assert not tools["create_google_domain"].annotations.readOnlyHint
         assert not tools["create_google_domain"].annotations.destructiveHint
         assert tools["google_domain_creation_status"].annotations.readOnlyHint

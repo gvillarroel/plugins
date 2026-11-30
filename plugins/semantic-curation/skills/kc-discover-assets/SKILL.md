@@ -13,6 +13,8 @@ metadata:
 
 ## Knowledge Catalog domain scope
 
+The current Google metadata path uses the server's gcloud or ADC credentials. Call `google_mcp_entry(domain_id, source_id)` for a synchronized entry and `domain_context(domain_id, source_id)` for its schema and context. Both use authenticated Google REST reads after checking membership. In the provider workflow below, translate `search_entries` into `searchEntries` with the selected DataDomain in `contexts`. Read only an exact member from that search. The managed MCP transport is optional.
+
 Select the domain with `open_domain(domain_id)` and record its ID, binding and revision. When working in a materialized workspace, check `.knowledge-catalog/scope.json` with `python -m knowledge_catalog.domain_skills verify .`. Use the domain's inventory and Google lookup tools to discover assets and resolve their catalog entries. Confirm each linked entry's membership before inspecting it. Limit every search variation and fallback in the procedure below to that same domain. If a provider tool cannot enforce the boundary, use scoped catalog operations or the saved domain snapshot. Keep an empty result visible when the domain has no verified match.
 
 Adapted for the Semantic Curation plugin from Google's Data Agent Kit at [716f429da267](https://github.com/GoogleCloudPlatform/data-agent-kit-plugin/tree/716f429da2671acbb1faaa3944948ff9e86c5cd4/skills/discover-assets). The entry point adds domain-scoped routing and local attribution. [Apache License 2.0](LICENSE)

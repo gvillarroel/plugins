@@ -1,4 +1,4 @@
-"""Read a domain member using Google's managed Knowledge Catalog MCP endpoint."""
+"""Read a verified domain member through the Google REST API or its managed MCP."""
 
 from __future__ import annotations
 
@@ -8,11 +8,18 @@ import os
 import requests
 
 from . import domain_provider as google
-from .gcp import CatalogError
+from .gcp import API_ROOT, CatalogError
 from .workflow import Workflow
 
 ENDPOINT = "https://dataplex.googleapis.com/mcp"
 PROTOCOL = "2026-07-28"
+DISCOVERY = "https://dataplex.googleapis.com/$discovery/rest"
+
+
+def endpoint(transport):
+    if transport not in ("rest", "managed_mcp"):
+        raise ValueError("Choose rest or managed_mcp as the Google transport.")
+    return API_ROOT.rstrip("/") if transport == "rest" else ENDPOINT
 
 
 def _rpc(session, method, params):
@@ -72,8 +79,23 @@ def _lookup_available(session):
         seen.add(cursor)
 
 
-def status(home):
+def _rest_available(session):
+    path = "resources/projects/resources/locations/resources/entryGroups/resources/entries/methods/get/id"
+    try:
+        response = session.get(DISCOVERY, params={"version": "v1"}, timeout=20, allow_redirects=False)
+        if response.status_code != 200:
+            raise CatalogError(f"Google REST discovery returned HTTP {response.status_code}.")
+        data = response.json()
+    except (requests.RequestException, ValueError) as error:
+        raise CatalogError("Google REST discovery did not return a readable API description.") from error
+    for key in path.split("/"):
+        data = data.get(key) if isinstance(data, dict) else None
+    return data == "dataplex.projects.locations.entryGroups.entries.get"
+
+
+def status(home, transport="rest"):
     """Public tool discovery and local defaults. IAM is checked by authenticated catalog reads."""
+    target = endpoint(transport)
     notes = []
     config = {}
     if (home / "config.json").is_file():
@@ -94,25 +116,29 @@ def status(home):
             project = google.gcloud_project()
     except CatalogError as error:
         notes.append(str(error))
+    direct = transport == "rest"
+    lookup = "entries.get" if direct else "lookup_entry"
+    service = "Google Knowledge Catalog REST API" if direct else "Google MCP"
     supported = []
     try:
         with requests.Session() as public:
-            if _lookup_available(public):
-                supported.append("lookup_entry")
+            if (_rest_available(public) if direct else _lookup_available(public)):
+                supported.append(lookup)
         reachable = True
         if not supported:
-            notes.append("Google MCP does not advertise lookup_entry.")
+            notes.append(f"{service} does not advertise {lookup}.")
     except CatalogError as error:
         reachable = False
         notes.append(str(error))
     return {
-        "endpoint": ENDPOINT,
+        "endpoint": target,
+        "transport": transport,
         "reachable": reachable,
         "tools": supported,
         "auth_mode": auth,
         "project": project,
         "location": location,
-        "message": " ".join(notes) or "Google MCP responded. Reading a catalog entry verifies catalog access.",
+        "message": " ".join(notes) or f"{service} responded. Reading a catalog entry verifies catalog access.",
     }
 
 
@@ -132,17 +158,28 @@ def _entry_payload(result):
     return entry
 
 
-def lookup_member(binding, reference):
+def lookup_member(binding, reference, transport="rest"):
+    endpoint(transport)
     project = google.validate_binding(binding).split("/")[1]
     with google.google_session(project) as session:
-        # The managed search_entries tool only scopes by project/organization. Membership
-        # is established by the DataDomain contexts filter before any dedicated MCP lookup.
+        # A domain can contain an entry in another project. Only a contexts-scoped
+        # search on the home project establishes membership before the entry GET.
         google._members(binding, [reference], session)
-        location = google._entry_parts(reference)[2]
-        args = {"projectId": project, "location": location, "entry": reference, "view": "BASIC"}
-        entry = _entry_payload(_rpc(session, "tools/call", {"name": "lookup_entry", "arguments": args}))
+        entry_project, location, _, _ = google._entry_parts(reference).groups()
+        if transport == "rest":
+            client = google._DomainClient(entry_project, location, session=session)
+            entry = client._request(
+                "GET", reference,
+                params={
+                    "view": "BASIC",
+                    "fields": "name,entryType,fullyQualifiedName,createTime,updateTime,entrySource(displayName,description,system)",
+                },
+            )
+        else:
+            args = {"projectId": project, "location": location, "entry": reference, "view": "BASIC"}
+            entry = _entry_payload(_rpc(session, "tools/call", {"name": "lookup_entry", "arguments": args}))
     if entry.get("name") != reference:
-        raise CatalogError("Google MCP returned a different entry than the one you selected.")
+        raise CatalogError("Google returned a different entry than the one you selected.")
     details = {
         key: entry[key]
         for key in ("name", "entryType", "fullyQualifiedName", "createTime", "updateTime")

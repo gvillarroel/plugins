@@ -205,8 +205,14 @@ try {
     if (params.name === "google_mcp_status") {
       return {
         content: [],
-        structuredContent: { reachable: true, project, location: "us-east4", auth_mode: "gcloud" },
+        structuredContent: { reachable: true, project, location: "us-east4", auth_mode: "gcloud", tools: ["entries.get"], transport: "rest" },
       };
+    }
+    if (params.name === "google_mcp_entry") {
+      assert.deepEqual(params.arguments, {domain_id: "soporte", source_id: "verified-google", transport: "rest"});
+      return { content: [], structuredContent: {domain: support.domain, source_id: "verified-google",
+        transport: "rest", endpoint: "https://dataplex.googleapis.com/v1",
+        entry: {displayName: "Published warehouse", description: "Scoped source metadata."}}};
     }
     if (params.name === "list_google_domains") {
       searched.push(params.arguments);
@@ -356,6 +362,16 @@ try {
   await comparisonDialog.getByRole("button", { name: "Back to comparison" }).click();
   assert.equal(await comparisonDialog.getByLabel("Feature").inputValue(), "local");
   await comparisonDialog.getByRole("button", { name: "Close" }).click();
+  await page.evaluate((value) => window.deliverCatalogResult(value), {
+    content: [], structuredContent: {domain: support.domain, items: [...support.items,
+      scoped("verified-google", "Published warehouse", {kind: "source", origin: "google", subtype: "BigQuery"})]},
+  });
+  await app.locator("#tabs").getByRole("button", {name: "Sources", exact: true}).click();
+  await app.getByRole("button", {name: "Read Google entry", exact: true}).click();
+  const entryDetails = app.getByRole("dialog", {name: "Google Knowledge Catalog entry"});
+  await entryDetails.getByText("Scoped source metadata.", {exact: true}).waitFor();
+  await entryDetails.getByText("Google Knowledge Catalog REST API · https://dataplex.googleapis.com/v1", {exact: true}).waitFor();
+  await entryDetails.getByRole("button", {name: "Close", exact: true}).click();
   for (const scopedDomain of [support, sales]) {
     await select(scopedDomain.domain.title);
     const record = scopedDomain.items.find(item => item.kind === "glossary" && item.id === "cliente");
@@ -514,7 +530,7 @@ try {
   await app.getByText(supportSourceLabel, { exact: true }).waitFor();
   const openDirectory = async () => {
     await app.getByRole("button", { name: "Google Cloud", exact: true }).click();
-    await dialog.getByText("Google MCP is available · Authentication via gcloud").waitFor();
+    await dialog.getByText("Google Knowledge Catalog REST API is available · Authentication via gcloud").waitFor();
     assert.equal(await dialog.getByLabel("Google Cloud project").inputValue(), project);
     assert.equal(await dialog.getByLabel("Region", { exact: true }).inputValue(), "us-east4");
   };
@@ -591,7 +607,7 @@ try {
   assert.equal(await refresh.count(), 0);
   assert.deepEqual(statusCalls, [{ project, location: region, operation: creationPath }]);
   await dialog.getByRole("button", { name: "Back to directory" }).click();
-  await dialog.getByText("Google MCP is available · Authentication via gcloud").waitFor();
+  await dialog.getByText("Google Knowledge Catalog REST API is available · Authentication via gcloud").waitFor();
   await openWritableRegion();
   await reopen.click();
   await dialog.getByText("Domain created", { exact: true }).waitFor();

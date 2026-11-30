@@ -511,17 +511,23 @@ class DomainStore:
             context = google.asset_context(domain["binding"], refs[0])
         return {"domain": domain, "context": context}
 
-    def google_mcp_status(self):
-        return domain_mcp.status(self.path.parent)
+    def google_mcp_status(self, transport="rest"):
+        return domain_mcp.status(self.path.parent, transport)
 
-    def google_mcp_entry(self, domain_id, source_id):
+    def google_mcp_entry(self, domain_id, source_id, transport="rest"):
+        target = domain_mcp.endpoint(transport)
         domain, refs, _ = self._bound(domain_id, [source_id])
-        entry = domain_mcp.lookup_member(domain["binding"], refs[0])
-        return {"domain": domain, "source_id": source_id, "entry": entry, "endpoint": domain_mcp.ENDPOINT}
+        entry = domain_mcp.lookup_member(domain["binding"], refs[0], transport)
+        return {"domain": domain, "source_id": source_id, "entry": entry, "endpoint": target,
+                "transport": transport, "origin": "google_catalog_rest" if transport == "rest" else "google_managed_mcp"}
 
     def prepare_catalog_skill(self, domain_id, capability_id, source_ids=None):
         domain, refs, _ = self._bound(domain_id, [] if source_ids is None else source_ids)
         handoff = google.skill_handoff(domain["binding"], capability_id, references=refs)
+        handoff["source_reads"] = [
+            {"tool": "google_mcp_entry", "arguments": {"domain_id": domain_id, "source_id": item, "transport": "rest"}}
+            for item in dict.fromkeys(source_ids or [])
+        ]
         if capability_id in {"discover-assets", "curate-context"}:
             handoff["plugin_skill"] = f"kc-{capability_id}"
             handoff["skill_resource"] = f"kc://skills/kc-{capability_id}/SKILL.md"

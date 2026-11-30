@@ -16,8 +16,9 @@ The English domain workspace renders as an MCP App inside Claude and ChatGPT.
 Codex and Claude Code can also call its tools. An OAuth-protected HTTP adapter
 serves the component to remote MCP Apps clients. The inline Google Cloud control
 reads the regional directory with the active gcloud identity or ADC. For each
-verified domain member it can retrieve the current entry from Google's managed
-Knowledge Catalog MCP. An explicitly permitted project and location can also
+verified domain member it reads current metadata directly from the Knowledge Catalog
+REST API. The tool returns its endpoint and transport. To choose Google's managed
+MCP explicitly, use `google_mcp_entry` with `transport="managed_mcp"`. An explicitly permitted project and location can also
 create a Google DataDomain and track the returned long-running operation.
 Use `kc domains --help` for the workspace CLI and
 `python -I -m knowledge_catalog.domain_server --help` for its transports.

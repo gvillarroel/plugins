@@ -155,6 +155,11 @@ def test_handoffs_bind_verified_assets_and_do_not_start_jobs():
         c["url"].startswith("https://") and c["can_prepare"] == (c["mode"] == "handoff") for c in capabilities
     )
     toolset = {name for c in capabilities for name in c["tools"]}
+    assert next(c for c in capabilities if c["id"] == "google-mcp-entry")["tools"] == ["entries.get"]
+    reads = {c["id"]: c.get("read_api") for c in capabilities}
+    assert reads["remote-mcp"]["methods"] == reads["discover-assets"]["methods"]
+    assert reads["data-products-mcp"]["methods"] == reads["data-products"]["methods"]
+    assert reads["lineage-mcp"]["service"] == "datalineage.googleapis.com"
     assert {
         "lookup_entry",
         "generate_data_insights",
@@ -170,6 +175,7 @@ def test_handoffs_bind_verified_assets_and_do_not_start_jobs():
             result = dp.skill_handoff(SALES, capability["id"], references=[ENTRY], session=session)
             assert result["references"] == [ENTRY] and result["status"] == "prepared"
             assert result["binding"] == SALES and SALES in result["instructions"]
+            assert result.get("read_api") == capability.get("read_api")
             assert len(session.calls) == 1 and session.calls[0][1] == SEARCH
     with pytest.raises(ValueError):
         dp.skill_handoff(SALES, "curate-context", references=[ANOTHER], session=Queue({"results": [hit()]}))

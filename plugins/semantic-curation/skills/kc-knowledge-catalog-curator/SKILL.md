@@ -43,8 +43,10 @@ explicit ID, and keep that ID on every subsequent read and edit. Read
 portable domain plugin. See [host setup](references/domain-hosts.md) for the
 local Codex or Claude Code plugin and the remote ChatGPT or Claude connection.
 The Google Cloud control uses gcloud or ADC on the server. Discover domains by
-project and region. Read synchronized source metadata through Google's remote
-MCP with `google_mcp_entry`, which rechecks domain membership. Creating a live
+project and region. Read a synchronized source with `google_mcp_entry(domain_id, source_id)`.
+The server checks the Google domain UID, confirms the exact entry through a domain-scoped search
+and calls the Knowledge Catalog REST API. The result identifies its transport and endpoint.
+Select `transport="managed_mcp"` to use Google's managed lookup explicitly. Creating a live
 Google domain requires writes enabled for the selected project and region.
 
 For a graph request, render the native card with `open_domain` or `list_domains`.

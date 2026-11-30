@@ -79,7 +79,7 @@ def _entrypoint(skill, scope):
         task = (
             "Search the local inventory with `python -m knowledge_catalog.domain_skills search . QUERY`. "
             "Read a source with `python -m knowledge_catalog.domain_skills show . source ITEM_ID`. "
-            "For current metadata use the domain explorer's sync and domain_context tools with the fixed "
+            "For current Google REST metadata use the domain explorer's google_mcp_entry and domain_context tools with the fixed "
             f"domain_id `{identifier}` and the registered source id. Apply Google's rules-first and "
             "schema verification workflow to these selected entries. Treat empty results as empty."
         )

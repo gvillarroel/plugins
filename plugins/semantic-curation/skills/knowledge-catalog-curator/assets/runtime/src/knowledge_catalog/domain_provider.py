@@ -424,13 +424,13 @@ def capabilities() -> list[dict]:
     )
     add(
         "google-mcp-entry",
-        "Source details from Google MCP",
+        "Google entry metadata",
         "GA",
         "live",
         "Codex / Cloud",
-        "reference/mcp/tools_list/lookup_entry",
-        "In Sources, open the MCP details for a synchronized entry to read its current metadata.",
-        ("lookup_entry",),
+        "reference/rest/v1/projects.locations.entryGroups.entries/get",
+        "Read a synchronized entry through the Google REST API after checking its domain membership.",
+        ("entries.get",),
     )
     add(
         "knowledge-catalog-discovery",
@@ -495,7 +495,7 @@ def capabilities() -> list[dict]:
         "handoff",
         "Cloud",
         "use-remote-mcp",
-        "Query Google’s managed server. Its lookup_context operation is in Preview.",
+        "Use the optional managed server for search and lookup. Its lookup_context operation is in Preview.",
         ("search_entries", "lookup_entry", "lookup_context"),
     )
     add(
@@ -655,6 +655,21 @@ def capabilities() -> list[dict]:
         "The kc CLI analyzes documents and tables, compares concepts, validates RDF and exports revisions.",
         ("analyze", "review", "history", "diff", "export", "plan"),
     )
+    # Managed services and external toolboxes are possible operators. Publish the corresponding
+    # Google API reads explicitly so a client can use its own authenticated REST session.
+    for row in result:
+        key = row["id"]
+        if key in {"remote-mcp", "knowledge-catalog-discovery", "discover-assets", "curate-context"}:
+            row["read_api"] = {"service": "dataplex.googleapis.com",
+                               "methods": ["projects.locations.searchEntries",
+                                           "projects.locations.entryGroups.entries.get", "projects.locations.lookupContext"]}
+        elif key in {"data-products", "data-products-mcp"}:
+            row["read_api"] = {"service": "dataplex.googleapis.com",
+                               "methods": ["projects.locations.dataProducts.get",
+                                           "projects.locations.dataProducts.dataAssets.get"]}
+        elif key in {"lineage", "lineage-mcp"}:
+            row["read_api"] = {"service": "datalineage.googleapis.com",
+                               "methods": ["projects.locations.searchLinks"]}
     return result
 
 
@@ -674,6 +689,8 @@ def skill_handoff(
         capability["description"],
         "Start with the selected references. To expand the selection, "
         "verify each entry’s membership using searchEntries with contexts set to this domain.",
+        "Read a synchronized source's current metadata through the domain-scoped Google REST lookup. "
+        "For related assets, repeat the membership check for each exact reference before reading or showing it.",
     ]
     if capability_id in {"curate-context", "knowledge-studio", "enrichment-tasks"}:
         instructions.append(
@@ -705,6 +722,7 @@ def skill_handoff(
         "binding": binding,
         "capability_id": capability_id,
         **{key: capability[key] for key in ("title", "stage", "host", "url", "tools")},
+        **({"read_api": capability["read_api"]} if "read_api" in capability else {}),
         "references": [row["reference"] for row in selected],
         "instructions": " ".join(instructions),
     }
