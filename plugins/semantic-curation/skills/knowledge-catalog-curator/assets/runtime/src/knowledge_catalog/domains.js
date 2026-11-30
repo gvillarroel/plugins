@@ -422,15 +422,108 @@
       if (ticket === model.epoch) setBusy(false);
     }
   }
-  async function refresh(initial) {
+  async function presentOntologyArchive(initial,input) {
+    const d=current()?.domain;
+    if (!d || input?.domain_id!==d.id || !input.topic_id || !Number.isSafeInteger(input.expected_revision) ||
+        !["workspace","google"].includes(input.source || "workspace"))
+      return message("Reopen the ontology export with its domain, topic and revision.",true);
+    const revision=input.expected_revision, google=input.source==="google", docs=input.include_documents===true;
+    const topic=current().ontology_topics?.find(t=>t.topic_id===input.topic_id);
+    const active=()=>current()?.domain.id===d.id && current().domain.revision===d.revision;
+    const matches=file=>file.domain_id===d.id && file.topic_id===input.topic_id && file.revision===revision &&
+      Boolean(file.includes_documents)===docs && file.content_type==="application/zip" &&
+      file.filename===d.id+"-"+input.topic_id+"-r"+revision+(docs?"-ontologies-with-documents.zip":"-ontologies.zip") &&
+      Number.isSafeInteger(file.analysis_revision) && file.analysis_revision>0 &&
+      (google ? file.source==="google" && snapshotRevision(d)===revision && matchesReceipt(d,file.google_snapshot) :
+        d.revision===revision && topic?.analysis_revision===file.analysis_revision && file.source!=="google" && !file.google_snapshot);
+    try {
+      if (!matches(initial)) throw Error("The archive differs from the selected domain, topic or revision.");
+      const file=initial.content_base64?initial:await call("export_domain_ontology",{domain_id:d.id,topic_id:input.topic_id,
+        expected_revision:revision,source:google?"google":"workspace",include_documents:docs});
+      if (!active()) return;
+      if (!matches(file) || !Number.isSafeInteger(file.size_bytes) || file.size_bytes<1 ||
+          file.content_base64?.length!==4*Math.ceil(file.size_bytes/3)) throw Error("The expected ontology archive did not arrive.");
+      const origin=google?"Google Knowledge Catalog":"Editorial workspace";
+      showDownload(docs?"Ontology archive with source documents":"Ontology archive",scopeOf({...d,revision}),file,"application/zip",
+        [el("p","details",origin+" · "+input.topic_id+" · analysis revision "+file.analysis_revision)],active);
+    } catch(error){if (active()) notifyError(error);}
+  }
+  function portableExport(expected, file) {
+    const pin=expected?.portable_scope, receipt=expected?.receipt, proof=file?.google_snapshot;
+    const digest=value=>typeof value==="string" && /^[a-f0-9]{64}$/.test(value);
+    if (!expected || !pin || !receipt || !proof)
+      throw Error("The host must provide the original export arguments and receipt to verify this portable file.");
+    const id=expected.domain_id, revision=expected.expected_revision, native=receipt.scope_mode!=="entry_group";
+    const uid=native?receipt.uid:receipt.entry_group_uid;
+    if (expected.source!=="google" || file.source!=="google" || proof.origin!=="verified_bigquery_table" ||
+        proof.receipt_source!=="caller_supplied" || !/^[a-z][a-z0-9-]{0,62}$/.test(id) ||
+        !Number.isSafeInteger(revision) || revision<1 || proof.domain_id!==id || file.domain_id!==id || receipt.domain_id!==id ||
+        file.revision!==revision || receipt.revision!==revision || proof.revision!==revision || proof.project!==pin.project ||
+        proof.location!==pin.location || receipt.confirmation!==pin.confirmation || !digest(pin.confirmation) ||
+        proof.confirmation!==pin.confirmation || typeof uid!=="string" || !uid || proof.scope_uid!==uid || pin.scope_uid!==uid ||
+        proof.scope_mode!==(native?"data_domain":"entry_group") || proof.table!=="editorial_content_v1" ||
+        !(native ? ["binding","uid","assignment"] : ["entry_group","entry_group_uid"])
+          .every(key=>typeof receipt[key]==="string" && receipt[key] && proof[key]===receipt[key]) ||
+        !digest(proof.row_sha256) || proof.row_sha256!==receipt.row_sha256?.editorial_content_v1 ||
+        !digest(file.artifact_sha256) || !Number.isSafeInteger(file.size_bytes) || file.size_bytes<1 ||
+        proof.dataset!==receipt.resource || typeof proof.dataset!=="string" ||
+        !proof.dataset.startsWith("//bigquery.googleapis.com/projects/"+pin.project+"/datasets/kc_"+id.replaceAll("-","_")+"_r"+revision+"_") ||
+        proof.confirmation_evidence!==(receipt.completion_protocol ? "google_completion_marker":"legacy_receipt_only"))
+      throw Error("This file does not match the requested Google domain, revision and publication receipt.");
+    const base={domain_id:id,expected_revision:revision,source:"google",receipt,portable_scope:pin};
+    if (expected.topic_id) {
+      const docs=expected.include_documents===true, topic=expected.topic_id;
+      if (!/^[a-z][a-z0-9-]{0,62}$/.test(topic) || file.topic_id!==topic || file.content_type!=="application/zip" ||
+          Boolean(file.includes_documents)!==docs || !Number.isSafeInteger(file.analysis_revision) || file.analysis_revision<1 ||
+          file.filename!==id+"-"+topic+"-r"+revision+(docs?"-ontologies-with-documents.zip":"-ontologies.zip"))
+        throw Error("The ontology export differs from the requested topic or document selection.");
+      return {tool:"export_domain_ontology",args:{...base,topic_id:topic,include_documents:docs},title:"Ontology archive",
+        description:"Topic · "+topic+" · analysis revision "+file.analysis_revision+(docs?" · Includes source documents":"")};
+    }
+    const format=expected.format || "pdf", approval=expected.approval_filter || "approved", glossary=format==="glossary_zip";
+    if (!["pdf","pdf_with_specimens","glossary_zip"].includes(format) || !Object.hasOwn(editionInfo,approval) ||
+        (!glossary && (file.approval_filter || "approved")!==approval) ||
+        file.content_type!==(glossary?"application/zip":"application/pdf") || file.filename!==id+"-r"+revision+reportSuffix(format,approval))
+      throw Error("The exported file differs from the requested report edition.");
+    return {tool:"export_domain_report",args:{...base,format,approval_filter:approval},
+      title:glossary?"Domain glossary":format==="pdf_with_specimens"?"Specimen review":"Domain report",
+      description:glossary?"Glossary evidence archive":editionInfo[approval].description};
+  }
+  async function displayPortable(initial,expected,ticket) {
+    const active=()=>ticket===model.epoch;
+    try {
+      const meta=portableExport(expected,initial), proof=initial.google_snapshot;
+      const scope=initial.domain_id+" · revision "+initial.revision+" · "+proof.project+" / "+proof.location;
+      const notes=()=>[el("p","details",meta.description),el("p","details","Google BigQuery editorial ledger · "+proof.dataset+"/tables/"+proof.table)];
+      async function download(file) {
+        portableExport(expected,file);
+        if (file.content_base64?.length!==4*Math.ceil(file.size_bytes/3) || !globalThis.crypto?.subtle)
+          throw Error("The host could not verify the complete download bytes.");
+        const bytes=Uint8Array.from(atob(file.content_base64),letter=>letter.charCodeAt(0));
+        const sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),n=>n.toString(16).padStart(2,"0")).join("");
+        if (bytes.length!==file.size_bytes || sha!==file.artifact_sha256) throw Error("The file bytes do not match the export digest.");
+        if (active()) showDownload(meta.title,scope,file,file.content_type,notes(),active);
+      }
+      if (initial.content_base64) await download(initial);
+      else openDialog(meta.title,scope,[...notes(),el("p","details","The host supplied the receipt without the file bytes.")],
+        "Prepare verified download",async()=>{if (active()) await download(await call(meta.tool,meta.args));});
+    } catch(error){if (active()) { if(dlg.open) dlg.close(); notifyError(error); }}
+  }
+  async function refresh(initial,portableInput) {
     const ticket = ++model.epoch;
+    if (initial?.google_snapshot?.receipt_source==="caller_supplied" || portableInput?.portable_scope) {
+      setBusy(false);
+      await displayPortable(initial,portableInput,ticket);
+      return;
+    }
     const pair = initial?.difference && initial?.domains?.length === 2 ? initial.domains : null;
     const glossaryFile = initial?.content_type === "application/zip" && initial.domain_id &&
       initial.filename === initial.domain_id + "-r" + initial.revision + "-glossary.zip";
     const specimenFile = initial?.content_type === "application/pdf" && initial.domain_id &&
       (initial.filename === initial.domain_id + "-r" + initial.revision +
         reportSuffix("pdf_with_specimens", initial.approval_filter || "approved") || oldCombinedFilename(initial,"pdf_with_specimens"));
-    const report = (initial?.content_type === "application/pdf" || glossaryFile) && initial.domain_id ? initial : null;
+    const ontologyFile=initial?.content_type==="application/zip" && initial.topic_id && initial.domain_id;
+    const report = (initial?.content_type === "application/pdf" || glossaryFile || ontologyFile) && initial.domain_id ? initial : null;
     const initialDetail =
       initial?.domain && Array.isArray(initial?.items) ? initial : null;
     setBusy(true);
@@ -478,7 +571,8 @@
         }
       } else if (id) {
         const opened = await selectDomain(id);
-        if (opened && report) await exportDomainReport(report, glossaryFile ? "glossary_zip" : specimenFile ? "pdf_with_specimens" : "pdf");
+        if (opened && ontologyFile) await presentOntologyArchive(report,portableInput);
+        else if (opened && report) await exportDomainReport(report, glossaryFile ? "glossary_zip" : specimenFile ? "pdf_with_specimens" : "pdf");
       }
       else {
         model.selected = null;
@@ -4441,15 +4535,16 @@
     }
     applyPresentation();
     host.onContext?.(applyPresentation);
-    let initial,
+    let initial, portableInput,
       ready = false,
       sent = false;
-    host.onResult((value) => {
-      if (!value?.domain && !Array.isArray(value?.domains) && value?.content_type !== "application/pdf") return;
-      initial = value;
+    host.onResult((value,input) => {
+      if (!value?.domain && !Array.isArray(value?.domains) && value?.content_type !== "application/pdf" &&
+          !(value?.content_type==="application/zip" && value.topic_id) && value?.google_snapshot?.receipt_source !== "caller_supplied") return;
+      initial = value; portableInput = input;
       if (ready) {
         sent = true;
-        refresh(initial);
+        refresh(initial,portableInput);
       }
     });
     Promise.resolve(host.ready)
@@ -4458,7 +4553,7 @@
         model.available = true;
         setBusy(false);
         if (initial) {
-          if (!sent) refresh(initial);
+          if (!sent) refresh(initial,portableInput);
         } else refresh();
       })
       .catch((err) => {

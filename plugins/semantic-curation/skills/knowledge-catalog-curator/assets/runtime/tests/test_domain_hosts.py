@@ -97,6 +97,7 @@ async def check_protocol(reader, writer):
             )
         resources = {str(r.uri) for r in (await session.list_resources()).resources}
         assert RESOURCE in resources and LEGACY_RESOURCE not in resources
+        assert tools["export_domain_ontology"].meta["ui"]["resourceUri"] == RESOURCE
         assert tools["list_domains"].meta["openai/ui"]["entrypoints"] == [
             {"type": "global"},
             {"type": "thread"},

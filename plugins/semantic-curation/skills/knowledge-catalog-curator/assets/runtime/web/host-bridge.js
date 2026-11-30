@@ -18,7 +18,7 @@ window.kcHost = {
   result: null,
   onResult(callback) {
     ready.push(callback);
-    if (this.result) callback(this.result);
+    if (this.result) callback(this.result, this.portableInput);
   },
   async call(action, args) {
     const names = {
@@ -61,15 +61,25 @@ window.kcHost = {
     return result;
   },
 };
+let portableInput = null;
+app.ontoolinput = ({arguments: args}) => {
+  portableInput = domains && ((args?.source === "google" && args.portable_scope && args.receipt) ||
+    (args?.topic_id && Number.isSafeInteger(args.expected_revision))) ? args : null;
+};
 app.ontoolresult = (result) => {
+  const input = portableInput;
+  portableInput = null;
   if (result.isError) return;
   const value =
     result.structuredContent ||
     JSON.parse(result.content.find((c) => c.type === "text").text);
-  const visible = value?.content_type === "application/pdf" && typeof result._meta?.content_base64 === "string"
-    ? { ...value, content_base64: result._meta.content_base64 } : value;
+  const downloadable = value?.content_type === "application/pdf" || (value?.content_type === "application/zip" && (value.topic_id || value.google_snapshot?.receipt_source === "caller_supplied"));
+  const isPortable = value?.google_snapshot?.receipt_source === "caller_supplied";
+  const visible = isPortable ? {...value, content_base64:result._meta?.content_base64} :
+    downloadable && typeof result._meta?.content_base64 === "string" ? {...value,content_base64:result._meta.content_base64} : value;
   window.kcHost.result = visible;
-  ready.forEach((callback) => callback(visible));
+  window.kcHost.portableInput = input;
+  ready.forEach((callback) => callback(visible, input));
 };
 const contextListeners = new Set();
 function contextSnapshot() {

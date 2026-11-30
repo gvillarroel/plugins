@@ -12,6 +12,7 @@
  * KC_QA_HOST_NAME selects the advertised name of the MCP Apps host fixture.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -69,6 +70,9 @@ async function mount(html, initial, hostName, AppBridge, PostMessageTransport) {
   );
   window.setCatalogTheme = (theme) => bridge.setHostContext({ theme });
   window.deliverCatalogResult = (result) => bridge.sendToolResult(result);
+  window.deliverPortableResult = async (args,result) => {
+    await bridge.sendToolInput({arguments:args}); await bridge.sendToolResult(result);
+  };
   bridge.oncalltool = (params) => window.callCatalog(params);
   bridge.onopenlink = async ({ url }) => { window.openedCatalogUrl = url; return {}; };
   bridge.onmessage = async ({content}) => { window.requestedOntology = content[0].text; return {}; };
@@ -151,6 +155,8 @@ try {
   const statusCalls = [];
   let preparedArchive;
   const reportCalls = [];
+  let portableResponse;
+  const portableReads=[];
   let snapshotReport;
   const ontologyExportCalls = [];
   let ontologyArchiveFault, ontologyPublication, passagePageFault;
@@ -187,6 +193,10 @@ try {
   }
   let holdSales = false;
   await page.exposeFunction("callCatalog", async (params) => {
+    if (params.arguments?.portable_scope && portableResponse) {
+      assert.ok(["export_domain_report","export_domain_ontology"].includes(params.name));
+      portableReads.push(params);return portableResponse;
+    }
     if (params.name === "list_catalog_projects") {
       const projects = [{project_id:project, display_name:"Primary catalog", locations:[region], write_enabled:false}];
       if (params.arguments.discover) projects.push({project_id:secondProject, display_name:"West catalog", locations:[secondRegion], write_enabled:true});
@@ -1093,6 +1103,53 @@ try {
   assert.deepEqual(await readFile(await reviewDownload.path()), Buffer.from(reviewBytes.content_base64,"base64"));
   assert.deepEqual(reportCalls.at(-1), reviewRequest);
   await dialog.getByRole("button",{name:"Close"}).click();
+  // A portable export can open without a local domain. The original tool input and private bytes have separate pins.
+  const foreign="portable-unregistered", googleRevision=5, group="projects/"+project+"/locations/"+region+"/entryGroups/foreign";
+  const dataset="//bigquery.googleapis.com/projects/"+project+"/datasets/kc_portable_unregistered_r5_abcdef012345";
+  const receipt={domain_id:foreign,revision:googleRevision,scope_mode:"entry_group",entry_group:group,entry_group_uid:"uid-foreign",
+    project,location:region,resource:dataset,confirmation:"1".repeat(64),row_sha256:{editorial_content_v1:"2".repeat(64)}};
+  const pins={domain_id:foreign,expected_revision:googleRevision,source:"google",receipt,
+    portable_scope:{project,location:region,scope_uid:receipt.entry_group_uid,confirmation:receipt.confirmation}};
+  const gs={origin:"verified_bigquery_table",receipt_source:"caller_supplied",confirmation_evidence:"legacy_receipt_only",
+    domain_id:foreign,revision:googleRevision,scope_mode:"entry_group",scope_uid:receipt.entry_group_uid,project,location:region,
+    entry_group:group,entry_group_uid:receipt.entry_group_uid,confirmation:receipt.confirmation,
+    dataset,table:"editorial_content_v1",row_sha256:receipt.row_sha256.editorial_content_v1};
+  const priorSelected=await page.evaluate(()=>window.currentDomain?.id);
+  for (const archive of [false,true]) {
+    const args={...pins,...(archive?{topic_id:"evidence",include_documents:true}:{format:"pdf",approval_filter:"all"})};
+    const blob=Buffer.from(archive?"PK\x03\x04fixture":"%PDF-1.4 fixture");
+    const filename=foreign+(archive?"-evidence-r5-ontologies-with-documents.zip":"-r5-report-including-pending.pdf");
+    const file={domain_id:foreign,revision:googleRevision,google_snapshot:gs,source:"google",
+      content_type:archive?"application/zip":"application/pdf",filename,size_bytes:blob.length,
+      artifact_sha256:createHash("sha256").update(blob).digest("hex"),
+      ...(archive?{topic_id:"evidence",includes_documents:true,analysis_revision:3}:{approval_filter:"all"})};
+    portableResponse={content:[],structuredContent:file,_meta:{content_base64:blob.toString("base64")}};
+    const deliver=(input,result)=>page.evaluate(([a,r])=>window.deliverPortableResult(a,r),[input,result]);
+    await deliver(args,portableResponse);
+    const ready=dialog.getByRole("link",{name:"Save "+filename,exact:true});
+    await ready.waitFor();
+    assert.equal(await page.evaluate(()=>window.currentDomain?.id),priorSelected);
+    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    if (!archive) {
+      for(const [badArgs,badResult,notice] of [
+        [{...args,portable_scope:{...pins.portable_scope,location:"us-south1"}},portableResponse,/does not match the requested Google domain/],
+        [args,{...portableResponse,_meta:{content_base64:Buffer.alloc(blob.length).toString("base64")}},/file bytes do not match/],
+        [{},portableResponse,/must provide the original export arguments/],
+      ]){
+        await deliver(badArgs,badResult);await app.getByText(notice).waitFor();
+        assert.equal(await ready.count(),0);
+      }
+    }
+    const readsBefore=portableReads.length;
+    await deliver(args,{content:[],structuredContent:{...file,content_base64:blob.toString("base64")}});
+    await dialog.getByRole("button",{name:"Prepare verified download",exact:true}).click();
+    await ready.waitFor();
+    assert.equal(portableReads.length,readsBefore+1);
+    assert.deepEqual(portableReads.at(-1).arguments,args);
+    assert.equal(await page.evaluate(()=>window.currentDomain?.id),priorSelected);
+    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+  }
+  portableResponse=null;
   // Old conversations may contain the original combined PDF or only its metadata.
   const oldFilename = "soporte-r" + (pendingRevision + 2) + "-specimen-review-with-pending.pdf";
   const legacy = {...strippedReview, structuredContent:{...strippedReview.structuredContent,
@@ -1681,6 +1738,14 @@ try {
   }
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   // Reopen the selected topic from its saved revision after later local glossary and approval work.
+  const currentAnalysis=(await tool("open_domain",{domain_id:analysisOwner})).domain;
+  const currentArchiveArgs={domain_id:analysisOwner,topic_id:savedOntologies.get(true).structuredContent.topic_id,
+    expected_revision:currentAnalysis.revision,include_documents:false,source:"workspace"};
+  const currentArchive=await client.callTool({name:"export_domain_ontology",arguments:currentArchiveArgs});
+  assert.ok(!currentArchive.isError);
+  await page.evaluate(([a,r])=>window.deliverPortableResult(a,r),[currentArchiveArgs,currentArchive]);
+  await dialog.getByRole("link",{name:"Save "+currentArchive.structuredContent.filename,exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Close",exact:true}).click();
   const oldArchive = savedOntologies.get(true).structuredContent;
   ontologyPublication={origin:"verified_bigquery_table",domain_id:analysisOwner,revision:oldArchive.revision,
     project,location:region,dataset:"//bigquery.googleapis.com/projects/"+project+"/datasets/kc_ontology_lab_r"+oldArchive.revision+"_fixture",

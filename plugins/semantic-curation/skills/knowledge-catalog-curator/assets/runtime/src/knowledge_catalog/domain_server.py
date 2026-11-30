@@ -818,7 +818,7 @@ def make_mcp(store, **settings):
             _meta={"content_base64": base64.b64encode(data).decode("ascii")},
         )
 
-    @mcp.tool(title="Export source ontologies and domain synthesis",
+    @mcp.tool(title="Export source ontologies and domain synthesis", meta=UI_META,
               annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def export_domain_ontology(domain_id: str, topic_id: str, expected_revision: StrictInt,
                                include_documents: StrictBool = False, source: Literal["workspace", "google"] = "workspace",
