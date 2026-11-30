@@ -1,6 +1,6 @@
 [project]
 name = "knowledge-catalog-reader"
-version = "1.3.0"
+version = "1.4.0"
 description = "Resolve domain references to their verified Knowledge Catalog consumption sources"
 requires-python = ">=3.12"
 dependencies = [
