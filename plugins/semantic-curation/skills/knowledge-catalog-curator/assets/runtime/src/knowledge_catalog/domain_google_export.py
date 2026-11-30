@@ -472,6 +472,13 @@ leaves its status unknown. A retry with the original confirmation can recover an
 revision after a connection loss. Use the original publication options when retrying. Earlier revisions
 use their registered receipts and Google scope and table checks. See the [table creation method](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tables/insert)
 and the [table metadata method](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tables/get).
+
+After an interrupted publication, open the domain and select a candidate in
+`storage.publication_recovery`. The `recover_google_publication` action carries the exact domain,
+hosting project, location, revision, scope UID and confirmation. It reads the marker and verifies
+the published tables and catalog scope before recording the receipt in the workspace. Reading the
+table rows requires `bigquery.tables.getData`. The result is `recovered` when Google verifies the
+snapshot, `already_recorded` for an existing local receipt, or `incomplete` when the marker is absent.
 """
 
 PROJECTION_GUIDE = """

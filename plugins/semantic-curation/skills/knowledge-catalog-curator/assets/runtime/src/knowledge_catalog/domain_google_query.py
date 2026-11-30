@@ -116,6 +116,8 @@ def _receipt_for_domain(conn, domain, revision=None, receipt=None, expected_conf
 
 def with_storage(conn, domain):
     """Project the last registered completion in the workspace reader's own SQLite snapshot."""
+    from .domain_google_recovery import pending_page
+
     status = dict(state="unresolved", workspace_revision=domain["revision"], google_revision=None,
                   project=domain["project"], location=domain["location"], evidence=None,
                   resource=None, scope_mode=None, editorial_row_sha256=None, verification=None)
@@ -126,6 +128,9 @@ def with_storage(conn, domain):
         else:
             status["state"] = "home_unassigned"
         return header
+    recovery = pending_page(conn, domain, 3)
+    if recovery["total"] or recovery.get("unverified_count"):
+        status["publication_recovery"] = recovery
     try:
         evidence = storage_evidence(_receipt_for_domain(conn, domain), domain)
     except _NoPublication:

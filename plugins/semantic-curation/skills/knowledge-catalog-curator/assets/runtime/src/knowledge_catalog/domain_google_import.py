@@ -441,6 +441,7 @@ def _completed_request(store, domain_id, project, location, revision, confirmati
     """Recover a completed request without regenerating a plan from a newer workspace."""
     from .domain_google_proof import storage_evidence
     from .domain_google_query import _NoPublication, _receipt_for_domain
+    from .domain_google_recovery import checked_stage
 
     staged = None
     with store._transaction() as conn:
@@ -457,15 +458,12 @@ def _completed_request(store, domain_id, project, location, revision, confirmati
                 return None
             if len(rows) != 1:
                 raise ValueError("Several Google scopes claim the same staged completion.")
-            staged = json.loads(rows[0][1])
+            staged = checked_stage(current, rows[0][0], "pending-completion/" + confirmation, rows[0][1])
             receipt = staged["receipt"]
-            if (receipt.get("domain_id") != domain_id or receipt.get("confirmation") != confirmation
-                    or rows[0][0] != (receipt.get("binding") or receipt.get("entry_group"))
-                    or (revision is not None and receipt.get("revision") != revision)):
+            if revision is not None and receipt.get("revision") != revision:
                 raise ValueError("The staged completion belongs to a different publication.")
-            domain_google_completion.owner(store, conn, staged["source"], receipt)
-            domain_home.resolve(current, *domain_home.receipt_home(receipt))
-        storage_evidence(receipt, {**current, "binding": receipt.get("binding", current["binding"])})
+        else:
+            storage_evidence(receipt, current)
         mode = receipt.get("scope_mode", "data_domain")
         if ((scope_mode is not None and mode != scope_mode)
                 or ("published_projection" in receipt) != include_projection

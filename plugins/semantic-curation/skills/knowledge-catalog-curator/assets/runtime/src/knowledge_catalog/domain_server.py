@@ -441,6 +441,24 @@ def domain_tools(store, *, local_project_discovery=True):
             include_published_projection=include_published_projection, native_entries=native_entries,
         )
 
+    def list_google_publication_recoveries(domain_id: str, project: str, location: str, limit: StrictInt = 25,
+                                           after_revision: StrictInt | None = None, after_confirmation: str | None = None) -> dict[str, Any]:
+        """List interrupted publications from the selected local registry. Follow next_page for more."""
+        from .domain_google_recovery import list_recoveries
+
+        return list_recoveries(store, domain_id, project, location, limit, after_revision, after_confirmation)
+
+    def recover_google_publication(domain_id: str, project: str, location: str, expected_revision: StrictInt,
+                                   expected_scope_uid: str, expected_confirmation: str) -> dict[str, Any]:
+        """Verify an interrupted publication with Google GETs. Record its receipt locally when Google confirms it.
+
+        Use the exact arguments returned by open_domain or list_google_publication_recoveries. An absent
+        marker returns incomplete. Refresh the workspace after a successful recovery.
+        """
+        from .domain_google_recovery import recover_publication
+
+        return recover_publication(store, domain_id, project, location, expected_revision, expected_scope_uid, expected_confirmation)
+
     def domain_action(
         domain_id: str, action: Action, expected_revision: int, payload: dict[str, Any] | None = None
     ) -> dict[str, Any]:
@@ -578,6 +596,8 @@ def domain_tools(store, *, local_project_discovery=True):
         list_catalog_projects,
         assign_domain_home,
         publish_google_snapshot,
+        list_google_publication_recoveries,
+        recover_google_publication,
         review_domain_content,
         preview_domain_approval,
         apply_domain_approval,
@@ -678,6 +698,7 @@ def make_mcp(store, **settings):
         external = name in {
             "list_catalog_projects",
             "publish_google_snapshot",
+            "recover_google_publication",
             "request_domain",
             "domain_context",
             "domain_action",
@@ -699,6 +720,7 @@ def make_mcp(store, **settings):
         readonly = name not in {
             "assign_domain_home",
             "publish_google_snapshot",
+            "recover_google_publication",
             "preview_domain_approval",
             "apply_domain_approval",
             "domain_action",

@@ -109,11 +109,10 @@ def verify(get, receipt):
     _check(get(url), body, receipt["location"])
 
 
-def owner(store, conn, source, result):
-    current = store._summary(conn, source["id"])
+def checked_owner(current, source, result):
     if ((current["project"], current["location"]) != (result["project"], result["location"])
             or current["revision"] < source["revision"]
-            or (source["id"], source["revision"]) != (result["domain_id"], result["revision"])):
+            or current["id"] != source["id"] or (source["id"], source["revision"]) != (result["domain_id"], result["revision"])):
         raise CatalogError("The domain home or its revision history changed during publication.")
     original = source["binding"], source["google_uid"]
     live = current["binding"], current["google_uid"]
@@ -123,6 +122,10 @@ def owner(store, conn, source, result):
             (current["parent_id"], current["parent_binding"]) != (source["parent_id"], source["parent_binding"])):
         raise CatalogError("The parent domain changed while its Google binding was being created.")
     return current
+
+
+def owner(store, conn, source, result):
+    return checked_owner(store._summary(conn, source["id"]), source, result)
 
 
 def record(store, source, result, hierarchy=None):
@@ -156,18 +159,25 @@ def recover(store, staged, session):
     from .domain_google_restore import restore_google
     from .domains import DomainStore
 
+    class GoogleReads:
+        def request(self, method, url, **kwargs):
+            if method != "GET":
+                raise CatalogError("Publication recovery only permits Google metadata and content reads.")
+            return session.request(method, url, **kwargs)
+
+    reads = GoogleReads()
     receipt = staged["receipt"]
     body, pin = _body(receipt)
     if receipt.get("completion") != pin:
         raise CatalogError("The staged publication does not match its completion digest.")
     step = marker_step(receipt["project"], body["tableReference"]["datasetId"])["verify"]
-    remote = google_request(session, step, missing=True)
+    remote = google_request(reads, step, missing=True)
     if remote is None:
         return None
     _check(remote, body, receipt["location"])
     with TemporaryDirectory(prefix="kc-completion-") as folder:
         scratch = DomainStore(Path(folder) / "scope.sqlite3")
-        restore_google(scratch, receipt, session=session)
+        restore_google(scratch, receipt, session=reads)
         with scratch._transaction() as conn:
             hierarchy = conn.execute("SELECT canonical_binding,parent_binding FROM google_hierarchy WHERE domain_id=?",
                                      (receipt["domain_id"],)).fetchone()

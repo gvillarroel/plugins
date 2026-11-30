@@ -40,6 +40,8 @@ async def check_protocol(reader, writer):
             "list_catalog_projects",
             "assign_domain_home",
             "publish_google_snapshot",
+            "list_google_publication_recoveries",
+            "recover_google_publication",
             "open_domain",
             "review_domain_content",
             "preview_domain_approval",
@@ -111,6 +113,8 @@ async def check_protocol(reader, writer):
         assert tools["review_domain_content"].annotations.readOnlyHint
         assert not tools["preview_domain_approval"].annotations.readOnlyHint
         assert not tools["apply_domain_approval"].annotations.readOnlyHint
+        assert not tools["recover_google_publication"].annotations.readOnlyHint and tools["recover_google_publication"].annotations.openWorldHint
+        assert tools["list_google_publication_recoveries"].annotations.readOnlyHint and not tools["list_google_publication_recoveries"].annotations.openWorldHint
         assert "approval_filter" in tools["export_domain_report"].inputSchema["properties"]
         assert tools["google_mcp_status"].annotations.readOnlyHint is True
         assert tools["google_mcp_entry"].annotations.openWorldHint is True
