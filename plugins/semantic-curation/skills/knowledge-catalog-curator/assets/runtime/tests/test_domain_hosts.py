@@ -223,6 +223,7 @@ async def check_protocol(reader, writer):
         for saved_uri in (
             LEGACY_RESOURCE, "ui://kc/domain-workspace-0.7.1.html", "ui://kc/domain-workspace-0.8.0.html",
             "ui://kc/domain-workspace-0.9.0.html", "ui://kc/domain-workspace-0.40.0.html",
+            "ui://kc/domain-workspace-0.52.0.html",
             "ui://kc/domain-workspace-0.51.0.html",
             "ui://kc/domain-workspace-0.50.0.html",
             "ui://kc/domain-workspace-0.49.0.html",
