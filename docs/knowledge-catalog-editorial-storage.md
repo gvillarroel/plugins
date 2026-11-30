@@ -74,6 +74,12 @@ Open **Use in Reader** in the Curator card for the selected domain. The generate
 
 The Reader map connects a project to the domains it hosts. Select two domains or revisions to compare their inventories. Each nonzero approval count opens the records for that column, category and state. **Taxonomy records** contains the classifications and their recorded broader links. **Topic groups** counts the groups used to organize an ontology analysis. **Topic concepts** and **Topic relations** count nodes and directed assertions in the topic model. The complete graph opens from the corresponding analysis record.
 
+### Export from a fresh profile
+
+Curator runtime 0.52 supports a Google PDF or RDF export from a machine with an authenticated `gcloud`, the required read permissions and the publication receipt. Call `export_domain_report` or `export_domain_ontology` with `source="google"`, the domain ID, expected revision and receipt. Set `portable_scope` to the intended project, location, scope UID and confirmation. For an entry-group publication the scope UID is `entry_group_uid`; for a formal data domain it is `uid`. The export verifies the selected Google resources and reconstructs the snapshot in a temporary database. It leaves the editorial profile as it found it.
+
+Inspect `google_snapshot.confirmation_evidence` to see how the confirmation was established. A v1 publication can provide a verified Google completion marker. For legacy publications the supplied receipt provides the confirmation, and the export verifies resource ownership, row counts and data hashes against Google. The returned `artifact_sha256` identifies the downloaded PDF or ZIP. The ledger digest identifies the published editorial rows.
+
 In a connected chat, ask “Read the pending context items in the Knowledge Catalog domain at revision N from Google, and include their source passages.” The corresponding MCP tool is `read_google_domain_content`. Supply the exact domain ID, the verified revision and `include_values=true`. Follow `next_offset` to retrieve subsequent pages. The response identifies the remote revision and flags a newer local revision when one exists. [CLI and MCP query behavior](https://github.com/gvillarroel/plugins/blob/9403a6b09242129dd9e66b36899241630d8d9cff/plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime/src/knowledge_catalog/domain_google_query.py)
 
 For a direct SQL inspection, take the table identifier from the selected receipt. Bind `@domain_id` and `@status` as STRING parameters and `@revision` as INT64.
