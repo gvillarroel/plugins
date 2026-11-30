@@ -146,6 +146,13 @@ def _publication_args(domain, revision):
     return {"expected_publication": receipt["fingerprint"]} if receipt and receipt["revision"] == revision else {}
 
 
+def validate_catalog_scope(project, location):
+    if project is not None and (not isinstance(project, str) or not PROJECT.fullmatch(project)):
+        raise ValueError("Choose a valid GCP project ID or number.")
+    if location is not None and (not isinstance(location, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", location)):
+        raise ValueError("Choose a valid Google Cloud location.")
+
+
 async def _directory(call, project, reference=None, location=None, *, revision=None, origin=None, expected_publication=None):
     if expected_publication is not None and (not isinstance(expected_publication, str) or not re.fullmatch(r"[a-f0-9]{64}", expected_publication)):
         raise ValueError("Use the complete publication fingerprint from the selected Reader response.")
@@ -163,10 +170,7 @@ async def _directory(call, project, reference=None, location=None, *, revision=N
         if location is not None and location != ref_location:
             raise ValueError("The location filter conflicts with the domain reference.")
         project, location = ref_project, ref_location
-    if project is not None and (not isinstance(project, str) or not PROJECT.fullmatch(project)):
-        raise ValueError("Choose a valid GCP project ID or number.")
-    if location is not None and (not isinstance(location, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", location)):
-        raise ValueError("Choose a valid Google Cloud location.")
+    validate_catalog_scope(project, location)
     args = {"project": project} if project is not None else {}
     if location:
         args["_reader_location"] = location

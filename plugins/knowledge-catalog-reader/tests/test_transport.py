@@ -55,6 +55,31 @@ class LocalConfiguration(unittest.TestCase):
 
 
 class ClientBehavior(unittest.IsolatedAsyncioTestCase):
+    async def test_open_and_switch_project_commands_select_only_the_requested_scope_offline(self):
+        import main
+
+        @asynccontextmanager
+        async def never_connect():
+            raise AssertionError("Opening the project selector must work before authentication")
+            yield
+
+        async with create_connected_server_and_client_session(main.create_server(connector=never_connect)) as client:
+            prompts = {p.name: p for p in (await client.list_prompts()).prompts}
+            self.assertTrue({"catalog-open", "catalog-project"} <= prompts.keys())
+            opened = await client.get_prompt("catalog-open", {})
+            self.assertIn("open_catalog_reader with {}", opened.messages[0].content.text)
+            scope = {"project": "catalog-west", "location": "us-west1"}
+            changed = await client.get_prompt("catalog-project", scope)
+            self.assertIn('"project": "catalog-west"', changed.messages[0].content.text)
+            self.assertIn('"location": "us-west1"', changed.messages[0].content.text)
+            for selected in (scope, {"project": "catalog-east"}):
+                home = await client.call_tool("open_catalog_reader", selected)
+                self.assertFalse(home.isError)
+                self.assertEqual(home.structuredContent["scope"], selected)
+                self.assertEqual(home.structuredContent["preferred_connection"], "google")
+            invalid = await client.call_tool("open_catalog_reader", {"project": "../catalog-east"})
+            self.assertTrue(invalid.isError)
+
     async def test_explicit_google_route_keeps_a_fresh_local_catalog_separate(self):
         import main
 

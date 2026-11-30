@@ -754,8 +754,8 @@ function readerHome() {
   const projectLabel = el("label", "Project ID or number"), locationLabel = el("label", "Location");
   project.placeholder = "Optional";
   location.placeholder = "Optional";
-  project.value = input.project || "";
-  location.value = input.location || "";
+  project.value = view.scope?.project || "";
+  location.value = view.scope?.location || "";
   projectLabel.append(project);
   locationLabel.append(location);
   const browse = action("Browse domains", () => {
@@ -805,10 +805,6 @@ function directory(data) {
     section.append(pages(data.total, data.offset, rows.length,
       data.offset > 0 && (() => request(find, {...args, offset: Math.max(0, data.offset-data.limit)})),
       data.next_offset != null && (() => request(find, {...args, offset: data.next_offset}))));
-    section.append(action("Change project or location", () => {
-      render({state:"reader_home"});
-      root.querySelector(".reader-search input").focus();
-    }));
   }
   root.append(section);
   discovery(data);
@@ -1646,6 +1642,20 @@ function render(data,operation=read) {
   else if (data.state === "native_domain") nativeDomain(data);
   else if (data.domains || data.choices || data.state === "discovery_incomplete") directory(data);
   else root.append(heading("Catalog response unavailable", unavailable(data)));
+  if (data.state !== "reader_home") {
+    const controls = el("div", null, "controls");
+    controls.append(action("Change project or location", () => {
+      const scope = {project:data.domain?.project || input.project, location:data.domain?.location || input.location};
+      ++ticket;
+      busy = false;
+      directoryReturn = undefined;
+      detailReturn = undefined;
+      input = {};
+      render({state:"reader_home", preferred_connection:"google", scope});
+      root.querySelector(".reader-search input").focus();
+    }));
+    root.querySelector("header")?.append(controls);
+  }
 }
 
 function theme(ctx) {

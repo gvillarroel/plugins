@@ -138,6 +138,26 @@ test("a reference with two matches keeps its requested filters and selected proj
   assert.ok(await frame.getByRole("heading",{name:"Choose a domain"}).isVisible());
 });
 
+test("switching away from a published domain clears its revision, records and old filters",async t=>{
+  const selected = hosted("us-east1");
+  const {frame,requests,page}=await mount(t,{...first,domain:selected},{reference:selected.reference,revision:7},
+    () => ({domains:[],total:0,limit:30,offset:0,next_offset:null}));
+  await frame.getByRole("button",{name:"Change project or location"}).click();
+  assert.equal(await frame.getByLabel("Project ID or number").inputValue(), selected.project);
+  assert.equal(await frame.getByLabel("Location",{exact:true}).inputValue(), "us-east1");
+  assert.equal(await frame.getByText("Field observations",{exact:true}).count(),0);
+  await frame.getByLabel("Project ID or number").fill("catalog-west");
+  await frame.getByLabel("Location",{exact:true}).fill("us-west1");
+  await frame.getByRole("button",{name:"Browse domains"}).click();
+  await frame.getByRole("heading",{name:"Catalog domains"}).waitFor();
+  assert.deepEqual(requests[0].arguments, {connection:"google",project:"catalog-west",location:"us-west1"});
+  await page.evaluate(() => window.update({project:"third-project"}, {
+    state:"reader_home",preferred_connection:"google",scope:{project:"third-project"}}));
+  await frame.getByRole("heading",{name:"Knowledge Catalog Reader"}).waitFor();
+  assert.equal(await frame.getByLabel("Project ID or number").inputValue(),"third-project");
+  assert.equal(await frame.getByLabel("Location",{exact:true}).inputValue(),"");
+});
+
 test("a disappearing publication clears previous content and reopens only the selected Google location",async t=>{
   const selected={...hosted("us-east1"),revision:7,selected_publication:{revision:7,fingerprint:"c".repeat(64)}};
   const initial={...first,domain:selected};

@@ -1,6 +1,7 @@
 """Serve domain references and consumption locations to native MCP hosts."""
 
 from contextlib import AsyncExitStack, asynccontextmanager
+import json
 import os
 from typing import Any, Literal
 
@@ -15,7 +16,7 @@ from compact import json_tool
 from documents import read_record_document
 from graphs import read_catalog_graph as project_analysis
 from records import read_catalog_value
-from reader import consumption, find_domains
+from reader import consumption, find_domains, validate_catalog_scope
 from upstream import connect, shared_connection
 from view import CARD_META, register_card
 
@@ -44,12 +45,30 @@ def create_server(*, connector=None, **settings):
     security = {"securitySchemes": [{"type": "oauth2", "scopes": auth.required_scopes}]} if auth else {}
 
     @json_tool(server, title="Open Knowledge Catalog Reader", annotations=read, meta={**CARD_META, **security})
-    async def open_catalog_reader() -> dict[str, Any]:
-        """Open the interactive start screen in this conversation before connecting to a catalog."""
-        configured = os.environ.get("KC_READER_MCP_URL") or os.environ.get("KC_READER_PLUGIN_ROOT") or os.environ.get("KC_READER_BACKEND") == "catalog"
-        return {"state": "reader_home", "preferred_connection": "configured" if configured else "google",
+    async def open_catalog_reader(project: str | None = None, location: str | None = None) -> dict[str, Any]:
+        """Open the Reader or switch its start screen to a GCP project and optional region in this conversation."""
+        validate_catalog_scope(project, location)
+        configured = (os.environ.get("KC_READER_MCP_URL") or os.environ.get("KC_READER_PLUGIN_ROOT")
+                      or os.environ.get("KC_READER_BACKEND") == "catalog")
+        preferred = "configured" if configured and project is None and location is None else "google"
+        return {"state": "reader_home", "preferred_connection": preferred,
+                "scope": {k: v for k, v in (("project", project), ("location", location)) if v is not None},
                 "message": "Choose Browse domains to read the directory. "
                 "In text clients, call find_catalog_domains with an optional project and location."}
+
+    @server.prompt(name="catalog-open", title="Open Knowledge Catalog Reader")
+    def catalog_open() -> str:
+        """Open the embedded Reader start screen."""
+        return "Call open_catalog_reader with {} and show its interactive card in this conversation."
+
+    @server.prompt(name="catalog-project", title="Change catalog project")
+    def catalog_project(project: str, location: str | None = None) -> str:
+        """Start a new Reader view scoped to a Google Cloud project and optional region."""
+        validate_catalog_scope(project, location)
+        args = {"project": project}
+        if location is not None:
+            args["location"] = location
+        return f"Call open_catalog_reader with {json.dumps(args)} and show the new project selection."
 
     @json_tool(server, title="Find catalog domains", annotations=read, meta={**CARD_META, **security})
     async def find_catalog_domains(query: str = "", project: str | None = None, limit: int = 30,
