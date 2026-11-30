@@ -219,6 +219,33 @@ def test_optional_google_api_disabled_and_unreachable_regions_survive_unscoped_l
         ("entryGroups.list", "UNREACHABLE"), ("datasets.list", "INVALID_ARGUMENT")}
 
 
+def test_unverifiable_project_numbers_produce_a_partial_directory_without_admitting_a_foreign_home():
+    api = scoped()
+    api.add(CRM + "/" + FIRST, error())
+    api.add(groups_url(), {"entryGroups": [group(), group(NUMBER, did="unverified"), group(NUMBER, did="also-hidden")]})
+    api.add(datasets_url(), {"datasets": [dataset(NUMBER)]})
+    record = native()
+    api.add(domains_url(), {"dataDomains": [record, native(NUMBER, did="unverified")]})
+    api.add(domains_url() + "/native-sales/bindings", {"dataDomainBindings": [binding(native(NUMBER))]})
+    result = run(api, project=FIRST, location=EAST)
+    assert [s["id"] for s in result["snapshots"]] == ["topic"]
+    domain, = result["native_domains"]
+    assert domain["id"] == "native-sales" and not domain["bindings_complete"] and not domain["bindings"]
+    assert not result["complete"] and not result["native_coverage"][0]["directory_complete"]
+    alias = [item for item in result["diagnostics"] if "resourcemanager.projects.get" in item["reason"]]
+    assert sorted(item["operation"] for item in alias) == [
+        "dataDomainBindings.list", "dataDomains.list", "datasets.list", "entryGroups.list"]
+
+
+def test_scanning_by_number_can_read_matching_numeric_resources_without_project_get():
+    api = scoped(NUMBER)
+    api.add(CRM + "/" + NUMBER, error())
+    api.add(groups_url(NUMBER), {"entryGroups": [group(NUMBER), group(FIRST, did="unverified")]})
+    result = run(api, project=NUMBER, location=EAST)
+    assert [s["project"] for s in result["snapshots"]] == [NUMBER]
+    assert any("resourcemanager.projects.get" in item["reason"] for item in result["diagnostics"])
+
+
 @pytest.mark.parametrize("source", ["project", "region", "wrong_group", "foreign_dataset", "dataset_label", "foreign_domain",
                                     "foreign_assignment", "recreated_group", "recreated_native", "digest_conflict", "group_dataset_conflict"])
 def test_mismatched_identities_fail_closed(source):

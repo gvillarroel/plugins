@@ -93,9 +93,25 @@ async def discover(api, *, project=None, location=None):
 
     def note(operation, proj, region, reason, status=None, failures=None):
         item = dict(operation=operation, project=proj, location=region, reason=reason, status=status)
-        diagnostics.append(item)
+        if item not in diagnostics:
+            diagnostics.append(item)
         if failures is not None:
             failures.append(item)
+
+    def unknown_alias(reported, pid, number, operation, region, failures=None):
+        if not isinstance(reported, str) or not PROJECT.fullmatch(reported) or reported in (pid, number):
+            return False
+        if (number is None and reported.isdigit()) or (pid.isdigit() and not reported.isdigit()):
+            note(operation, pid, region,
+                 "PROJECT_ALIAS_UNVERIFIED: resourcemanager.projects.get is needed to verify this project's ID and number.",
+                 failures=failures)
+            return True
+        return False
+
+    def name_project(row):
+        name = row.get("name")
+        parts = name.split("/", 2) if isinstance(name, str) else []
+        return parts[1] if len(parts) == 3 and parts[0] == "projects" else None
 
     async def request(url, params, operation, proj, region, failures=None):
         try:
@@ -148,6 +164,8 @@ async def discover(api, *, project=None, location=None):
             labels = row.get("labels", {})
             if labels.get("kc_managed") != "semantic-curation" or labels.get("kc_schema") != "editorial-v1":
                 continue
+            if unknown_alias(name_project(row), pid, number, "entryGroups.list", region):
+                continue
             loc, group = _resource(row["name"], pid, number, region, "entryGroups")
             snap = _identity(labels.get("kc_domain"), labels.get("kc_revision"), labels.get("kc_snapshot"))
             did, rev = snap["id"], snap["revision"]
@@ -170,6 +188,8 @@ async def discover(api, *, project=None, location=None):
             if labels.get("kc_editorial") != "v1":
                 continue
             ref = row.get("datasetReference", {})
+            if unknown_alias(ref.get("projectId"), pid, number, "datasets.list", None, failures):
+                continue
             if ref.get("projectId") not in (pid, number) or not ref.get("projectId"):
                 raise ValueError("BigQuery returned a snapshot dataset outside its requested project.")
             loc = row["location"].lower()
@@ -198,6 +218,8 @@ async def discover(api, *, project=None, location=None):
         url = f"{DATAPLEX}/{binding}/bindings"
         rows = await listing(url, {"pageSize": 100}, "dataDomainBindings", "dataDomainBindings.list", pid, loc, failures)
         for row in rows:
+            if unknown_alias(name_project(row), pid, number, "dataDomainBindings.list", loc, failures):
+                continue
             assignment = _assignment(row, binding, pid, number)
             name = assignment["name"]
             if name in assignments and assignments[name] != assignment:
@@ -236,13 +258,15 @@ async def discover(api, *, project=None, location=None):
         failures = []
         rows = await listing(f"{DATAPLEX}/projects/{pid}/locations/{loc}/dataDomains", {"pageSize": 100},
                              "dataDomains", "dataDomains.list", pid, loc, failures)
-        native_coverage.append({"project": pid, "location": loc, "directory_complete": not failures})
         distinct = {}
         for row in rows:
+            if unknown_alias(name_project(row), pid, number, "dataDomains.list", loc, failures):
+                continue
             _, did = _resource(row.get("name"), pid, number, loc, "dataDomains")
             if did in distinct and _uid(distinct[did]) != _uid(row):
                 raise ValueError("Dataplex returned conflicting UIDs for one native data domain.")
             distinct[did] = row
+        native_coverage.append({"project": pid, "location": loc, "directory_complete": not failures})
         pages = await asyncio.gather(*(bindings(pid, number, loc, row, eligible, dataset_failures)
                                        for row in distinct.values()))
         return [s for page in pages for s in page]
