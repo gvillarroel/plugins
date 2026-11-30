@@ -233,6 +233,8 @@
   const boundTools = new Set([
     "assign_domain_home",
     "publish_google_snapshot",
+    "list_google_publication_recoveries",
+    "recover_google_publication",
     "read_google_domain_content",
     "domain_action",
     "domain_context",
@@ -825,7 +827,8 @@
     // Older directory responses omit storage metadata even when open_domain includes a receipt.
     if (!b) return true;
     return a?.state === b.state && a?.google_revision === b.google_revision && a?.resource === b.resource &&
-      a?.verification?.arguments?.expected_confirmation === b.verification?.arguments?.expected_confirmation;
+      a?.verification?.arguments?.expected_confirmation === b.verification?.arguments?.expected_confirmation &&
+      JSON.stringify(a?.publication_recovery) === JSON.stringify(b.publication_recovery);
   }
   function snapshotRevision(domain) {
     const storage = domain.storage;
@@ -846,6 +849,94 @@
     return !!receiptVerification(d) && data?.origin === "verified_bigquery_table" && data.domain_id === d.id &&
       data.revision === d.storage.google_revision && data.project === d.project && data.location === d.location &&
       data.dataset === d.storage.resource && data.table === "editorial_content_v1" && data.row_sha256 === d.storage.editorial_row_sha256;
+  }
+  function recoveryArgs(d, candidate) {
+    const args = candidate?.action?.arguments;
+    const prefix = "//bigquery.googleapis.com/projects/" + d.project + "/datasets/";
+    if (candidate?.action?.tool !== "recover_google_publication" || !args ||
+        candidate.domain_id !== d.id || candidate.project !== d.project || candidate.location !== d.location ||
+        args.domain_id !== d.id || args.project !== d.project || args.location !== d.location ||
+        !Number.isSafeInteger(candidate.revision) || candidate.revision < 1 || args.expected_revision !== candidate.revision ||
+        !["entry_group","data_domain"].includes(candidate.scope_mode) || typeof candidate.resource !== "string" ||
+        !candidate.resource.startsWith(prefix) || !/^[A-Za-z0-9_]+$/.test(candidate.resource.slice(prefix.length)) ||
+        typeof candidate.scope_uid !== "string" || !candidate.scope_uid.trim() || candidate.scope_uid.length > 256 ||
+        args.expected_scope_uid !== candidate.scope_uid ||
+        !/^[a-f0-9]{64}$/.test(candidate.confirmation) || args.expected_confirmation !== candidate.confirmation) return null;
+    return {domain_id:d.id, project:d.project, location:d.location, expected_revision:candidate.revision,
+      expected_scope_uid:candidate.scope_uid, expected_confirmation:candidate.confirmation};
+  }
+  function openPublicationRecovery(d, first) {
+    const rows = el("div","fields"), feedback = el("p","details"), nav = el("div","actions");
+    feedback.setAttribute("role","status");
+    openDialog("Interrupted publications", scopeOf(d) + " · " + homeLabel(d), [
+      el("p","details","Check the final marker in Google to recover a missing workspace receipt."), rows, feedback, nav,
+    ], null, null);
+    dialogOwner = d;
+    const active = () => rows.isConnected && dlg.open && current()?.domain.id === d.id &&
+      current().domain.project === d.project && current().domain.location === d.location;
+    function show(page) {
+      if (!active()) return;
+      rows.replaceChildren(); nav.replaceChildren(); feedback.textContent = "";
+      for (const candidate of page.candidates || []) {
+        const args = recoveryArgs(d, candidate);
+        if (!args) { feedback.textContent = "An attempt could not be matched to this domain and hosting project."; continue; }
+        const row = el("article","review-entry");
+        const title = "Revision " + candidate.revision + " · " + (candidate.scope_mode === "entry_group" ? "Google entry group" : "Google data domain");
+        row.append(el("h3","",title), el("p","details",candidate.resource));
+        const check = button("Check final marker", async () => {
+          const responseOrigins = {recovered:"verified_google_completion_marker", already_recorded:"registered_publication_receipt",
+            incomplete:"google_marker_not_found"};
+          check.disabled = true;
+          feedback.textContent = "Checking the final marker for revision " + candidate.revision + "…";
+          try {
+            const result = await call("recover_google_publication",args);
+            if (!active() || !row.isConnected) return;
+            if (!Object.hasOwn(responseOrigins,result?.state) || responseOrigins[result.state] !== result.origin ||
+                result.domain_id !== d.id || result.project !== d.project || result.location !== d.location ||
+                result.revision !== candidate.revision || result.resource !== candidate.resource ||
+                result.scope_uid !== candidate.scope_uid || result.scope_mode !== candidate.scope_mode || result.confirmation !== candidate.confirmation)
+              throw Error("The response does not match this publication attempt.");
+            const revision = "Revision " + candidate.revision;
+            if (result.state === "incomplete") {
+              feedback.textContent = revision + " has no final marker in Google. The receipt is still pending.";
+              return;
+            }
+            const updated = validDetail(await call("open_domain",{domain_id:d.id}),d.id);
+            if (!active() || !row.isConnected) return;
+            if (updated.domain.project !== d.project || updated.domain.location !== d.location ||
+                !(snapshotRevision(updated.domain) >= candidate.revision))
+              throw Error("The reopened workspace does not confirm the Google receipt for this hosting project.");
+            dlg.close(); applyDetail(updated,true);
+            message(revision + (result.state === "recovered" ? " · Recovered the workspace receipt from Google." :
+              " · The workspace receipt was already recorded."));
+          } catch (error) {
+            if (active() && row.isConnected) feedback.textContent = "Could not check the publication. " + (error.message || String(error));
+          } finally { check.disabled = false; }
+        },{icon:"cloud"});
+        check.setAttribute("aria-label","Check final marker for " + title + " · " + candidate.resource);
+        row.append(check); rows.append(row);
+      }
+      const cursor = page.next_page?.arguments;
+      if (page.next_page?.tool !== "list_google_publication_recoveries" || cursor?.domain_id !== d.id ||
+          cursor.project !== d.project || cursor.location !== d.location || !Number.isSafeInteger(cursor.limit) ||
+          cursor.limit < 1 || cursor.limit > 100 || !Number.isSafeInteger(cursor.after_revision) || cursor.after_revision < 1 ||
+          !page.candidates?.some(c=>c.revision === cursor.after_revision && c.confirmation === cursor.after_confirmation && recoveryArgs(d,c))) return;
+      const next = button("More attempts", async () => {
+        next.disabled = true;
+        try {
+          const more = await call("list_google_publication_recoveries", {domain_id:d.id,project:d.project,location:d.location,
+            limit:cursor.limit,after_revision:cursor.after_revision,after_confirmation:cursor.after_confirmation});
+          if (!active() || !next.isConnected) return;
+          if (more.domain_id !== d.id || more.project !== d.project || more.location !== d.location || !Array.isArray(more.candidates))
+            throw Error("The next page does not match this domain and hosting project.");
+          show(more);
+          rows.querySelector("button")?.focus();
+        } catch (error) { if (active()) feedback.textContent = error.message || String(error); }
+        finally { next.disabled = false; }
+      });
+      nav.append(next);
+    }
+    show(first);
   }
   function storagePanel(d) {
     const section = el("section", "storage-summary");
@@ -870,6 +961,13 @@
     section.append(actions);
     if (d.project) actions.append(button("Save to Google", () => saveDomainToGoogle(d), {icon:"cloud"}));
     else actions.append(button("Assign hosting project", () => assignHome(d), {icon:"cloud"}));
+    const pending = d.storage?.publication_recovery;
+    if (Number.isSafeInteger(pending?.unverified_count) && pending.unverified_count > 0) {
+      section.append(el("p","details",counted(pending.unverified_count,"publication attempt") + " with incomplete identifying information."));
+    }
+    if (pending?.candidates?.some(candidate=>recoveryArgs(d,candidate))) {
+      actions.append(button("Check interrupted publication",()=>openPublicationRecovery(d,pending)));
+    }
     const args = receiptVerification(d);
     if (args) {
       const result = el("p", "details");
@@ -1878,14 +1976,16 @@
     not_reviewed: "Awaiting first approval", content_changed: "Changed since approval", approved: "Approved",
   };
   const changeLabels = {added:"Added", modified:"Modified", deleted:"Deleted"};
-  function openContentReview(kind = "all", status = "pending", offset = 0, change = "", returnKey = null) {
+  function openContentReview(kind = "all", status = "pending", offset = 0, change = "", returnKey = null, initialQuery = "") {
     const domain = current()?.domain;
     if (!domain) return;
-    const filters = el("div", "filters"), results = el("div"), pager = el("div", "actions"), summary = el("p", "details");
+    const filters = el("div", "filters review-filters"), results = el("div"), pager = el("div", "actions"), summary = el("p", "details");
     summary.setAttribute("role", "status");
     const category = field("review-kind", "Content", {type:"select", value:kind,
       choices:[["all","All content"],["definition","Definitions"],["context","Context"],["glossary","Glossary terms"],
-        ["concept","Ontology concepts"],["taxonomy","Taxonomies"],["source","Sources"]]});
+        ["ontology","Ontology records"],["concept","Ontology concepts"],["relation","Ontology relations"],
+        ["taxonomy","Taxonomies"],["category","Taxonomy categories"],["analysis","Topic analyses"],
+        ["source","Sources"],["evaluation","Evaluations"],["operator","Operators"]]});
     const state = field("review-status", "Status", {type:"select", value:status,
       choices:[["pending","Pending"],["approved","Approved"]]});
     const counts = current().content_review?.change_counts;
@@ -1897,7 +1997,22 @@
     state.querySelector("select").setAttribute("aria-label", "Status");
     filters.append(category, state);
     if (counts) filters.append(changes);
-    openDialog("Review content", scopeOf(domain), [filters, summary, results, pager], null, null);
+    const lookup = el("div","review-search"), search = el("input");
+    lookup.setAttribute("role","search");
+    search.type="search"; search.setAttribute("aria-label","Search by title or identifier");
+    search.placeholder="Title or identifier"; search.value=initialQuery;
+    let query=initialQuery;
+    const doSearch = () => {
+      const term = search.value.trim();
+      search.setCustomValidity(Array.from(term).length > 160 ? "Use up to 160 characters." : "");
+      if (search.reportValidity()) { query = term; void load(0); }
+    };
+    search.addEventListener("input",()=>search.setCustomValidity(""));
+    const apply=button("Search",doSearch);
+    search.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();doSearch();}});
+    search.addEventListener("search",()=>{if(!search.value && query) doSearch();});
+    lookup.append(search,apply);
+    openDialog("Review content", scopeOf(domain), [filters,lookup,summary,results,pager], null, null);
     dialogOwner = domain;
     let ticket = 0;
     const active = () => dlg.open && filters.isConnected && current()?.domain.id === domain.id &&
@@ -1910,9 +2025,9 @@
       results.replaceChildren(); pager.replaceChildren(); summary.textContent = "Loading content…";
       try {
         const page = await call("review_domain_content", {domain_id:domain.id, expected_revision:domain.revision,
-          status:selected, ...(filter !== "all" && {kind:filter}), ...(type && {change:type}), offset:start, limit:8});
+          status:selected, ...(filter !== "all" && {kind:filter}), ...(type && {change:type}), ...(query && {query}), offset:start, limit:8});
         if (!active() || run !== ticket) return;
-        if (page.domain_id !== domain.id || page.revision !== domain.revision || !Array.isArray(page.rows) ||
+        if (page.domain_id !== domain.id || page.revision !== domain.revision || (page.query || "") !== query || !Array.isArray(page.rows) ||
             page.offset !== start || page.limit !== 8 || !Number.isSafeInteger(page.total) || page.total < start + page.rows.length ||
             page.rows.some(row => !row.key || row.status !== selected ||
               (row.change === "deleted" ? row.content_sha256 !== null || !row.last_approved_sha256 : !row.content_sha256) ||
@@ -1921,15 +2036,17 @@
           throw Error("The review results do not match this domain or revision.");
         const end = start + page.rows.length;
         summary.textContent = page.total ? (start + 1) + "–" + end + " of " + fmt.format(page.total) + " " + selected :
-          "No " + selected + " entries in this selection.";
+          (query ? "No " + selected + " titles or identifiers match “" + query + "”." : "No " + selected + " entries in this selection.");
         let focusTarget;
         for (const row of page.rows) {
           const card = el("article", "review-entry");
           card.append(el("span", "mono", row.category + (row.topic_id ? " · " + row.topic_id : "")),
             el("h3", "", row.label), el("p", "details", changeLabels[row.change] || approvalReasons[row.reason] || row.reason));
-          const back = () => openContentReview(filter, selected, start, type, row.key);
-          const inspect = button("Inspect", () => { if (active()) inspectReviewEntry(domain, row, back); });
-          inspect.setAttribute("aria-label", "Inspect " + row.label);
+          const duplicate = page.rows.some(other=>other.key!==row.key && other.label===row.label);
+          if (query || duplicate) card.append(el("p","mono",row.key));
+          const back = () => openContentReview(filter,selected,start,type,row.key,query);
+          const inspect = button("Inspect", () => { if (active()) inspectReviewEntry(domain,row,back,query); });
+          inspect.setAttribute("aria-label","Inspect "+row.label+(duplicate ? " · "+row.key : ""));
           if (row.key === returnKey || (focusPage && !focusTarget)) focusTarget = inspect;
           card.append(inspect); results.append(card);
         }
@@ -1961,7 +2078,7 @@
     }
     return fields;
   }
-  function inspectReviewEntry(domain, row, back) {
+  function inspectReviewEntry(domain,row,back,query = "") {
     const detail = current();
     if (!detail || detail.domain.id !== domain.id || detail.domain.revision !== domain.revision) return;
     const pending = row.status === "pending";
@@ -1973,7 +2090,7 @@
       ["Approved at revision " + row.approved_revision, row.reviewer, row.note].filter(Boolean).join(" · ")));
     const proofs = Array.isArray(row.evidence) ? row.evidence : row.evidence ? [row.evidence] : [];
     const sources = new Map(detail.items.filter(i => i.kind === "source").map(i => [i.id, i]));
-    const returnHere = () => inspectReviewEntry(domain, row, back);
+    const returnHere = () => inspectReviewEntry(domain,row,back,query);
     const cited = new Set();
     for (const proof of proofs) {
       const source = sources.get(proof.source_id);
@@ -2028,8 +2145,8 @@
         verifyScope();
         if (updated.domain?.revision < receipt.applied_revision) throw Error("Refresh to see the approved revision.");
         applyDetail(updated, true);
-        if (row.change === "deleted") openContentReview("all", "pending", 0, "deleted");
-        else openContentReview(row.is_context ? "context" : row.is_definition ? "definition" : "all", "approved");
+        if (row.change === "deleted") openContentReview("all","pending",0,"deleted",null,query);
+        else openContentReview(row.is_context ? "context" : row.is_definition ? "definition" : "all","approved",0,"",null,query);
         message(row.label + " approved at revision " + receipt.applied_revision + ".");
       });
       dialogOwner = domain;

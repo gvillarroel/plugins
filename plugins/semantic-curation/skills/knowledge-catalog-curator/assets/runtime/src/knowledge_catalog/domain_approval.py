@@ -1,6 +1,7 @@
 """Editorial approval of an identified version of content in one catalog domain."""
 
 import json
+import unicodedata
 from collections import Counter, defaultdict
 
 from . import domain_ontology, domains
@@ -282,8 +283,10 @@ def approval_snapshot(conn, store, domain, items=None, *, detailed=False, compac
     return result
 
 
-def review_domain_content(store, domain_id, expected_revision=None, status="", kind="", offset=0, limit=25, change=""):
+def review_domain_content(store, domain_id, expected_revision=None, status="", kind="", offset=0, limit=25, change="", query=""):
     """Page through one current domain; approval details identify the exact reviewed content and source pins."""
+    if not isinstance(query, str) or len(query) > 160:
+        raise ValueError("Search review titles and identifiers with up to 160 characters.")
     if status not in ("", "all", "approved", "pending") or kind not in (
         "", "all", "definition", "context", *domains.KINDS, "concept", "relation", "analysis", "category",
     ) or change not in ("", "all", "added", "modified", "deleted"):
@@ -298,7 +301,14 @@ def review_domain_content(store, domain_id, expected_revision=None, status="", k
     rows = sorted(result.pop("entries").values(), key=lambda r: (r["status"] != "pending", r["label"].casefold(), r["key"]))
     rows = [r for r in rows if status in ("", "all", r["status"]) and change in ("", "all", r.get("change")) and (
         kind in ("", "all", r["category"]) or kind == "definition" and r["is_definition"])]
-    return {**result, "rows": rows[offset:offset+limit], "total": len(rows), "offset": offset, "limit": limit}
+    if query:
+        def folded(text):
+            return unicodedata.normalize("NFC", text).casefold()
+
+        needle = folded(query)
+        rows = [r for r in rows if needle in folded(r["label"]) or needle in folded(r["key"])]
+    return {**result, **({"query": query} if query else {}), "rows": rows[offset:offset+limit],
+            "total": len(rows), "offset": offset, "limit": limit}
 
 
 def _delta(domain, review, rows):

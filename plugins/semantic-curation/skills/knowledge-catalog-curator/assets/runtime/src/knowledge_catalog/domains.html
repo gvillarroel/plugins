@@ -1044,6 +1044,12 @@
       }
       .inspector .domain-heading h2 { font-size: 20px; }
       .inspector .domain-links:empty { display: none; }
+      .fields:has(.review-filters) { grid-template-columns: minmax(0,1fr); }
+      .filters.review-filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7rem),1fr)); align-items: end; }
+      .review-filters .field, .review-filters select { min-width: 0; }
+      .review-search { display: flex; align-items: center; gap: 6px; }
+      .review-search input { flex: 1; min-width: 0; padding: 7px 9px; }
+      .review-entry .mono { overflow-wrap: anywhere; }
       .proof-context mark { background: var(--tint); color: var(--ink); }
       @media (max-width: 540px) {
         .filters.passage-filters { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; }

@@ -176,12 +176,37 @@ try {
   let creation = null;
   const snapshotCalls = [];
   let savedZoneReceipt, zoneVerificationFault, failBoundUid = true;
+  let recoveryPage, nextRecovery, recoveryOutcome, recoveryPageFault;
+  const recoveryCalls=[];
+  function attempt(revision, digest) {
+    const scope_uid="test-zone-uid", confirmation=digest.repeat(64);
+    return {domain_id:"zones", project:secondProject, location:secondRegion, revision, confirmation, scope_uid,
+      scope_mode:"entry_group", resource:"//bigquery.googleapis.com/projects/"+secondProject+"/datasets/kc_zones_r"+revision,
+      action:{tool:"recover_google_publication",arguments:{domain_id:"zones",project:secondProject,location:secondRegion,
+        expected_revision:revision,expected_confirmation:confirmation,expected_scope_uid:scope_uid}}};
+  }
   let holdSales = false;
   await page.exposeFunction("callCatalog", async (params) => {
     if (params.name === "list_catalog_projects") {
       const projects = [{project_id:project, display_name:"Primary catalog", locations:[region], write_enabled:false}];
       if (params.arguments.discover) projects.push({project_id:secondProject, display_name:"West catalog", locations:[secondRegion], write_enabled:true});
       return {content:[], structuredContent:{projects, default_project:project, default_location:region}};
+    }
+    if (params.name === "list_google_publication_recoveries") {
+      assert.deepEqual(params.arguments,recoveryPage.next_page.arguments);
+      return {content:[],structuredContent:{domain_id:"zones",project:secondProject,location:recoveryPageFault?"us-central1":secondRegion,
+        total:2,candidates:[nextRecovery]}};
+    }
+    if (params.name === "recover_google_publication") {
+      recoveryCalls.push(params.arguments);
+      assert.deepEqual(params.arguments,nextRecovery.action.arguments);
+      if (recoveryOutcome==="denied") throw Error("Google returned HTTP 403 for this marker.");
+      const {action,...details}=nextRecovery;
+      const origins={incomplete:"google_marker_not_found",recovered:"verified_google_completion_marker",
+        already_recorded:"registered_publication_receipt","wrong-uid":"verified_google_completion_marker"};
+      if (recoveryOutcome==="recovered" || recoveryOutcome==="already_recorded") recoveryPage=undefined;
+      return {content:[],structuredContent:{...details,scope_uid:recoveryOutcome==="wrong-uid"?"unrelated-scope":details.scope_uid,
+        state:recoveryOutcome==="wrong-uid"?"recovered":recoveryOutcome,origin:origins[recoveryOutcome]}};
     }
     if (params.name === "publish_google_snapshot") {
       snapshotCalls.push(params.arguments);
@@ -272,6 +297,7 @@ try {
         resource:savedZoneReceipt?.resource, editorial_row_sha256:revision ? "e".repeat(64) : null, verification:revision ? {tool:"read_google_domain_content",
           arguments:{domain_id:d.id, expected_revision:revision, expected_confirmation:savedZoneReceipt.confirmation, limit:1}} : null};
       if (revision) d.google_snapshot_revision = revision;
+      if (recoveryPage) d.storage.publication_recovery=recoveryPage;
     }
     if (!snapshotReport && params.name === "export_domain_report" && !result.isError && params.arguments.domain_id === "soporte") {
       snapshotReport = structuredClone(result);
@@ -866,6 +892,45 @@ try {
   assert.equal(await storage.getByText("Revision 2", {exact:true}).count(), 2);
   await page.waitForFunction(()=>window.currentDomain?.storage?.google_revision===2);
   assert.deepEqual(await approval.locator(".approval-count").allTextContents(), oldCounts);
+  const newerAttempt=attempt(2,"6"), olderAttempt=attempt(1,"7"), invalidAttempt={...attempt(2,"8"),location:region};
+  nextRecovery=olderAttempt;
+  const initialRecovery={total:2,candidates:[newerAttempt,invalidAttempt],unverified_count:1,
+    next_page:{tool:"list_google_publication_recoveries",arguments:{domain_id:"zones",project:secondProject,location:secondRegion,
+      limit:1,after_revision:2,after_confirmation:newerAttempt.confirmation}}};
+  async function showInterrupted() {
+    recoveryPage=initialRecovery;
+    await page.getByRole("button",{name:"Test conversation"}).click();
+    await app.locator("#command").focus();
+    await storage.getByText("1 publication attempt with incomplete identifying information.",{exact:true}).waitFor();
+    await storage.getByRole("button",{name:"Check interrupted publication",exact:true}).click();
+    assert.equal(await dialog.getByRole("button",{name:/Check final marker for/}).count(),1);
+  }
+  await showInterrupted();
+  for (const width of [320,390,1000]) {
+    await page.setViewportSize({width,height:900});
+    assert.ok(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1),"Interrupted publication dialog at "+width);
+  }
+  const moreAttempts=dialog.getByRole("button",{name:"More attempts",exact:true});
+  recoveryPageFault=true;
+  await moreAttempts.click();
+  await dialog.getByRole("status").getByText(/does not match this domain/).waitFor();
+  recoveryPageFault=false;
+  await moreAttempts.click();
+  const checkMarker=dialog.getByRole("button",{name:/Check final marker for Revision 1/});
+  for (const [outcome,expected] of [["incomplete",/no final marker/],["denied",/403/],["wrong-uid",/does not match this publication attempt/]]) {
+    recoveryOutcome=outcome;
+    await checkMarker.click();
+    await dialog.getByRole("status").getByText(expected).waitFor();
+  }
+  recoveryOutcome="recovered";await checkMarker.press("Enter");
+  await dialog.waitFor({state:"hidden"});
+  await app.getByText("Revision 1 · Recovered the workspace receipt from Google.",{exact:true}).waitFor();
+  assert.equal(await storage.getByRole("button",{name:"Check interrupted publication"}).count(),0);
+  await showInterrupted();await moreAttempts.click();
+  recoveryOutcome="already_recorded";await checkMarker.click();
+  await app.getByText("Revision 1 · The workspace receipt was already recorded.",{exact:true}).waitFor();
+  assert.equal(recoveryCalls.length,5);
+  assert.deepEqual(await approval.locator(".approval-count").allTextContents(),oldCounts);
   assert.equal(snapshotCalls.length, 5);
   await inspector.getByRole("button", { name:"Governance", exact:true }).click();
   await dialog.waitFor({state:"hidden"});
@@ -1520,8 +1585,37 @@ try {
   for (let i=1;i<=9;i++) await tool("domain_action",{domain_id:reviewOwner,expected_revision:i,
     action:"add",payload:{kind:"context",id:"claim-"+i,title:"Policy "+i}});
   await app.getByRole("button",{name:"Refresh catalog",exact:true}).click();
+  for (const [i,id] of ["key-alpha","key-beta"].entries())
+    await tool("domain_action",{domain_id:reviewOwner,expected_revision:10+i,action:"add",
+      payload:{kind:"context",id,title:"Café policy",description:"Selected context "+id}});
   await runCommand("/domain "+reviewOwner);
   await inspector.getByRole("button",{name:"Review content",exact:true}).click();
+  const reviewSearch=dialog.getByRole("searchbox",{name:"Search by title or identifier"});
+  await dialog.getByLabel("Content",{exact:true}).selectOption("context");
+  await dialog.getByLabel("Change",{exact:true}).selectOption("added");
+  for (const value of ["ontology","relation","category","analysis","evaluation","operator"])
+    assert.equal(await dialog.getByLabel("Content",{exact:true}).locator('option[value="'+value+'"]').count(),1);
+  await reviewSearch.fill("🟦".repeat(161));
+  await reviewSearch.press("Enter");
+  assert.equal(await reviewSearch.evaluate(node=>node.validationMessage),"Use up to 160 characters.");
+  await reviewSearch.fill("🟦".repeat(160));
+  await reviewSearch.press("Enter");
+  await dialog.getByText("No pending titles or identifiers match “"+"🟦".repeat(160)+"”.",{exact:true}).waitFor();
+  await reviewSearch.fill("CAFE\u0301");
+  await reviewSearch.press("Enter");
+  await dialog.getByText("1–2 of 2 pending",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Inspect Café policy · record/context/key-beta",exact:true}).press("Enter");
+  await dialog.getByText("Selected context key-beta",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Back to review",exact:true}).press("Enter");
+  assert.equal(await reviewSearch.inputValue(),"CAFE\u0301");
+  assert.equal(await dialog.getByLabel("Change",{exact:true}).inputValue(),"added");
+  await frame.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")?.includes("key-beta"));
+  await reviewSearch.fill("record/context/key-alp"); await reviewSearch.press("Enter");
+  await dialog.getByText("1–1 of 1 pending",{exact:true}).waitFor();
+  await reviewSearch.fill("no such item"); await reviewSearch.press("Enter");
+  await dialog.getByText("No pending titles or identifiers match “no such item”.",{exact:true}).waitFor();
+  assert.equal(await dialog.getByRole("button",{name:/^Inspect /}).count(),0);
+  await reviewSearch.fill(""); await reviewSearch.press("Enter");
   const nextEntries=dialog.getByRole("button",{name:"Next entries",exact:true});
   await nextEntries.press("Enter");
   const firstOnPage=dialog.getByRole("button",{name:/^Inspect /}).first();
@@ -1532,7 +1626,10 @@ try {
   await frame.waitForFunction(expected=>document.activeElement?.getAttribute("aria-label")===expected,focusedName);
   for (const width of [320,390,1000]) {
     await page.setViewportSize({width,height:900});
-    assert.ok(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    const bounds=await dialog.evaluate(node=>({width:node.clientWidth, content:node.scrollWidth,
+      overflowing:[...node.querySelectorAll("*")].filter(el=>el.getBoundingClientRect().right>node.getBoundingClientRect().right)
+        .map(el=>[el.tagName,el.className,el.getBoundingClientRect().width])}));
+    assert.ok(bounds.content<=bounds.width+1,"Review layout at "+width+"px: "+JSON.stringify(bounds));
   }
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   // Reopen the selected topic from its saved revision after later local glossary and approval work.

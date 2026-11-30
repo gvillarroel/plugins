@@ -111,3 +111,32 @@ def test_new_sources_leave_pinned_topic_and_preexisting_entries_approved(tmp_pat
     assert [r["key"] for r in queue["rows"]] == ["record/glossary/client"]
     assert queue["rows"][0]["evidence"][0]["quote"] == new["text"]
     assert queue["definitions"]["pending"] == 1 and queue["context"]["status"] == "approved"
+
+def test_literal_title_and_key_search_precedes_pagination_and_preserves_domain_filters(tmp_path):
+    store = DomainStore(tmp_path / "review.sqlite3")
+    for name in ("catalog", "neighbor"):
+        store.request_domain(name, name)
+        for number in range(12):
+            title = "Café 100% Straße" if number >= 9 else "Early unrelated term"
+            store.domain_action(name, "add", number + 1, {
+                "kind": "glossary", "id": f"term-{number:02d}", "title": title,
+                "description": f"Definition from {name}."})
+
+    search = dict(status="pending", kind="definition", change="added", query="CAFÉ 100% STRASSE")
+    first = review_domain_content(store, "catalog", 13, offset=0, limit=2, **search)
+    last = review_domain_content(store, "catalog", 13, offset=2, limit=2, **search)
+    assert first["total"] == last["total"] == 3
+    assert [r["key"] for r in first["rows"] + last["rows"]] == [f"record/glossary/term-{i:02d}" for i in (9, 10, 11)]
+    assert all(r["description"] == "Definition from catalog." for r in first["rows"] + last["rows"])
+    assert first["query"] == search["query"]
+    assert review_domain_content(store, "catalog", query="te_m")["total"] == 0
+    assert review_domain_content(store, "catalog", query="Definition from catalog.")["total"] == 0
+    key = last["rows"][0]["key"]
+    approve(store, "catalog", 13, keys=[key])
+    assert review_domain_content(store, "catalog", 14, status="approved", kind="glossary", query="TERM-11")["total"] == 1
+    assert review_domain_content(store, "catalog", 14, status="pending", query=key)["rows"] == []
+    assert review_domain_content(store, "neighbor", 13, status="pending", query=key)["total"] == 1
+    with pytest.raises(ValueError):
+        review_domain_content(store, "catalog", 13, query="café")
+    with pytest.raises(ValueError, match="160 characters"):
+        review_domain_content(store, "catalog", query="x" * 161)

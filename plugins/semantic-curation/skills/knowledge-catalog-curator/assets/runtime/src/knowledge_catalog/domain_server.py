@@ -133,18 +133,19 @@ def domain_tools(store, *, local_project_discovery=True):
     def review_domain_content(
         domain_id: str, expected_revision: StrictInt | None = None, status: str = "",
         kind: str = "", offset: StrictInt = 0, limit: StrictInt = 25,
-        change: Literal["", "all", "added", "modified", "deleted"] = "",
+        change: Literal["", "all", "added", "modified", "deleted"] = "", query: str = "",
     ) -> dict[str, Any]:
         """List editorial records and count pending definitions and contexts for one domain.
 
         Pin the revision while paging. Use status='pending' and kind='definition' or 'context'
         to inspect the corresponding rows. Filter pending changes by added, modified or deleted.
+        Search title or record key with a case-insensitive literal query. Filtering precedes pagination.
         Compare the last approved fields with the proposed fields before previewing their record keys.
         """
         from .domain_approval import review_domain_content as review
 
         return review(store, domain_id, expected_revision=expected_revision, status=status,
-                      kind=kind, offset=offset, limit=limit, change=change)
+                      kind=kind, offset=offset, limit=limit, change=change, query=query)
 
     def preview_domain_approval(
         domain_id: str, expected_revision: StrictInt, keys: list[str] | None = None,
