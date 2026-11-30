@@ -220,6 +220,8 @@
     toggle.setAttribute("aria-label", toggle.title);
   }
   const boundTools = new Set([
+    "assign_domain_home",
+    "publish_google_snapshot",
     "domain_action",
     "domain_context",
     "google_mcp_entry",
@@ -250,6 +252,9 @@
   }
   function titleOf(id) {
     return model.domains.find((d) => d.id === id)?.title || id;
+  }
+  function homeLabel(d) {
+    return d.project ? d.project + (d.location ? " / " + d.location : "") : "";
   }
   function current() {
     return model.detail?.domain?.id === model.selected ? model.detail : null;
@@ -563,7 +568,7 @@
         const b = button(d.title, () => selectDomain(d.id), {
           cls: "domain-option",
         });
-        b.append(el("span", "mono", d.id));
+        b.append(el("span", "mono", [d.id, homeLabel(d)].filter(Boolean).join(" · ")));
         b.dataset.domainId = d.id;
         b.setAttribute("aria-pressed", String(d.id === model.selected));
         list.append(b);
@@ -724,7 +729,8 @@
       });
       const w = compact ? 140 : 172;
       const t = svg("title");
-      t.textContent = d.title + " · " + d.id;
+      t.textContent = [d.title, d.id, homeLabel(d)].filter(Boolean).join(" · ");
+      if (d.project) g.setAttribute("aria-description", homeLabel(d));
       g.append(
         t,
         svg("rect", { x: -w / 2, y: -30, width: w, height: 60, rx: 12 }),
@@ -822,6 +828,11 @@
     const d = detail.domain, group = el("div", "domain-heading");
     group.append(el("h2", "", d.title), el("span", "chip", statusNames[d.status] || d.status), el("span", "id", d.id));
     box.append(group);
+    if (d.project) {
+      box.append(el("p", "details", "Hosting project · " + homeLabel(d)));
+      if (d.google_snapshot_revision) box.append(el("p", "details", "Saved to Google · revision " + d.google_snapshot_revision));
+      box.append(button("Save to Google", () => saveDomainToGoogle(d), {icon: "cloud"}));
+    } else box.append(button("Assign hosting project", () => assignHome(d), {icon: "cloud"}));
     if (d.description) box.append(el("p", "details", d.description));
     const review = detail.content_review;
     if (review && review.domain_id === d.id && review.revision === d.revision) {
@@ -2208,8 +2219,8 @@
     const field = el("label", "", label);
     const select = el("select");
     select.setAttribute("aria-label", label);
-    for (const { id, title } of records) {
-      const option = el("option", "", title);
+    for (const { id, title, project } of records) {
+      const option = el("option", "", project ? title + " · " + project : title);
       option.value = id;
       select.append(option);
     }
@@ -2247,7 +2258,7 @@
     for (const owner of owners) {
       const cell = el("th", owner === active ? "selected-cell" : "", owner.title);
       cell.scope = "col";
-      cell.title = owner.id;
+      cell.title = [owner.id, homeLabel(owner)].filter(Boolean).join(" · ");
       header.append(cell);
     }
     const body = table.createTBody();
@@ -2711,6 +2722,7 @@
     if (options.suggest) {
       const list = el("datalist");
       list.id = key + "-hints";
+      input.setAttribute("aria-label", label);
       options.suggest.forEach((v) => {
         const opt = el("option");
         opt.value = v;
@@ -3077,8 +3089,151 @@
     });
     return [parent, bind, picker];
   }
+  function hostingFields(binding) {
+    const [, boundProject, , boundRegion] = (binding || "").split("/");
+    const project = field("project", boundProject ? "Hosting project" : "Project ID", {
+      required: true, value: boundProject, readOnly: !!boundProject, hint: "Enter a Google Cloud project ID",
+    });
+    const location = field("location", "Hosting region", {
+      required: true, value: boundRegion, readOnly: !!boundRegion, hint: "us-central1", suggest: [],
+    });
+    if (boundProject) return {fields: [project, location], load: () => {}};
+    const manual = "__manual__";
+    const picker = field("_hosting_project", "Hosting project", {
+      type:"select", required:true, choices:[["", "Choose a project"], [manual, "Enter a project ID…"]],
+    });
+    const projectChoice = picker.querySelector("select");
+    const projectInput = project.querySelector("input"), regionInput = location.querySelector("input");
+    const regionList = location.querySelector("datalist");
+    project.hidden = true;
+    const status = el("span", "details");
+    status.setAttribute("role", "status");
+    const discover = button("Find more projects", () => load(true));
+    const controls = el("div", "domain-links");
+    controls.append(discover, status);
+    let projects = [], defaultRegion = "", regionEdited = false, generation = 0, nextPage = null;
+    function updateRegions() {
+      if (regionInput.readOnly) return;
+      const choice = projects.find((p) => p.project_id === projectInput.value.trim());
+      const regions = choice?.locations || [];
+      regionList.replaceChildren(...regions.map((region) => new Option(region, region)));
+      if (!regionEdited) regionInput.value = regions.includes(defaultRegion) ? defaultRegion : (regions[0] || defaultRegion);
+    }
+    projectChoice.addEventListener("change", () => {
+      const isManual = projectChoice.value === manual;
+      project.hidden = !isManual;
+      projectInput.value = isManual ? "" : projectChoice.value;
+      regionEdited = false;
+      updateRegions();
+      if (isManual) projectInput.focus();
+    });
+    projectInput.addEventListener("input", updateRegions);
+    regionInput.addEventListener("input", () => { regionEdited = true; });
+    async function load(discovery = false) {
+      const ticket = ++generation;
+      discover.disabled = true;
+      status.textContent = discovery ? "Finding accessible projects…" : "";
+      try {
+        const result = await call("list_catalog_projects", discovery ? {discover:true, ...(nextPage && {page_token:nextPage})} : {});
+        if (!controls.isConnected || ticket !== generation) return;
+        projects = [...new Map([...projects, ...(result.projects || [])].map((p) => [p.project_id, p])).values()];
+        nextPage = result.next_page_token || null;
+        defaultRegion = result.default_location || "";
+        const selected = projectChoice.value;
+        const options = projects.map((p) => {
+          const label = p.display_name && p.display_name !== p.project_id ? p.display_name + " · " + p.project_id : p.project_id;
+          return new Option(p.write_enabled === false ? label + " · Publishing disabled" : label, p.project_id);
+        });
+        projectChoice.replaceChildren(new Option("Choose a project", ""), ...options, new Option("Enter a project ID…", manual));
+        projectChoice.value = selected;
+        updateRegions();
+        status.textContent = result.discovery_note || (discovery ? counted(projects.length, "project") : "");
+        if (discovery && !nextPage && !result.discovery_note) discover.hidden = true;
+      } catch {
+        if (controls.isConnected && ticket === generation)
+          status.textContent = "Project list unavailable. Choose “Enter a project ID…” to continue.";
+      } finally {
+        if (ticket === generation) discover.disabled = false;
+      }
+    }
+    function followBinding(input) {
+      let previous;
+      input.addEventListener("input", () => {
+        const bound = /^projects\/([^/]+)\/locations\/([^/]+)\/dataDomains\/[^/]+$/.exec(input.value.trim());
+        if (bound) {
+          previous ??= [projectChoice.value, projectInput.value, regionInput.value];
+          projectInput.value = bound[1];
+          regionInput.value = bound[2];
+        } else if (previous) {
+          [projectChoice.value, projectInput.value, regionInput.value] = previous;
+          previous = null;
+        }
+        projectChoice.disabled = picker.hidden = !!bound;
+        project.hidden = !bound && projectChoice.value !== manual;
+        projectInput.readOnly = regionInput.readOnly = !!bound;
+        controls.hidden = !!bound;
+      });
+    }
+    return {fields: [picker, project, controls, location], load, followBinding};
+  }
+  function assignHome(d) {
+    const home = hostingFields();
+    openDialog("Assign hosting project", scopeOf(d), home.fields, "Assign", async (values) => {
+      if (current()?.domain.id !== d.id || current().domain.revision !== d.revision)
+        throw Error("Reopen this action for the current domain revision.");
+      const result = validDetail(await call("assign_domain_home", {
+        domain_id:d.id, expected_revision:d.revision, ...values,
+      }), d.id);
+      if (result.domain.project !== values.project || result.domain.location !== values.location)
+        throw Error("The saved destination differs from the selected project and region.");
+      applyDetail(result);
+      dlg.close();
+      message("Hosting project assigned to " + d.title + ".");
+    });
+    void home.load();
+  }
+  async function saveDomainToGoogle(d) {
+    if (model.busy) return;
+    const ticket = model.epoch;
+    const args = {domain_id:d.id, expected_revision:d.revision};
+    const matches = result => result.domain_id === d.id && result.revision === d.revision &&
+      result.project === d.project && result.location === d.location;
+    setBusy(true);
+    message("Checking Google destination…");
+    try {
+      const plan = await call("publish_google_snapshot", args);
+      if (ticket !== model.epoch) return;
+      if (plan.mode !== "preview" || !matches(plan) || !plan.confirmation || !plan.target)
+        throw Error("The preview does not match this domain and its hosting project.");
+      const body = [
+        el("p", "details", "Hosting project · " + homeLabel(d)),
+        el("p", "mono", plan.target),
+        el("p", "details", counted(plan.rows.editorial_content_v1, "editorial record")),
+      ];
+      const allowed = plan.gates.projectAndLocationWriteEnabled;
+      if (!allowed) body.push(el("p", "details", "Enable writes for this project and region to save the snapshot."));
+      message();
+      openDialog("Save snapshot to Google", scopeOf(d), body, allowed ? "Save snapshot" : null, allowed ? async () => {
+        if (current()?.domain.id !== d.id || current()?.domain.revision !== d.revision)
+          throw Error("Reopen this action for the current domain revision.");
+        const receipt = await call("publish_google_snapshot", {...args, confirmation:plan.confirmation});
+        if (!matches(receipt) || !["published", "previously_published"].includes(receipt.mode) ||
+            receipt.entry_group !== plan.target || !receipt.entry_group_uid)
+          throw Error("Google returned a different snapshot destination.");
+        const detail = validDetail(await call("open_domain", {domain_id:d.id}), d.id);
+        applyDetail(detail);
+        dlg.close();
+        message("Saved revision " + d.revision + " to " + homeLabel(d) + ".");
+      } : null);
+    } catch (err) {
+      if (ticket === model.epoch) notifyError(err);
+    } finally {
+      if (ticket === model.epoch) setBusy(false);
+    }
+  }
   function requestDomain(remote) {
     if (model.busy || !model.available) return;
+    const home = hostingFields(remote?.binding);
     openDialog(
       "Request domain",
       "New domain in this catalog",
@@ -3090,6 +3245,7 @@
           value: remote?.binding?.split("/").pop(),
         }),
         field("title", "Name", { required: true, limit: 200, value: remote?.title }),
+        ...home.fields,
         field("description", "Description", { type: "textarea", limit: 4096, value: remote?.description }),
         ...bindingFields(remote?.binding),
       ],
@@ -3098,7 +3254,9 @@
         if (!data.parent_id) delete data.parent_id;
         const result = await call("request_domain", data);
         validDetail(result, data.id);
-        model.selected = data.id;
+        if (result.domain.project !== data.project || result.domain.location !== data.location)
+          throw Error("The saved destination differs from the selected project and region.");
+        selectScope(data.id);
         model.tab = "source";
         model.search = "";
         applyDetail(result);
@@ -3106,6 +3264,8 @@
         message("Request recorded for " + result.domain.title + ".");
       },
     );
+    home.followBinding?.($("field-binding"));
+    void home.load();
   }
   function editDomain() {
     const d = current().domain;
@@ -3315,10 +3475,11 @@
   function prepareGooglePlan(d) {
     const binding = d.binding?.split("/") || [];
     openDialog("Prepare Google Cloud plan", scopeOf(d), [
-      field("project", "Target project", { value: binding[1], hint: "Configured project" }),
-      field("location", "Target region", { value: binding[3], hint: "Configured region" }),
+      field("project", "Target project", { value: d.project || binding[1], readOnly: !!(d.project || binding[1]), hint: "Google Cloud project ID" }),
+      field("location", "Target region", { value: d.location || binding[3], readOnly: !!(d.location || binding[3]), hint: "Google Cloud region" }),
       field("scope_mode", "Google catalog scope", {type:"select", choices:[
-        ["data_domain", "Data domain"], ["entry_group", "Entry group"]]}),
+        ["data_domain", "Data domain"], ["entry_group", "Entry group"]],
+        value: d.project && !d.binding ? "entry_group" : "data_domain"}),
       field("owner_name", "Google owner’s name", { hint: "Optional when preparing the plan", limit: 200 }),
     ], "Preview", async ({ project, location, owner_name, scope_mode }) => {
       const plan = await call("prepare_google_publication", {

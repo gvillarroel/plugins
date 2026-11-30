@@ -76,6 +76,7 @@ class Workflow:
             "location": "us-central1",
             "writes_enabled": False,
             "allowed_projects": [],
+            "project_locations": {},
             "allowed_roots": [str(home.parent)],
             "approval_ttl_seconds": 86400,
         }
@@ -111,6 +112,17 @@ class Workflow:
             or len(set(projects)) != len(projects)
         ):
             raise ValueError("allowed_projects must contain distinct valid project IDs or numbers")
+        routes = config["project_locations"]
+        if not isinstance(routes, dict) or len(routes) > 100:
+            raise ValueError("project_locations must map project IDs to lists of Google Cloud locations")
+        for target, regions in routes.items():
+            if (
+                target not in projects or not isinstance(regions, list) or not 1 <= len(regions) <= 100
+                or any(not isinstance(region, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", region)
+                       for region in regions)
+                or len(set(regions)) != len(regions)
+            ):
+                raise ValueError("project_locations must use allowed projects and distinct valid locations")
         roots = config["allowed_roots"]
         if (
             not isinstance(roots, list)
@@ -124,10 +136,15 @@ class Workflow:
         ttl = config["approval_ttl_seconds"]
         if type(ttl) is not int or not 1 <= ttl <= 604800:
             raise ValueError("approval_ttl_seconds must be an integer between 1 and 604800")
-        if config["writes_enabled"] and (not project or project not in projects):
-            raise ValueError("Add the exact project to allowed_projects before enabling writes")
+        if config["writes_enabled"] and not projects:
+            raise ValueError("Add at least one project to allowed_projects before enabling writes")
 
-    def configure(self, **updates) -> dict:
+    @staticmethod
+    def domain_locations(config: dict, project: str) -> list:
+        """Configured regions for this editorial domain project, in preference order."""
+        return config.get("project_locations", {}).get(project, [config["location"]])
+
+    def configure(self, *, update_project_locations=None, **updates) -> dict:
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
             config = self.config()
@@ -136,6 +153,12 @@ class Workflow:
             if unknown:
                 raise ValueError(f"Unknown settings: {sorted(unknown)}")
             config.update(updates)
+            if ("allowed_projects" in updates and "project_locations" not in updates
+                    and isinstance(config["allowed_projects"], list)):
+                config["project_locations"] = {p: regions for p, regions in config["project_locations"].items()
+                                               if p in config["allowed_projects"]}
+            if update_project_locations:
+                config["project_locations"].update(update_project_locations)
             self._validate_config(config)
             changed = config != original
             if changed and any(

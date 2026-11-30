@@ -127,6 +127,11 @@ def google_session(project: str) -> AuthorizedSession:
     """Shared server-side auth for the fixed Google REST and managed MCP endpoints."""
     if not isinstance(project, str) or not re.fullmatch(_PROJECT, project):
         raise ValueError("Enter a valid Google Cloud project ID or number.")
+    return _authorized_session(project)
+
+
+def _authorized_session(project: str | None) -> AuthorizedSession:
+    """Project discovery can authenticate before a project has been selected."""
     quota_project = os.environ.get("GOOGLE_CLOUD_QUOTA_PROJECT") or None
     if quota_project and not re.fullmatch(_PROJECT, quota_project):
         raise CatalogError("GOOGLE_CLOUD_QUOTA_PROJECT must be a valid project ID or project number.")

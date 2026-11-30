@@ -185,6 +185,7 @@ def restore_google(store, receipt, *, session=None):
 def _restore_google(store, receipt, *, session=None, read_projection=False, read_content=False):
     from . import domain_google_editorial as editorial
     from . import domain_google_projection as projection
+    from . import domain_home
 
     if not isinstance(receipt, dict):
         raise ValueError("Provide the JSON publication receipt.")
@@ -211,6 +212,7 @@ def _restore_google(store, receipt, *, session=None, read_projection=False, read
         raise ValueError("Unsupported Knowledge Catalog scope in receipt.")
 
     def check_target(conn):
+        domain_home.check_reservation(conn, domain_id, project, location)
         if mode == "data_domain":
             check_available(conn, domain_id, binding, uid)
         elif conn.execute("SELECT 1 FROM domains WHERE id=?", (domain_id,)).fetchone():
@@ -389,6 +391,7 @@ def _restore_google(store, receipt, *, session=None, read_projection=False, read
                 receipt.get("example") is True,
             ),
         )
+        domain_home.claim(conn, domain_id, project, location)
         if binding:
             conn.execute("INSERT INTO google_identities VALUES (?,?)", (domain_id, uid))
             conn.execute(

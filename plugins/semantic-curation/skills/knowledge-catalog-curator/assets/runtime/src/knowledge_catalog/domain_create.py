@@ -2,6 +2,7 @@
 
 import re
 
+from . import domain_home
 from .domain_provider import _DomainClient, validate_binding
 from .gcp import CatalogError
 from .workflow import Workflow
@@ -14,9 +15,8 @@ def can_create(home, project, location):
         return False
     return (
         cfg["writes_enabled"]
-        and project == cfg["project"]
         and project in cfg["allowed_projects"]
-        and location == cfg["location"]
+        and location in Workflow.domain_locations(cfg, project)
     )
 
 
@@ -97,6 +97,15 @@ def start(store, project, location, id, title, contact_name, contact_role, descr
             "To create a Google domain, enable writes with kc configure, allow the project, "
             "and select its location in the server configuration."
         )
+    with store._transaction(write=True) as conn:
+        # Older standalone native creations can predate a local editorial domain.
+        routes = conn.execute(
+            "SELECT DISTINCT project,location FROM google_domain_creations WHERE binding LIKE ?",
+            (f"%/dataDomains/{id}",),
+        ).fetchall()
+        if routes and (project, location) not in {tuple(row) for row in routes}:
+            raise ValueError("A Google creation for this domain ID is registered in another project or location.")
+        domain_home.claim(conn, id, project, location)
     try:
         raw = client._request("POST", f"{client.parent}/dataDomains", params={"dataDomainId": id}, body=body)
     except CatalogError as error:

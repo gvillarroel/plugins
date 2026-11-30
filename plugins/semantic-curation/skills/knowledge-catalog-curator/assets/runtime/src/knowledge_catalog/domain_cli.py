@@ -14,7 +14,24 @@ def arguments(commands):
         "domains", help="Explore a catalog workspace with explicit domain ownership"
     )
     actions = domains.add_subparsers(dest="domain_command", required=True)
-    actions.add_parser("list", help="List registered domains")
+    directory = actions.add_parser("list", help="List registered domains across projects")
+    directory.add_argument("--project", help="Filter by the domain's hosting Google Cloud project")
+    projects = actions.add_parser("projects", help="List Google Cloud hosting projects and configured locations")
+    projects.add_argument("--discover", action="store_true", help="Also discover accessible projects with the local Google identity")
+    projects.add_argument("--page-token", default="", help="Continue the previous Google project discovery page")
+    request = actions.add_parser("request", aliases=["create"], help="Register an editorial domain in a chosen Google project")
+    request.add_argument("domain_id")
+    request.add_argument("--title", required=True)
+    request.add_argument("--project", required=True)
+    request.add_argument("--location", required=True)
+    request.add_argument("--description", default="")
+    request.add_argument("--parent-id")
+    request.add_argument("--binding", default="", help="Existing Google DataDomain resource in the selected project and location")
+    assign = actions.add_parser("assign-home", help="Set the hosting project and location for a legacy unassigned domain")
+    assign.add_argument("domain_id")
+    assign.add_argument("--project", required=True)
+    assign.add_argument("--location", required=True)
+    assign.add_argument("--expected-revision", type=int, required=True)
     actions.add_parser("demo", help="Populate an empty workspace with two synthetic domains")
     actions.add_parser("linked-demo", help="Add the linked Customers and After-sales service sample domains")
     show = actions.add_parser("show")
@@ -69,8 +86,8 @@ def arguments(commands):
         "export-google", help="Prepare an offline BigQuery and Knowledge Catalog import ZIP for one revision"
     )
     export.add_argument("domain_id")
-    export.add_argument("--project", required=True)
-    export.add_argument("--location", required=True)
+    export.add_argument("--project", help="Hosting project; omit to use the domain's registered home")
+    export.add_argument("--location", help="Hosting region; omit to use the domain's registered home")
     export.add_argument("--google-domain-id", help="Proposed remote DataDomain ID for an editorial domain")
     export.add_argument("--owner-name", help="Actual owner contact name, for a proposed new DataDomain")
     export.add_argument("--output", type=Path, required=True, help="New ZIP file")
@@ -80,8 +97,8 @@ def arguments(commands):
         "import-google", help="Preview or apply an exact domain revision in Google Cloud"
     )
     apply.add_argument("domain_id")
-    apply.add_argument("--project", required=True)
-    apply.add_argument("--location", required=True)
+    apply.add_argument("--project", help="Hosting project; omit to use the domain's registered home")
+    apply.add_argument("--location", help="Hosting region; omit to use the domain's registered home")
     apply.add_argument("--google-domain-id")
     apply.add_argument("--include-published-projection",action="store_true",help="Include the published ontology table in the confirmed import")
     apply.add_argument("--owner-name")
@@ -133,7 +150,21 @@ def arguments(commands):
 def run(args):
     workspace = DomainStore(domain_path(args.home))
     if args.domain_command == "list":
-        return workspace.list_domains()
+        return workspace.list_domains(project=args.project)
+    if args.domain_command == "projects":
+        from .domain_projects import catalog_projects
+
+        return catalog_projects(workspace.path.parent, discover=args.discover, page_token=args.page_token)
+    if args.domain_command in {"request", "create"}:
+        return workspace.execute("request_domain", dict(
+            id=args.domain_id, title=args.title, project=args.project, location=args.location,
+            description=args.description, parent_id=args.parent_id, binding=args.binding,
+        ))
+    if args.domain_command == "assign-home":
+        return workspace.execute("assign_domain_home", dict(
+            domain_id=args.domain_id, project=args.project, location=args.location,
+            expected_revision=args.expected_revision,
+        ))
     if args.domain_command == "show":
         return workspace.open_domain(args.domain_id)
     if args.domain_command == "allow-web-prefix":

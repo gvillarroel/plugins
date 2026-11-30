@@ -27,6 +27,8 @@ def main():
     configure.add_argument("--project")
     configure.add_argument("--location")
     configure.add_argument("--allow-project", action="append")
+    configure.add_argument("--project-location", action="append", metavar="PROJECT=REGION",
+                           help="Set allowed domain regions for an allowed project. Repeat for multiple regions.")
     configure.add_argument("--allow-root", action="append")
     write_mode = configure.add_mutually_exclusive_group()
     write_mode.add_argument("--enable-writes", action="store_true")
@@ -173,7 +175,13 @@ def main():
                 updates["allowed_roots"] = args.allow_root
             if args.enable_writes or args.disable_writes:
                 updates["writes_enabled"] = args.enable_writes and not args.disable_writes
-            result = flow.configure(**updates)
+            regions = {}
+            for route in args.project_location or []:
+                project, separator, location = route.partition("=")
+                if not separator or not project or not location:
+                    raise ValueError("Specify --project-location PROJECT=REGION")
+                regions.setdefault(project, []).append(location)
+            result = flow.configure(update_project_locations=regions, **updates)
         elif args.command == "status":
             result = {"config": flow.config(), "proposals": len(flow.list())}
         elif args.command in {"inventory", "search", "get"}:

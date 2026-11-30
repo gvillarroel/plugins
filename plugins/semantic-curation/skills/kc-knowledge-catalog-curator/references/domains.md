@@ -30,6 +30,8 @@ For example, ask **“Compare customer-hosted model inference for Codex and Clau
 
 ## Work within the selected domain
 
+Choose the hosting Google Cloud project and region in the creation form. Each domain keeps its own destination and the directory can span projects. In a terminal, run `kc domains projects --discover`, then `kc domains create DOMAIN_ID --title TITLE --project PROJECT --location REGION`. Use `kc domains list --project PROJECT` to narrow the directory. For a domain with an existing verified Google publication, use the project and region in its receipt. Assign a destination to an unassigned legacy domain with `kc domains assign-home`.
+
 | Task | In the embedded panel |
 | --- | --- |
 | Request or explore domains | Use the request action, graph or directory. Link a local record to the full Google resource for an existing project and location. The server verifies the Google identity. |

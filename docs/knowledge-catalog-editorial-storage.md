@@ -1,6 +1,27 @@
 # Editorial storage in Google Knowledge Catalog
 
-The Semantic Curation plugin saves approved values and pending proposals in Google Knowledge Catalog. Operators can read a particular domain at a particular revision, trace a definition or relationship to its source, and export either the approved edition or the changes awaiting review. This guide describes plugin 1.36.2 and its 0.38.2 runtime. [Implementation at release commit 9403a6b](https://github.com/gvillarroel/plugins/commit/9403a6b09242129dd9e66b36899241630d8d9cff)
+The Semantic Curation plugin saves approved values and pending proposals in Google Knowledge Catalog. Operators can read a particular domain at a particular revision, trace a definition or relationship to its source, and export either the approved edition or the changes awaiting review. The storage format was introduced in plugin 1.36.2. Starting with 1.37.0, each newly registered domain has a hosting Google Cloud project and location. [Original storage implementation](https://github.com/gvillarroel/plugins/commit/9403a6b09242129dd9e66b36899241630d8d9cff)
+
+## Choose where a domain lives
+
+Choose a Google Cloud project and location when requesting a domain in the embedded workspace. Different domains in the same directory can live in different projects. The selected destination is stored with the domain and used to build its Google publication plan. Changing the workspace default leaves existing destinations intact. Each domain ID identifies one domain throughout the directory.
+
+```sh
+kc domains projects --discover
+kc domains create research --title "Research" --project research-catalog --location us-central1
+kc domains create operations --title "Operations" --project operations-catalog --location europe-west1
+kc domains list --project operations-catalog
+```
+
+Project discovery uses the caller's credentials. To enable cloud writes for the two example destinations, an operator with appropriate Google IAM access configures the workspace. Supply every project that should remain on the write allowlist when using `--allow-project`. Repeating `--project-location` for a project sets its allowed regions. Projects with no regional override use the configured default location.
+
+```sh
+kc configure --project research-catalog --location us-central1 \
+  --allow-project research-catalog --allow-project operations-catalog \
+  --project-location operations-catalog=europe-west1 --enable-writes
+```
+
+A saved editorial request appears in the directory immediately. A successful Google publication produces a receipt for the selected project and location. Older domains with an established Google destination retain it. Use `kc domains assign-home` to select a destination for an existing local domain that has none.
 
 ## Storage model
 

@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from requests.exceptions import RequestException
 
-from . import domain_create, domain_provider
+from . import domain_create, domain_home, domain_provider
 from .domain_google_export import KC, google_package
 from .domains import _log, _revision
 from .gcp import CatalogError
@@ -85,7 +85,9 @@ class GoogleImport:
         self.dataset = plan["dedicatedDataset"]["create"]["body"]["datasetReference"]["datasetId"]
 
     def current(self, conn):
-        _revision(self.store._summary(conn, self.domain["id"]), self.domain["revision"])
+        current = self.store._summary(conn, self.domain["id"])
+        _revision(current, self.domain["revision"])
+        domain_home.resolve(current, self.project, self.location)
         if not domain_create.can_create(self.store.path.parent, self.project, self.location):
             raise ValueError("Writes are disabled for this project and location.")
 
@@ -436,8 +438,8 @@ def wire_row(fields, row):
 def import_google(
     store,
     domain_id,
-    project,
-    location,
+    project=None,
+    location=None,
     *,
     google_domain_id=None,
     owner_name=None,
@@ -451,10 +453,12 @@ def import_google(
         store, domain_id, project, location, google_domain_id=google_domain_id, owner_name=owner_name,
         include_published_projection=include_published_projection, scope_mode=scope_mode, native_entries=native_entries,
     )
+    project, location = plan["destination"]["project"], plan["destination"]["location"]
     target = plan["targetEntryGroup"]["name"] if scope_mode == "entry_group" else plan["targetDomain"]["check"]["url"].removeprefix(KC + "/")
     if confirmation is None:
         return {
             "mode": "preview",
+            **plan["destination"],
             "scope_mode": scope_mode,
             "native_entries": plan["nativeEntries"],
             "domain_id": domain_id,
@@ -469,6 +473,7 @@ def import_google(
     if not isinstance(confirmation, str) or not re.fullmatch(r"[0-9a-f]{64}", confirmation):
         raise ValueError("Enter the full SHA-256 digest for the revision and destination.")
     with store._transaction() as conn:
+        domain_home.resolve(store._summary(conn, domain_id), project, location)
         previous = conn.execute(
             "SELECT value FROM google_import_receipts WHERE domain_id=? AND binding=? AND step=?",
             (domain_id, target, "complete/" + confirmation),
@@ -479,6 +484,11 @@ def import_google(
         raise ValueError("The digest does not match the current content, owner or destination.")
     if not plan["gates"]["projectAndLocationWriteEnabled"]:
         raise ValueError("Configure the project and location and enable writes before synchronizing the domain.")
+    # Pin the first confirmed destination before making any Google writes.
+    # Concurrent first publications to different projects cannot both succeed.
+    with store._transaction(write=True) as conn:
+        _revision(store._summary(conn, domain_id), plan["sourceDomain"]["revision"])
+        domain_home.claim(conn, domain_id, project, location)
     importer = GoogleImport
     if scope_mode == "entry_group":
         from .domain_google_group import GoogleGroupImport

@@ -6,8 +6,8 @@ import os
 import sys
 import time
 
+from . import domain_home
 from .domain_google_import import import_google
-from .domain_provider import validate_binding
 from .domains import DomainStore, _id, domain_path
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS google_sync_checkpoints (
@@ -31,8 +31,8 @@ def current_state(conn, key):
 def sync_once(
     store,
     domain_id,
-    project,
-    location,
+    project=None,
+    location=None,
     *,
     scope_mode="entry_group",
     native_entries=False,
@@ -41,13 +41,15 @@ def sync_once(
 ):
     """Persist the requested revision before I/O, then resume or create its immutable publication."""
     _id(domain_id)
-    validate_binding(f"projects/{project}/locations/{location}/dataDomains/{domain_id}")
     if scope_mode not in {"entry_group", "data_domain"}:
         raise ValueError("Select entry_group or data_domain for synchronization.")
     native_entries = native_entries or scope_mode == "entry_group"
-    key = (domain_id, project, location, scope_mode, int(native_entries))
     with store._transaction(write=True) as conn:
-        revision = store._summary(conn, domain_id)["revision"]
+        domain = store._summary(conn, domain_id)
+        project, location = domain_home.resolve(domain, project, location)
+        domain_home.claim(conn, domain_id, project, location)
+        key = (domain_id, project, location, scope_mode, int(native_entries))
+        revision = domain["revision"]
         conn.execute(SCHEMA)
         conn.execute(TRIGGER)
         conn.execute(
@@ -117,8 +119,8 @@ def main(argv=None):
         "--home", default=os.environ.get("KC_HOME"), help="Workspace containing domains.sqlite3"
     )
     parser.add_argument("--domain", required=True)
-    parser.add_argument("--project", required=True)
-    parser.add_argument("--location", required=True)
+    parser.add_argument("--project", help="Check the domain's home project or select one for a legacy domain")
+    parser.add_argument("--location", help="Check the domain's home Google Cloud location")
     parser.add_argument("--scope-mode", choices=("data_domain", "entry_group"), default="entry_group")
     parser.add_argument("--owner-name", help="Owner for initial DataDomain creation")
     parser.add_argument(

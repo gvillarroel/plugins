@@ -207,13 +207,15 @@ def _load(files, project, location, dataset, table, rows, schema, stamp):
     }
 
 
-def google_package(store, domain_id, project, location, *, google_domain_id=None, owner_name=None,
+def google_package(store, domain_id, project=None, location=None, *, google_domain_id=None, owner_name=None,
                    include_published_projection=False, scope_mode="data_domain", native_entries=False):
     """Build the trusted REST requests and data bytes from one consistent local revision."""
     from . import domain_google_editorial as editorial
+    from . import domain_home
 
     domain, items, docs, ontologies, support, content, history = _rows(
         store, domain_id, include_ontologies=True, include_support=True, include_editorial=True)
+    project, location = domain_home.resolve(domain, project, location)
     target_id = google_domain_id or (domain["binding"].rsplit("/", 1)[1] if domain["binding"] else domain_id)
     parent = f"projects/{project}/locations/{location}"
     binding = validate_binding(f"{parent}/dataDomains/{target_id}")
@@ -226,7 +228,9 @@ def google_package(store, domain_id, project, location, *, google_domain_id=None
     if owner_name is not None:
         owner_name = _string(owner_name, "owner", 200, True)
     scope = binding if scope_mode == "data_domain" else {"entry_group": parent, "editorial_domain": domain_id}
-    identity = [scope, domain, items, docs]
+    # The destination is already part of scope. Adding routing metadata to the
+    # content hash would rename every immutable snapshot created by an older client.
+    identity = [scope, {k: v for k, v in domain.items() if k not in {"project", "location"}}, items, docs]
     if ontologies:
         identity.append(ontologies)
     if support:
@@ -272,18 +276,22 @@ def google_package(store, domain_id, project, location, *, google_domain_id=None
             ]
         },
     }
-    if domain["parent_binding"] or domain["parent_id"]:
+    if scope_mode == "data_domain" and (domain["parent_binding"] or domain["parent_id"]):
         registered_parent = store.open_domain(domain["parent_id"])["domain"] if domain["parent_id"] else {}
         domain_body["parentDataDomain"] = (
             domain["parent_binding"]
             or registered_parent.get("binding")
-            or validate_binding(f"{parent}/dataDomains/{domain['parent_id']}")
+            or validate_binding(
+                f"projects/{registered_parent.get('project') or project}/locations/"
+                f"{registered_parent.get('location') or location}/dataDomains/{domain['parent_id']}"
+            )
         )
     plan = {
         "mode": "offline",
         "scopeMode": scope_mode,
         "nativeEntries": scope_mode == "entry_group" or bool(native_entries),
         "sourceDomain": domain,
+        "destination": {"project": project, "location": location},
         "editorial_content_version": editorial.VERSION,
         "sha256": fingerprint,
         "gates": {
@@ -354,9 +362,11 @@ def google_package(store, domain_id, project, location, *, google_domain_id=None
     return plan, files
 
 
-def export_google(store, domain_id, project, location, output, *, google_domain_id=None, owner_name=None,
+def export_google(store, domain_id, project=None, location=None, output=None, *, google_domain_id=None, owner_name=None,
                   include_published_projection=False, scope_mode="data_domain", native_entries=False):
     """Generate a ZIP atomically under a new filename. All operations in its plan are offline descriptions."""
+    if output is None:
+        raise ValueError("Select an output ZIP for the Google publication plan.")
     plan, files = google_package(
         store, domain_id, project, location, google_domain_id=google_domain_id, owner_name=owner_name,
         include_published_projection=include_published_projection, scope_mode=scope_mode, native_entries=native_entries,
@@ -383,6 +393,7 @@ def export_google(store, domain_id, project, location, output, *, google_domain_
         "editorial_domain": domain_id,
         "revision": plan["sourceDomain"]["revision"],
         "mode": "offline",
+        **plan["destination"],
         "items": plan["tables"]["items"]["rows"],
         "document_versions": plan["tables"]["documents"]["rows"],
         "scope_mode": scope_mode,

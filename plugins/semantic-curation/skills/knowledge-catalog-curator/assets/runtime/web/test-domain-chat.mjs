@@ -37,6 +37,8 @@ const env = {
 const client = new Client({ name: "domain-chat-test", version: "1" });
 const project = "kc-widget-test";
 const region = "europe-west1";
+const secondProject = "kc-widget-west";
+const secondRegion = "us-west1";
 const remotePath = `projects/${project}/locations/${region}/dataDomains/`;
 const storedSalesBinding = remotePath + "ventas";
 let browser;
@@ -171,8 +173,33 @@ try {
   const createdId = "auditoria";
   const creationPath = `projects/${project}/locations/${region}/operations/test-audit`;
   let creation = null;
+  const snapshotCalls = [];
+  let savedZoneRevision;
   let holdSales = false;
   await page.exposeFunction("callCatalog", async (params) => {
+    if (params.name === "list_catalog_projects") {
+      const projects = [{project_id:project, display_name:"Primary catalog", locations:[region], write_enabled:false}];
+      if (params.arguments.discover) projects.push({project_id:secondProject, display_name:"West catalog", locations:[secondRegion], write_enabled:true});
+      return {content:[], structuredContent:{projects, default_project:project, default_location:region}};
+    }
+    if (params.name === "publish_google_snapshot") {
+      snapshotCalls.push(params.arguments);
+      const plan = await client.callTool({name:"publish_google_snapshot", arguments:{
+        domain_id:params.arguments.domain_id, expected_revision:params.arguments.expected_revision,
+      }});
+      assert.ok(!plan.isError);
+      const preview = plan.structuredContent;
+      assert.equal(preview.project, secondProject);
+      assert.equal(preview.location, secondRegion);
+      assert.equal(preview.domain_id, "zones");
+      if (!params.arguments.confirmation) {
+        preview.gates.projectAndLocationWriteEnabled = true;
+        return plan;
+      }
+      assert.equal(params.arguments.confirmation, preview.confirmation);
+      savedZoneRevision = preview.revision;
+      return {content:[], structuredContent:{...preview, mode:"published", entry_group:preview.target, entry_group_uid:"test-zone-uid"}};
+    }
     if (projectedGraphPage && params.name === "read_domain_ontology" && params.arguments.view === "graph")
       return projectedGraphPage(params.arguments);
     if (params.name === "google_mcp_status") {
@@ -205,6 +232,8 @@ try {
       domain_id:"soporte", expected_revision:support.domain.revision, source:"google",
     });
     const result = cloudReport ? structuredClone(snapshotReport) : await client.callTool(params);
+    if (savedZoneRevision && params.name === "open_domain" && result.structuredContent?.domain.id === "zones")
+      result.structuredContent.domain.google_snapshot_revision = savedZoneRevision;
     if (!snapshotReport && params.name === "export_domain_report" && !result.isError && params.arguments.domain_id === "soporte") {
       snapshotReport = structuredClone(result);
       Object.assign(snapshotReport.structuredContent, {source:"google", google_snapshot:{
@@ -506,6 +535,9 @@ try {
   const binding = dialog.getByLabel("Google domain (optional)");
   assert.equal(await binding.inputValue(), unlinked.binding);
   assert.equal(await binding.isEditable(), false);
+  assert.equal(await dialog.getByLabel("Hosting project", {exact:true}).inputValue(), project);
+  assert.equal(await dialog.getByLabel("Hosting project", {exact:true}).isEditable(), false);
+  assert.equal(await dialog.getByLabel("Hosting region", {exact:true}).inputValue(), region);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await dialog.waitFor({ state: "hidden" });
   assert.equal(await app.locator("#scope").innerText(), supportTitle + " / soporte");
@@ -632,15 +664,50 @@ try {
     revision: 3,
   });
   await app.getByRole("button", { name: "Request domain", exact: true }).click();
-  await dialog.getByLabel("ID", { exact: true }).fill("zonas");
+  await dialog.getByLabel("ID", { exact: true }).fill("zones");
   await dialog.getByLabel("Name", { exact: true }).fill("Zones");
+  const hostingProject = dialog.getByRole("combobox", {name:"Hosting project", exact:true});
+  assert.equal(await hostingProject.inputValue(), "");
+  await dialog.getByRole("button", { name:"Request", exact:true }).click();
+  assert.equal(await hostingProject.evaluate(input => input.validity.valueMissing), true);
+  await dialog.getByRole("button", {name:"Find more projects"}).click();
+  await hostingProject.locator('option[value="' + secondProject + '"]').waitFor({state:"attached"});
+  await hostingProject.focus();
+  await hostingProject.press("Home");
+  await hostingProject.press("ArrowDown");
+  assert.equal(await hostingProject.locator("option:checked").textContent(), "Primary catalog · " + project + " · Publishing disabled");
+  await hostingProject.press("ArrowDown");
+  assert.equal(await hostingProject.inputValue(), secondProject);
+  assert.equal(await hostingProject.locator("option:checked").textContent(), "West catalog · " + secondProject);
+  assert.equal(await dialog.getByLabel("Hosting region", {exact:true}).inputValue(), secondRegion);
+  if (process.env.KC_QA_PROJECT_SCREENSHOT) {
+    await page.evaluate(() => window.setCatalogTheme("light"));
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector(".main-pane")).backgroundColor === "rgb(255, 255, 255)");
+    await hostingProject.focus();
+    await page.locator("iframe").screenshot({path:process.env.KC_QA_PROJECT_SCREENSHOT});
+  }
   await dialog.getByLabel("Editorial parent domain").selectOption("soporte");
   await dialog.getByRole("button", { name: "Request", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
+  await inspector.getByText("Hosting project · " + secondProject + " / " + secondRegion, {exact:true}).waitFor();
+  await inspector.getByRole("button", {name:"Save to Google"}).click();
+  await dialog.getByRole("heading", {name:"Save snapshot to Google"}).waitFor();
+  await dialog.getByRole("button", {name:"Save snapshot"}).click();
+  await dialog.waitFor({state:"hidden"});
+  await inspector.getByText("Saved to Google · revision 1", {exact:true}).waitFor();
+  assert.equal(snapshotCalls.length, 2);
+  await inspector.getByRole("button", { name:"Governance", exact:true }).click();
+  await dialog.waitFor({state:"hidden"});
+  await app.getByRole("button", {name:"Prepare Google Cloud plan"}).click();
+  assert.equal(await dialog.getByLabel("Target project").inputValue(), secondProject);
+  assert.equal(await dialog.getByLabel("Target project").isEditable(), false);
+  assert.equal(await dialog.getByLabel("Target region").inputValue(), secondRegion);
+  await dialog.getByRole("button", {name:"Cancel",exact:true}).click();
+  await app.locator("#tabs").getByRole("button", { name: "Sources", exact:true }).click();
   const supportEdge = app.getByRole("img", { name: supportTitle + " contains the subdomain Zones" });
   await supportEdge.waitFor({ state: "attached" });
   for (const [id, title] of [["abasto", "Acquisitions"], ["banca", "Banking"]]) {
-    const result = await client.callTool({ name: "request_domain", arguments: { id, title } });
+    const result = await client.callTool({ name: "request_domain", arguments: { id, title, project, location:region } });
     assert.ok(!result.isError);
   }
   await app.getByRole("button", { name: "Refresh catalog" }).click();
@@ -807,7 +874,7 @@ try {
     return received.structuredContent;
   }
   const analysisOwner = "ontology-lab", topic = {domain_id:analysisOwner, topic_id:"deployments"};
-  await tool("request_domain",{id:analysisOwner,title:"Ontology lab"});
+  await tool("request_domain",{id:analysisOwner,title:"Ontology lab",project,location:region});
   for (const [i,id] of ["alpha","beta"].entries()) await tool("domain_action",{
     domain_id:analysisOwner,expected_revision:i+1,action:"add",payload:{kind:"taxonomy",id,title:id.toUpperCase()}});
   execFileSync(python, ["-m", "knowledge_catalog.cli", "--home", home, "domains", "allow-web-prefix", analysisOwner, seed], {env});
@@ -1183,7 +1250,7 @@ try {
   assert.equal(preparedArchive.content_scope,"evidence_archive");
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   const delta = {domain_id:"change-lab"};
-  await tool("request_domain",{id:delta.domain_id,title:"Editorial changes"});
+  await tool("request_domain",{id:delta.domain_id,title:"Editorial changes", project,location:region});
   const context = {kind:"context", id:"venue", title:"Service venue", description:"Operates in a local terminal."};
   await tool("domain_action",{...delta,expected_revision:1,action:"add",payload:context});
   const baseline = await tool("preview_domain_approval",{...delta,expected_revision:2,baseline:true});
@@ -1210,6 +1277,17 @@ try {
   await dialog.getByText("No pending entries in this selection.",{exact:true}).waitFor();
   const remaining = await tool("review_domain_content",{...delta,expected_revision:6,status:"pending"});
   assert.deepEqual(remaining.change_counts,{added:0,modified:0,deleted:0});
+  const unassignedDomain = await client.callTool({name:"open_domain", arguments:{domain_id:"soporte"}});
+  await page.evaluate(r => window.deliverCatalogResult(r), unassignedDomain);
+  await inspector.getByRole("button", {name:"Assign hosting project"}).click();
+  await dialog.getByRole("combobox", {name:"Hosting project", exact:true}).selectOption({label:"Enter a project ID…"});
+  await dialog.getByLabel("Project ID", {exact:true}).fill("kc-manual-project");
+  await dialog.getByLabel("Hosting region", {exact:true}).fill("asia-northeast1");
+  await dialog.getByRole("button", {name:"Assign", exact:true}).click();
+  await inspector.getByText("Hosting project · kc-manual-project / asia-northeast1").waitFor();
+  const hostedZone = await tool("open_domain", {domain_id:"zones"});
+  assert.equal(hostedZone.domain.project, secondProject);
+  assert.equal(hostedZone.domain.location, secondRegion);
   assert.deepEqual(errors, []);
   console.log(
     "PASS — Domain navigation, Google bindings, Colorset 1, report editions, evidence archives, document discovery, RDF graphs, scoped chat, pinned evidence, delayed domain switches, reviewed alignments, subject evidence and editorial approval.",

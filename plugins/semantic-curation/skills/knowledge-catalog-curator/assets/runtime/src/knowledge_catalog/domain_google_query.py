@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .domain_google_restore import _restore_google
+from . import domain_home
 from .domains import KINDS, DomainStore
 
 
@@ -17,13 +18,19 @@ def _published_receipt(store, domain_id, revision, receipt, *, required=True):
         domain = store._summary(conn, domain_id)
         binding, uid = domain["binding"], domain["google_uid"]
         if receipt is None:
+            if domain["project"] is None and len(domain_home.registered_homes(conn, domain_id)) > 1:
+                if not required:
+                    return None, domain["revision"]
+                raise ValueError("This domain has snapshots in several projects or locations. Select its home first.")
             found = conn.execute(
                 "SELECT value FROM google_import_receipts WHERE domain_id=? AND step LIKE 'complete/%' "
                 "AND json_extract(value,'$.editorial_content_version')='v1' "
                 "AND (json_extract(value,'$.scope_mode')='entry_group' OR binding=?) "
+                "AND (? IS NULL OR COALESCE(json_extract(value,'$.scope_mode'),'data_domain')='data_domain' "
+                "OR (json_extract(value,'$.project')=? AND json_extract(value,'$.location')=?)) "
                 "AND (? IS NULL OR json_extract(value,'$.revision')=?) "
                 "ORDER BY json_extract(value,'$.revision') DESC,step",
-                (domain_id, binding, revision, revision),
+                (domain_id, binding, domain["project"], domain["project"], domain["location"], revision, revision),
             )
             latest = found.fetchone()
             if latest is None:
@@ -60,6 +67,7 @@ def _published_receipt(store, domain_id, revision, receipt, *, required=True):
                 raise ValueError("The supplied receipt differs from the registered Google snapshot.")
             # Pin the registered scope and any subsequently verified native index.
             receipt = canonical
+        domain_home.resolve(domain, *domain_home.receipt_home(receipt))
     if revision is not None and receipt.get("revision") != revision:
         raise ValueError("The Google receipt belongs to a different snapshot revision.")
     if receipt.get("editorial_content_version") != "v1" or TABLE not in receipt.get("counts", {}):
@@ -71,6 +79,7 @@ def _verified_origin(receipt, rows, session, local_revision):
     from .domain_google_editorial import TABLE
 
     scope_mode = receipt.get("scope_mode", "data_domain")
+    project, location = domain_home.receipt_home(receipt)
     identity = ("entry_group", "entry_group_uid") if scope_mode == "entry_group" else ("binding", "uid", "assignment")
     metadata = {
         "origin": "verified_bigquery_table",
@@ -79,6 +88,8 @@ def _verified_origin(receipt, rows, session, local_revision):
         "local_revision": local_revision,
         "newer_local_revision": local_revision > receipt["revision"],
         "scope_mode": scope_mode,
+        "project": project,
+        "location": location,
         **{field: receipt[field] for field in identity},
         "dataset": receipt["resource"],
         "table": TABLE,

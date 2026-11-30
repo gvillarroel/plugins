@@ -37,6 +37,9 @@ async def check_protocol(reader, writer):
         assert set(tools) == {
             "mention_domains",
             "list_domains",
+            "list_catalog_projects",
+            "assign_domain_home",
+            "publish_google_snapshot",
             "open_domain",
             "review_domain_content",
             "preview_domain_approval",
@@ -121,7 +124,11 @@ async def check_protocol(reader, writer):
         assert "source" in report_tool.inputSchema["properties"]
         assert set(report_tool.inputSchema["required"]) == {"domain_id", "expected_revision"}
         assert (await session.call_tool("list_domains", {})).structuredContent == {"domains": []}
-        created = await session.call_tool("request_domain", {"id": "ventas", "title": "Ventas"})
+        assert (await session.call_tool("request_domain", {"id": "ventas", "title": "Ventas"})).isError
+        projects = await session.call_tool("list_catalog_projects", {})
+        assert not projects.isError and "projects" in projects.structuredContent
+        project_home = {"project": "demo-project", "location": "us-central1"}
+        created = await session.call_tool("request_domain", {"id": "ventas", "title": "Ventas", **project_home})
         mentions = await session.call_tool("mention_domains", {"query": "ven"})
         assert mentions.content == [] and not mentions.isError
         (link,) = mentions.structuredContent["items"]
@@ -131,8 +138,14 @@ async def check_protocol(reader, writer):
         assert json.loads(header.contents[0].text) == {"id": "ventas", "title": "Ventas"}
         assert created.structuredContent["domain"]["id"] == "ventas"
         linked = await session.call_tool(
-            "request_domain", {"id": "pedidos", "title": "Pedidos", "parent_id": "ventas"}
+            "request_domain", {"id": "pedidos", "title": "Pedidos", "parent_id": "ventas",
+                               "project": "orders-project", "location": "europe-west1"}
         )
+        assert linked.structuredContent["domain"]["project"] == "orders-project"
+        filtered = await session.call_tool("list_domains", {"project": "orders-project"})
+        assert [d["id"] for d in filtered.structuredContent["domains"]] == ["pedidos"]
+        preview = await session.call_tool("publish_google_snapshot", {"domain_id": "pedidos", "expected_revision": 1})
+        assert preview.structuredContent["target"].startswith("projects/orders-project/locations/europe-west1/entryGroups/")
         assert linked.structuredContent["domain"]["parent_origin"] == "editorial"
         assert linked.structuredContent["domain"]["parent_id"] == "ventas"
         detached = await session.call_tool(
@@ -172,7 +185,7 @@ async def check_protocol(reader, writer):
         assert archive.structuredContent["revision"] == revision
         assert archive.meta["content_base64"].startswith("UEs")
         assert "content_base64" not in archive.structuredContent and "UEs" not in archive.content[0].text
-        destination = {"domain_id": "ventas", "project": "demo-project", "location": "us-central1"}
+        destination = {"domain_id": "ventas"}
         plan = await session.call_tool("prepare_google_publication", {**destination, "expected_revision": revision})
         assert plan.structuredContent["domain_id"] == "ventas"
         assert plan.structuredContent["target"] == "projects/demo-project/locations/us-central1/dataDomains/ventas"

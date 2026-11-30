@@ -9,7 +9,7 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import domain_create, domain_mcp, domain_ontology, domain_semantics
+from . import domain_create, domain_home, domain_mcp, domain_ontology, domain_semantics
 from . import domain_provider as google
 
 KINDS = ("source", "ontology", "taxonomy", "glossary", "context", "evaluation", "operator")
@@ -20,6 +20,11 @@ CREATE TABLE IF NOT EXISTS domains (
   revision INTEGER NOT NULL, status TEXT NOT NULL, example INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS owned_binding ON domains(binding) WHERE binding != '';
+-- Native creation reserves the route before Google creates a resource or an editorial row exists.
+CREATE TABLE IF NOT EXISTS domain_homes (
+  domain_id TEXT PRIMARY KEY, project TEXT NOT NULL, location TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS domain_homes_by_project ON domain_homes(project, domain_id);
 CREATE TABLE IF NOT EXISTS google_identities (
   domain_id TEXT PRIMARY KEY REFERENCES domains(id), uid TEXT NOT NULL UNIQUE
 );
@@ -175,6 +180,9 @@ class DomainStore:
             from .domain_glossary_support import SCHEMA as glossary_schema
 
             conn.executescript(SCHEMA + domain_semantics.SCHEMA + domain_ontology.SCHEMA + glossary_schema + approval_schema)
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                domain_home.migrate(conn)
         from .domain_approval import migrate_values
         migrate_values(self)
 
@@ -193,11 +201,13 @@ class DomainStore:
     @staticmethod
     def _summary(conn, domain_id):
         row = conn.execute(
-            """SELECT d.*, COALESCE(g.uid, '') AS google_uid, COALESCE(h.parent_binding, '') AS parent_binding,
+            """SELECT d.*, home.project, home.location,
+                      COALESCE(g.uid, '') AS google_uid, COALESCE(h.parent_binding, '') AS parent_binding,
                       COALESCE(p.domain_id, e.parent_id) AS parent_id,
                       CASE WHEN h.parent_binding <> '' THEN 'google'
                            WHEN e.parent_id IS NOT NULL THEN 'editorial' END AS parent_origin
                FROM domains d LEFT JOIN google_identities g ON g.domain_id=d.id
+               LEFT JOIN domain_homes home ON home.domain_id=d.id
                LEFT JOIN google_hierarchy h ON h.domain_id=d.id
                LEFT JOIN google_hierarchy p ON p.canonical_binding=h.parent_binding
                LEFT JOIN editorial_hierarchy e ON e.domain_id=d.id WHERE d.id=?""",
@@ -269,6 +279,7 @@ class DomainStore:
             "list_domains": self.list_domains,
             "open_domain": self.open_domain,
             "request_domain": self.request_domain,
+            "assign_domain_home": self.assign_domain_home,
             "domain_action": self.domain_action,
             "catalog_capabilities": self.catalog_capabilities,
             "explore_knowledge": self.explore_knowledge,
@@ -310,15 +321,21 @@ class DomainStore:
             return ontology_operations[action](self, **args)
         if action not in operations or not isinstance(args, dict):
             raise ValueError("Unknown operation or arguments.")
+        if action == "request_domain" and not args.get("binding"):
+            domain_home.coordinates(args.get("project"), args.get("location"))
         return operations[action](**args)
 
-    def list_domains(self):
+    def list_domains(self, project=None):
         with self._transaction() as conn:
+            if project is None:
+                ids = conn.execute("SELECT id FROM domains ORDER BY title,id")
+            else:
+                ids = conn.execute(
+                    "SELECT d.id FROM domains d JOIN domain_homes h ON h.domain_id=d.id "
+                    "WHERE h.project=? ORDER BY d.title,d.id", (domain_home.project_id(project),)
+                )
             return {
-                "domains": [
-                    self._summary(conn, r[0])
-                    for r in conn.execute("SELECT id FROM domains ORDER BY title,id")
-                ]
+                "domains": [self._summary(conn, r[0]) for r in ids]
             }
 
     def mention_headers(self, query):
@@ -390,11 +407,20 @@ class DomainStore:
     def google_domain_creation_status(self, project, location, operation):
         return domain_create.status(self, project, location, operation)
 
-    def request_domain(self, id, title, description="", binding="", parent_id=None):
+    def request_domain(self, id, title, description="", binding="", parent_id=None, *, project=None, location=None):
         domain_id = _id(id)
         binding = _string(binding, "binding", 1024)
         if binding and parent_id is not None:
             raise ValueError("Google manages the parent of linked domains.")
+        home = None
+        if binding:
+            linked_project, linked_location = domain_home.binding_home(binding)
+            home = domain_home.resolve({"project": linked_project, "location": linked_location}, project, location)
+        elif project is not None or location is not None:
+            home = domain_home.coordinates(project, location)
+        if binding:
+            with self._transaction() as conn:
+                domain_home.check_reservation(conn, domain_id, *home)
         remote = _remote_identity(binding) if binding else None
         with self._transaction(write=True) as conn:
             try:
@@ -407,6 +433,8 @@ class DomainStore:
                         binding,
                     ),
                 )
+                if home:
+                    domain_home.claim(conn, domain_id, *home)
                 if remote:
                     _attach(conn, domain_id, binding, remote)
                 if parent_id is not None:
@@ -414,6 +442,14 @@ class DomainStore:
             except sqlite3.IntegrityError as exc:
                 raise ValueError("This catalog already contains that ID or Google domain.") from exc
             _log(conn, domain_id, 1, "request")
+            return self._snapshot(conn, domain_id)
+
+    def assign_domain_home(self, domain_id, project, location, expected_revision=None):
+        with self._transaction(write=True) as conn:
+            domain = self._summary(conn, domain_id)
+            if expected_revision is not None:
+                _revision(domain, expected_revision)
+            domain_home.claim(conn, domain_id, project, location)
             return self._snapshot(conn, domain_id)
 
     def explore_knowledge(self, domain_id, query=""):
@@ -606,6 +642,7 @@ class DomainStore:
                 before = self._summary(conn, domain_id)
             _revision(before, expected_revision)
             if not before["binding"]:
+                domain_home.resolve(before, *domain_home.binding_home(payload["binding"]))
                 new_identity = _remote_identity(_string(payload["binding"], "binding", 1024))
         with self._transaction(write=True) as conn:
             domain = self._summary(conn, domain_id)
@@ -624,6 +661,7 @@ class DomainStore:
                     raise ValueError("The Google binding belongs to this domain and is permanent.")
                 if binding:
                     binding = google.validate_binding(binding)
+                    domain_home.claim(conn, domain_id, *domain_home.binding_home(binding))
                 if "parent_id" in payload:
                     _set_editorial_parent(conn, domain_id, payload["parent_id"])
                     note = (

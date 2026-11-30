@@ -37,6 +37,27 @@ def allow(store):
     )
 
 
+def test_allowed_domain_projects_keep_their_own_regions(store):
+    other = "second-project"
+    home = store.path.parent
+    flow = Workflow(home)
+    flow.configure(project=PROJECT, location=REGION, allowed_projects=[PROJECT, other], writes_enabled=True)
+    assert dc.can_create(home, PROJECT, REGION) and dc.can_create(home, other, REGION)
+    flow.configure(update_project_locations={other: ["europe-west1", "europe-west4"]})
+    assert dc.can_create(home, other, "europe-west1") and not dc.can_create(home, other, REGION)
+    assert dc.can_create(home, PROJECT, REGION) and not dc.can_create(home, PROJECT, "europe-west1")
+    with pytest.raises(ValueError, match="project_locations"):
+        flow.configure(update_project_locations={"unlisted-project": [REGION]})
+    with pytest.raises(ValueError, match="project_locations"):
+        flow.configure(update_project_locations={other: ["../../other"]})
+    flow.configure(allowed_projects=[PROJECT])
+    assert not dc.can_create(home, other, "europe-west1")
+    assert flow.config()["project_locations"] == {}
+    flow.configure(allowed_projects=[other])
+    assert dc.can_create(home, other, REGION)
+    assert not dc.can_create(home, PROJECT, REGION)
+
+
 def test_gate_checks_current_settings_and_preserves_directory_reads(store, monkeypatch):
     network = Mock()
     monkeypatch.setattr(dc._DomainClient, "_request", network)
@@ -134,6 +155,53 @@ def test_conflict_or_unknown_remote_state_never_adopts_or_retries(store, monkeyp
     with pytest.raises(CatalogError, match="timeout"):
         store.execute("create_google_domain", ARGS)
     assert network.call_count == 2
+
+
+def test_native_creation_and_editorial_requests_share_one_project_reservation(store, monkeypatch):
+    from knowledge_catalog.domain_google_restore import restore_google
+
+    other = "second-project"
+    Workflow(store.path.parent).configure(
+        project=PROJECT, location=REGION, allowed_projects=[PROJECT, other], writes_enabled=True
+    )
+    network = Mock(side_effect=CatalogError("transport timeout"))
+    monkeypatch.setattr(dc._DomainClient, "_request", network)
+    store.request_domain("existing", "Existing", project=PROJECT, location=REGION)
+    with pytest.raises(ValueError, match="belongs to Google project"):
+        store.create_google_domain(**(ARGS | {"id": "existing", "project": other}))
+    network.assert_not_called()
+
+    with pytest.raises(CatalogError, match="transport timeout"):
+        store.create_google_domain(**ARGS)
+    reopened = DomainStore(store.path)
+    with pytest.raises(ValueError, match="belongs to Google project"):
+        reopened.create_google_domain(**(ARGS | {"project": other}))
+    with pytest.raises(ValueError, match="belongs to Google project"):
+        reopened.request_domain("ventas", "Sales", project=other, location=REGION)
+    foreign_binding = BINDING.replace(PROJECT, other)
+    with pytest.raises(ValueError, match="belongs to Google project"):
+        reopened.request_domain("ventas", "Sales", binding=foreign_binding)
+    receipt = {"domain_id": "ventas", "mode": "published", "revision": 1, "binding": foreign_binding,
+               "uid": "foreign", "assignment_uid": "foreign-assignment"}
+    with pytest.raises(ValueError, match="belongs to Google project"):
+        restore_google(reopened, receipt, session=network)
+    network.request.assert_not_called()
+    assert network.call_count == 1
+    assert reopened.request_domain("ventas", "Sales", project=PROJECT, location=REGION)["domain"]["project"] == PROJECT
+
+
+def test_native_creation_checks_older_registered_operations_before_post(store, monkeypatch):
+    other = "second-project"
+    Workflow(store.path.parent).configure(
+        project=PROJECT, location=REGION, allowed_projects=[PROJECT, other], writes_enabled=True
+    )
+    with store._transaction(write=True) as conn:
+        conn.execute("INSERT INTO google_domain_creations VALUES (?,?,?,?)", (PROJECT, REGION, BINDING, OP))
+    network = Mock()
+    monkeypatch.setattr(dc._DomainClient, "_request", network)
+    with pytest.raises(ValueError, match="another project or location"):
+        store.create_google_domain(**(ARGS | {"project": other}))
+    network.assert_not_called()
 
 
 @pytest.mark.parametrize(

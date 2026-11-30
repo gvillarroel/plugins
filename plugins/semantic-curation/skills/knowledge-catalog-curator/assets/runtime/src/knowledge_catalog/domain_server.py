@@ -24,7 +24,6 @@ from .domain_semantics import SemanticChange
 from .domain_skill_library import INDEX_URI as SKILL_INDEX_URI
 from .domain_skill_library import register_skill_resources
 from .domains import DomainStore, domain_path
-from .workflow import Workflow
 
 RESOURCE = f"ui://kc/domain-workspace-{__version__}.html"
 LEGACY_RESOURCE = "ui://kc/domain-workspace.html"
@@ -102,13 +101,24 @@ def render_workspace() -> str:
     )
 
 
-def domain_tools(store):
+def domain_tools(store, *, local_project_discovery=True):
     """Both the widget and the chat use this exact typed, domain-scoped entry point."""
     from .domain_ontology_tools import ontology_tools
 
-    def list_domains() -> dict[str, Any]:
-        """List domain summaries in this catalog and open the domain workspace."""
-        return store.execute("list_domains", {})
+    def list_domains(project: str | None = None) -> dict[str, Any]:
+        """Open the domain directory across projects, optionally filtering by its hosting project ID."""
+        return store.execute("list_domains", {"project": project} if project is not None else {})
+
+    def list_catalog_projects(discover: StrictBool = False, page_token: str = "") -> dict[str, Any]:
+        """List configured home projects and regions. Request discovery to also list accessible local Google projects.
+
+        Use next_page_token as page_token with discover=true for subsequent Google result pages.
+        Hosted connectors list their configured destinations. A project ID may also be entered directly.
+        """
+        from .domain_projects import catalog_projects
+
+        return catalog_projects(store.path.parent, discover=discover, page_token=page_token,
+                                local_discovery=local_project_discovery)
 
     def review_domain_content(
         domain_id: str, expected_revision: StrictInt | None = None, status: str = "",
@@ -320,16 +330,47 @@ def domain_tools(store):
         )
 
     def request_domain(
-        id: str, title: str, description: str = "", binding: str = "", parent_id: str | None = None
+        id: str, title: str, description: str = "", binding: str = "", parent_id: str | None = None,
+        project: str | None = None, location: str | None = None,
     ) -> dict[str, Any]:
-        """Register a domain. Supply a local editorial parent_id or a Google DataDomain resource binding.
+        """Register an editorial domain in the selected Google Cloud project and location.
 
-        For a binding use projects/P/locations/L/dataDomains/D. Google supplies the parent of a bound domain.
+        Use list_catalog_projects to select a destination. A Google DataDomain binding contains its own project
+        and region. An editorial parent_id records a relationship between domains.
         """
         return store.execute(
             "request_domain",
-            dict(id=id, title=title, description=description, binding=binding, parent_id=parent_id),
+            dict(id=id, title=title, description=description, binding=binding, parent_id=parent_id,
+                 project=project, location=location),
         )
+
+    def assign_domain_home(domain_id: str, project: str, location: str,
+                           expected_revision: StrictInt) -> dict[str, Any]:
+        """Assign a hosting project and region to an existing domain with no known Google destination."""
+        return store.execute("assign_domain_home", dict(domain_id=domain_id, project=project,
+                             location=location, expected_revision=expected_revision))
+
+    def publish_google_snapshot(domain_id: str, expected_revision: StrictInt,
+                                confirmation: str | None = None) -> dict[str, Any]:
+        """Preview or sync a revision into its registered home project's Google entry group.
+
+        Omit confirmation to inspect the destination and row counts. Apply the returned confirmation to
+        the same domain and revision to save approved and pending records with their review state.
+        """
+        from .domain_google_import import import_google
+
+        domain = store.open_domain(domain_id)["domain"]
+        if not domain.get("project") or not domain.get("location"):
+            raise ValueError("Assign this domain a hosting project and location before synchronization.")
+        options = dict(project=domain["project"], location=domain["location"], scope_mode="entry_group")
+        preview = import_google(store, domain_id, **options)
+        if preview["revision"] != expected_revision:
+            raise ValueError("The domain revision changed. Reopen it before synchronizing.")
+        if confirmation is None:
+            return preview
+        if confirmation != preview["confirmation"]:
+            raise ValueError("The confirmation does not match this domain revision and destination.")
+        return import_google(store, domain_id, confirmation=confirmation, **options)
 
     def domain_action(
         domain_id: str, action: Action, expected_revision: int, payload: dict[str, Any] | None = None
@@ -465,6 +506,9 @@ def domain_tools(store):
 
     functions = (
         list_domains,
+        list_catalog_projects,
+        assign_domain_home,
+        publish_google_snapshot,
         review_domain_content,
         preview_domain_approval,
         apply_domain_approval,
@@ -522,7 +566,9 @@ def make_mcp(store, **settings):
         instructions=(
             f"Use the editable Knowledge Catalog skill guides in {SKILL_INDEX_URI} or call read_catalog_skill. "
             "Use list_domains to discover domain IDs, then open_domain with the requested ID to show the "
-            "interactive map. Keep domain_id explicit in each call. Use compare_domains for counts. Read the "
+            "interactive map. Select the hosting GCP project and location with the user when creating a domain. "
+            "Use list_catalog_projects for destination options. Keep domain_id explicit in each call. "
+            "Use compare_domains for counts. Read the "
             "active revision before editing. Discover relevant pages with discover_domain_documents or capture "
             "a specific page with crawl_domain_documents, then use read_domain_document. "
             "Use read_google_domain_content for the selected domain's Google records by approval status; "
@@ -551,10 +597,14 @@ def make_mcp(store, **settings):
         ),
         **settings,
     )
-    for name, fn in domain_tools(store).items():
+    for name, fn in domain_tools(store, local_project_discovery=not (
+        settings.get("auth") or settings.get("stateless_http")
+    )).items():
         if name == "build_domain_plugin":
             continue
         external = name in {
+            "list_catalog_projects",
+            "publish_google_snapshot",
             "request_domain",
             "domain_context",
             "domain_action",
@@ -570,6 +620,8 @@ def make_mcp(store, **settings):
             "capture_discovered_documents",
         }
         readonly = name not in {
+            "assign_domain_home",
+            "publish_google_snapshot",
             "preview_domain_approval",
             "apply_domain_approval",
             "domain_action",
@@ -672,18 +724,12 @@ def make_mcp(store, **settings):
     ) -> CallToolResult:
         """Prepare an offline Google publication plan and a downloadable ZIP for one exact editorial revision.
 
-        The destination defaults to this catalog's configured project and location. The result identifies
+        The destination defaults to the selected domain's hosting project and location. The result identifies
         the target, document and item counts, the confirmation digest, and pending publication requirements.
         Opt into the published projection to include a typed BigQuery table of classes, relations and omissions.
         Select entry_group for projects using a Knowledge Catalog entry group as the domain scope.
         This tool never contacts Google or applies changes.
         """
-        if not project or not location:
-            config = Workflow.read_config(store.path.parent)
-            project = project or config.get("project")
-            location = location or config.get("location")
-        if not project or not location:
-            raise ValueError("Enter the destination Google Cloud project and region.")
         with TemporaryDirectory() as folder:
             path = Path(folder) / "plan.zip"
             info = export_google(store, domain_id, project, location, path, owner_name=owner_name,
