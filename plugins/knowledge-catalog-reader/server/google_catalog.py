@@ -18,6 +18,8 @@ def _revision_issues(diagnostics, home):
             continue
         if issue.get("project") not in (home["project"], home.get("project_number")):
             continue
+        if issue.get("domain_id") not in (None, home["id"]):
+            continue
         location = issue.get("location")
         if location and location.rsplit("/", 1)[-1].lower() != home["location"]:
             continue

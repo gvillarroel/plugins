@@ -235,10 +235,14 @@ def test_partial_permissions_leave_independently_readable_publication_available(
     api.add(domains_url(), {"dataDomains": [record]})
     api.add(url, {"dataDomainBindings": [binding(record)]})
     api.add({"domains": domains_url(), "bindings": url, "datasets": datasets_url()}[operation], error())
+    if operation == "datasets":
+        api.add(datasets_url() + "/" + dataset()["datasetReference"]["datasetId"], error())
     result = run(api, project=FIRST, location=EAST)
     assert not result["complete"] and result["snapshots"][0]["scope_mode"] == "entry_group"
-    failure, = result["diagnostics"]
-    assert failure["status"] == 403 and failure["project"] == FIRST
+    assert {d["operation"] for d in result["diagnostics"]} == {
+        "domains": {"dataDomains.list"}, "bindings": {"dataDomainBindings.list"},
+        "datasets": {"datasets.list", "datasets.get"}}[operation]
+    assert all(d["status"] == 403 and d["project"] == FIRST for d in result["diagnostics"])
     assert result["native_coverage"][0]["directory_complete"] == (operation != "domains")
     if operation != "domains":
         domain, = result["native_domains"]
@@ -251,9 +255,66 @@ def test_missing_expected_dataset_keeps_publication_status_unknown_without_claim
     record = native()
     api.add(domains_url(), {"dataDomains": [record]})
     api.add(domains_url() + "/native-sales/bindings", {"dataDomainBindings": [binding(record)]})
+    api.add(datasets_url() + "/" + dataset()["datasetReference"]["datasetId"], error(404, "NOT_FOUND"))
     result = run(api, project=FIRST, location=EAST)
     assert result["native_domains"][0]["editorial_status"] == "unknown"
     assert result["snapshots"][0]["scope_mode"] == "entry_group"
+
+
+@pytest.mark.parametrize("failure", [None, 403, 404, "location", "stamp"])
+def test_formal_binding_verifies_a_newer_revision_omitted_from_dataset_listing(failure):
+    from google_catalog import GoogleCatalog
+
+    api = scoped()
+    domain = native()
+    api.add(groups_url(), {"entryGroups": [group(did="other", rev=11)]})
+    api.add(datasets_url(), {"datasets": [dataset()]})
+    api.add(domains_url(), {"dataDomains": [domain]})
+    stamp = "cd" * 12
+    hidden = dataset(rev=12, stamp=stamp)
+    dataset_id = hidden["datasetReference"]["datasetId"]
+    target = f"//bigquery.googleapis.com/projects/{FIRST}/datasets/{dataset_id}"
+    additional = binding(domain, did="dataset-" + stamp, target=target)
+    url = domains_url() + "/native-sales/bindings"
+    api.add(url, {"dataDomainBindings": [binding(domain), additional, dict(additional)]})
+    resource = datasets_url() + "/" + dataset_id
+    if failure == "location":
+        hidden["location"] = WEST
+    elif failure == "stamp":
+        hidden["labels"]["kc_snapshot"] = "00" * 12
+    api.add(resource, error(failure, "DENIED" if failure == 403 else "NOT_FOUND") if isinstance(failure, int) else hidden)
+
+    result = asyncio.run(GoogleCatalog(api)("list_domains", {"project": FIRST, "_reader_location": EAST}))
+    by_id = {r["id"]: r for r in result["domains"]}
+    topic, other = by_id["topic"], by_id["other"]
+    assert topic["revision"] == (12 if failure is None else 2)
+    assert topic["available_revisions"] == ([12, 2] if failure is None else [2])
+    assert topic["revision_discovery"] == ("complete" if failure is None else "partial")
+    assert other["revision_discovery"] == "complete" and "revision_diagnostics" not in other
+    assert result["complete"] == (failure is None)
+    if failure:
+        issue, = topic["revision_diagnostics"]
+        assert (issue["operation"], issue["domain_id"], issue["revision"]) == ("datasets.get", "topic", 12)
+        if isinstance(failure, int):
+            assert issue["status"] == failure
+        else:
+            assert issue["reason"] == "BOUND_DATASET_LABELS_OR_LOCATION_MISMATCH"
+    assert sum(u == resource for u, _ in api.calls) == 1
+    assert all(u != datasets_url() + "/" + dataset()["datasetReference"]["datasetId"] for u, _ in api.calls)
+
+
+def test_formal_snapshot_recovered_by_exact_binding_with_no_dataset_listing_grant():
+    api = scoped()
+    api.add(groups_url(), {})
+    api.add(datasets_url(), error())
+    owner = native()
+    api.add(domains_url(), {"dataDomains": [owner]})
+    api.add(domains_url() + "/native-sales/bindings", {"dataDomainBindings": [binding(owner)]})
+    api.add(datasets_url() + "/" + dataset()["datasetReference"]["datasetId"], dataset())
+    result = run(api, project=FIRST, location=EAST)
+    snapshot, = result["snapshots"]
+    assert (snapshot["scope_mode"], snapshot["id"], snapshot["revision"]) == ("data_domain", "topic", 2)
+    assert [d["operation"] for d in result["diagnostics"]] == ["datasets.list"]
 
 
 def test_optional_google_api_disabled_and_unreachable_regions_survive_unscoped_listing():

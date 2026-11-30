@@ -103,8 +103,8 @@ async def discover(api, *, project=None, location=None, native_id=None):
     native_domains, native_coverage = [], []
     throttle = asyncio.Semaphore(8)
 
-    def note(operation, proj, region, reason, status=None, failures=None):
-        item = dict(operation=operation, project=proj, location=region, reason=reason, status=status)
+    def note(operation, proj, region, reason, status=None, failures=None, **scope):
+        item = dict(operation=operation, project=proj, location=region, reason=reason, status=status, **scope)
         if item not in diagnostics:
             diagnostics.append(item)
         if failures is not None:
@@ -125,7 +125,7 @@ async def discover(api, *, project=None, location=None, native_id=None):
         parts = name.split("/", 2) if isinstance(name, str) else []
         return parts[1] if len(parts) == 3 and parts[0] == "projects" else None
 
-    async def request(url, params, operation, proj, region, failures=None):
+    async def request(url, params, operation, proj, region, failures=None, **scope):
         try:
             async with throttle:
                 return await api.get(url, params=params)
@@ -133,7 +133,7 @@ async def discover(api, *, project=None, location=None, native_id=None):
             # BigQuery also returns HTTP 400 for datasets.list on a project where its API is disabled.
             if not (_optional_failure(exc) or operation == "datasets.list" and exc.status == 400):
                 raise
-            note(operation, proj, region, exc.reason or "GOOGLE_REQUEST_FAILED", exc.status, failures)
+            note(operation, proj, region, exc.reason or "GOOGLE_REQUEST_FAILED", exc.status, failures, **scope)
             return None
 
     async def listing(url, params, key, operation, proj=None, region=None, failures=None):
@@ -224,9 +224,11 @@ async def discover(api, *, project=None, location=None, native_id=None):
             found[dataset] = descriptor
         return found
 
-    async def bound_dataset(pid, number, loc, dataset, revision, stamp, failures):
+    async def bound_dataset(pid, number, loc, candidate):
+        dataset, revision, stamp = candidate["dataset"], candidate["revision"], candidate["snapshot"]
+        scope = {"domain_id": candidate["id"], "revision": revision}
         metadata = await request(f"{BIGQUERY}/projects/{pid}/datasets/{dataset}",
-            {"datasetView": "METADATA", "fields": "datasetReference,location,labels"}, "datasets.get", pid, loc, failures)
+            {"datasetView": "METADATA", "fields": "datasetReference,location,labels"}, "datasets.get", pid, loc, **scope)
         if metadata is None:
             return None
         target = metadata.get("datasetReference") or {}
@@ -235,12 +237,11 @@ async def discover(api, *, project=None, location=None, native_id=None):
         labels = metadata.get("labels") or {}
         if (labels.get("kc_editorial") != "v1" or labels.get("kc_snapshot") != stamp
                 or str(metadata.get("location")).lower() != loc):
-            note("datasets.get", pid, loc, "BOUND_DATASET_LABELS_OR_LOCATION_MISMATCH", failures=failures)
+            note("datasets.get", pid, loc, "BOUND_DATASET_LABELS_OR_LOCATION_MISMATCH", **scope)
             return None
-        descriptor = _identity(labels.get("kc_domain"), revision, stamp)
-        if descriptor["dataset"] != dataset:
+        if labels.get("kc_domain") != candidate["id"]:
             raise ValueError("The bound dataset does not match its editorial ownership labels.")
-        return {**descriptor, "project": pid, "location": loc, "project_number": number}
+        return {**candidate, "project": pid, "location": loc, "project_number": number}
 
     async def bindings(pid, number, loc, domain, eligible, dataset_failures):
         _, did = _resource(domain["name"], pid, number, loc, "dataDomains")
@@ -265,13 +266,14 @@ async def discover(api, *, project=None, location=None, native_id=None):
                 continue
             if ref[2] not in eligible:
                 stamp = name.removeprefix(binding + "/bindings/dataset-")
-                candidate = STAMP.fullmatch(stamp) and re.fullmatch(r"kc_[a-z0-9_]+_r([1-9][0-9]*)_" + stamp[:12], ref[2])
-                if not candidate:
+                parts = STAMP.fullmatch(stamp) and re.fullmatch(
+                    r"kc_([a-z][a-z0-9_]{0,62})_r([1-9][0-9]{0,18})_" + stamp[:12], ref[2])
+                if not parts:
                     continue
-                if not native_id:
-                    unverified_publication = True
-                    continue
-                descriptor = await bound_dataset(pid, number, loc, ref[2], candidate[1], stamp, dataset_failures)
+                # A narrow dataset grant can differ from project listing access. The binding is a
+                # lookup hint only; the dataset's own location, ownership and digest must match.
+                candidate = _identity(parts[1].replace("_", "-"), parts[2], stamp)
+                descriptor = await bound_dataset(pid, number, loc, candidate)
                 if descriptor is None:
                     unverified_publication = True
                     continue
@@ -393,7 +395,8 @@ async def discover(api, *, project=None, location=None, native_id=None):
     pages = await asyncio.gather(*(scan_home(pid, number) for pid, number in by_project.items()))
     snapshots = sorted((snap for page in pages for snap in page),
                        key=lambda s: (s["project"], s["location"], s["id"], -s["revision"]))
-    diagnostics.sort(key=lambda d: (d["project"] or "", d["location"] or "", d["operation"], str(d["reason"])))
+    diagnostics.sort(key=lambda d: (d["project"] or "", d["location"] or "", d["operation"], str(d["reason"]),
+                                    d.get("domain_id", ""), d.get("revision", 0)))
     native_domains.sort(key=lambda d: (d["project"], d["location"], d["id"]))
     native_coverage.sort(key=lambda d: (d["project"], d["location"]))
     return {"snapshots": snapshots, "native_domains": native_domains, "native_coverage": native_coverage,
