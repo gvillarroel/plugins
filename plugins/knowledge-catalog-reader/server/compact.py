@@ -16,6 +16,8 @@ def json_tool(server, **options):
         @wraps(handler)
         async def invoke(*args, **kwargs):
             payload = await scoped(*args, **kwargs)
+            if kwargs.get("connection") == "google":
+                payload = {**payload, "connection": "google"}
             text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             return CallToolResult(content=[TextContent(type="text", text=text)], structuredContent=payload)
 

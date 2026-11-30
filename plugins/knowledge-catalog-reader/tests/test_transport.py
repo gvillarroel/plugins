@@ -55,6 +55,30 @@ class LocalConfiguration(unittest.TestCase):
 
 
 class ClientBehavior(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_google_route_keeps_a_fresh_local_catalog_separate(self):
+        import main
+
+        calls = []
+
+        @asynccontextmanager
+        async def connect(mode=None):
+            async def read(name, args):
+                calls.append((mode, name, args))
+                return {"domains": []}
+            yield read
+
+        with patch.object(main, "connect", connect):
+            async with create_connected_server_and_client_session(main.create_server()) as client:
+                home = await client.call_tool("open_catalog_reader", {})
+                self.assertEqual(home.structuredContent["state"], "reader_home")
+                self.assertEqual(calls, [])
+                scope = {"project": "catalog-west", "location": "us-west1"}
+                await client.call_tool("find_catalog_domains", scope)
+                result = await client.call_tool("find_catalog_domains", {**scope, "connection": "google"})
+                self.assertEqual(result.structuredContent["connection"], "google")
+                self.assertEqual(calls, [(mode, "list_domains", {"project": "catalog-west", "_reader_location": "us-west1"})
+                                         for mode in (None, "gcloud")])
+
     async def test_host_gets_structured_lookup_results(self):
         import main
 

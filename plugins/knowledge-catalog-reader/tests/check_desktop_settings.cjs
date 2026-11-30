@@ -13,8 +13,10 @@ async function check(extensionPath) {
     [{ google_projects: "", google_locations: "   " }, ["false", "", "   "]],
     [{ use_google_cloud: true, google_projects: "first-project, 123456", google_locations: "us-east1, us-west1" },
       ["true", "first-project, 123456", "us-east1, us-west1"]],
+    [{use_google_cloud: true, gcloud_path: "/opt/Catalog Tools/bin/gcloud"},
+      ["true", "", "", "/opt/Catalog Tools/bin/gcloud"]],
   ];
-  for (const [userConfig, [direct, projects, locations]] of cases) {
+  for (const [userConfig, [direct, projects, locations, executable = ""]] of cases) {
     assert.equal(hasRequiredConfigMissing({ manifest, userConfig }), false);
     const launch = await getMcpConfigForManifest({
       manifest, extensionPath, userConfig, systemDirs: {}, pathSeparator: path.sep,
@@ -26,6 +28,7 @@ async function check(extensionPath) {
       KC_READER_DESKTOP_GCLOUD: direct,
       KC_READER_DESKTOP_PROJECTS: projects,
       KC_READER_DESKTOP_LOCATIONS: locations,
+      KC_READER_DESKTOP_GCLOUD_PATH: executable,
     });
   }
   console.log(`Verified ${cases.length} launch configurations with the MCPB SDK.`);

@@ -11,6 +11,7 @@ const graphTool = "read_catalog_graph", assetsTool = "list_catalog_assets";
 const countsTool = "get_catalog_counts";
 let view, busy = false, ticket = 0, input = {}, hostInput = {};
 let directoryReturn;
+let connection = "configured";
 let detailReturn;
 
 function el(tag, text, className) {
@@ -36,6 +37,11 @@ function details(label, ...children) {
 function unwrap(result) {
   if (result?.isError) throw Error(result.content?.find(c => c.type === "text")?.text || "The catalog read failed.");
   return result?.structuredContent ?? JSON.parse(result.content.find(c => c.type === "text").text);
+}
+
+function callReader(name, args) {
+  const scoped = connection === "google" ? {...args, connection} : args;
+  return app.callServerTool({name, arguments:scoped});
 }
 
 function notice(message = "") { statusLine.textContent = message; }
@@ -187,12 +193,12 @@ async function request(name, args, focus, fromDirectory, detailButton, expectedD
   if (busy || ![find, read, graphTool, assetsTool, countsTool].includes(name)) return;
   busy = true;
   const id = ++ticket;
-  const controls = [...root.querySelectorAll("button:not(:disabled),select:not(:disabled)")];
+  const controls = [...root.querySelectorAll("button:not(:disabled),select:not(:disabled),.reader-search input:not(:disabled)")];
   controls.forEach(node => { node.disabled = true; });
   root.setAttribute("aria-busy", "true");
   notice("Reading the catalog…");
   try {
-    const data = unwrap(await app.callServerTool({name, arguments: args}));
+    const data = unwrap(await callReader(name, args));
     if (id !== ticket) return;
     if (showLostPublication(data,args)) return;
     checkScope(data, args);
@@ -219,7 +225,8 @@ async function request(name, args, focus, fromDirectory, detailButton, expectedD
   } catch (err) {
     if (id === ticket) {
       // Restore the old page and its filters on a failed or stale revision.
-      if (detailButton || view?.state === "catalog_assets") controls.forEach(node => { node.disabled = false; });
+      if (detailButton || view?.state === "catalog_assets" || view?.state === "reader_home")
+        controls.forEach(node => { node.disabled = false; });
       else render(view);
       notice(String(err.message || err));
       (detailButton || root.querySelector(focus || "h1"))?.focus();
@@ -683,7 +690,7 @@ function domainMap(rows) {
     const previous = previousRevision ? [...selection.childNodes] : [];
     selection.replaceChildren(el("p","Reading " + domain.title + "…","muted"));
     try {
-      const data = unwrap(await app.callServerTool({name:countsTool,arguments:scope}));
+      const data = unwrap(await callReader(countsTool, scope));
       if (!current()) return;
       if (showLostPublication(data,scope)) return;
       if (data.state==="ambiguous_publication") {
@@ -731,6 +738,42 @@ function domainMap(rows) {
   return map;
 }
 
+function readerHome() {
+  root.append(heading("Knowledge Catalog Reader", "Browse the catalog your connection can access."));
+  const fields = el("div", null, "reader-search");
+  const select = el("select"), connectionLabel = el("label", "Connection");
+  select.setAttribute("aria-label", "Connection");
+  for (const [value,label] of [["google","Google publications"],["configured","Configured connection"]]) {
+    const option = el("option", label);
+    option.value = value;
+    select.append(option);
+  }
+  select.value = view.preferred_connection || connection;
+  connectionLabel.append(select);
+  const project = el("input"), location = el("input");
+  const projectLabel = el("label", "Project ID or number"), locationLabel = el("label", "Location");
+  project.placeholder = "Optional";
+  location.placeholder = "Optional";
+  project.value = input.project || "";
+  location.value = input.location || "";
+  projectLabel.append(project);
+  locationLabel.append(location);
+  const browse = action("Browse domains", () => {
+    connection = select.value;
+    const args = {};
+    if (project.value.trim()) args.project = project.value.trim();
+    if (location.value.trim()) args.location = location.value.trim();
+    request(find, args, ".reader-search button");
+  });
+  fields.append(connectionLabel, projectLabel, locationLabel, browse);
+  fields.addEventListener("keydown", event => {
+    if (event.key === "Enter" && event.target.tagName === "INPUT" && !event.isComposing) browse.click();
+  });
+  root.append(fields, details("Connection settings",
+    el("p", "Google publications reads the hosting project with the active gcloud account. Sign in with gcloud auth login on the machine running the Reader. Configured connection uses your existing catalog or workspace settings."),
+    el("p", "A hosted connector uses the catalog and identity configured on its server. Ask its operator for your project's ID and region.")));
+}
+
 function directory(data) {
   const ambiguous = data.state === "ambiguous", incomplete = data.state === "discovery_incomplete";
   const rows = data.domains ?? data.choices ?? [];
@@ -762,6 +805,10 @@ function directory(data) {
     section.append(pages(data.total, data.offset, rows.length,
       data.offset > 0 && (() => request(find, {...args, offset: Math.max(0, data.offset-data.limit)})),
       data.next_offset != null && (() => request(find, {...args, offset: data.next_offset}))));
+    section.append(action("Change project or location", () => {
+      render({state:"reader_home"});
+      root.querySelector(".reader-search input").focus();
+    }));
   }
   root.append(section);
   discovery(data);
@@ -875,7 +922,7 @@ function inlineRead(record, index, tool, label, draw) {
     const controls = [...panel.querySelectorAll("button")];
     controls.forEach(node => { node.disabled = true; });
     try {
-      const result = unwrap(await app.callServerTool({name:tool, arguments:parameters}));
+      const result = unwrap(await callReader(tool, parameters));
       if (!selected()) return;
       if (showLostPublication(result,parameters)) return;
       if (result.state === "record_not_found") throw Error("This record is unavailable at the selected revision and approval state.");
@@ -969,7 +1016,7 @@ function passageControl(record, index, picker) {
     button.disabled = true;
     output.textContent = "Reading the cited document version…";
     try {
-      const result = unwrap(await app.callServerTool({name:"read_catalog_citation",arguments:args}));
+      const result = unwrap(await callReader("read_catalog_citation", args));
       if (!selected()) return;
       if (showLostPublication(result,args)) return;
       if (result.state !== "ready" || !sameRecord(result, data, args))
@@ -1577,7 +1624,8 @@ function render(data,operation=read) {
   notice();
   root.replaceChildren();
   root.setAttribute("aria-busy", "false");
-  if (data.state === "catalog_counts") countsView(data);
+  if (data.state === "reader_home") readerHome();
+  else if (data.state === "catalog_counts") countsView(data);
   else if (data.state === "ambiguous_publication") {
     const scope=input;
     root.append(heading("Choose a publication",[data.domain.title,data.domain.project,data.domain.location,"Revision "+data.revision].join(" · ")),
@@ -1613,6 +1661,7 @@ app.ontoolinput = ({arguments: args}) => {
   detailReturn = undefined;
   busy = true;
   hostInput = args || {};
+  connection = hostInput.connection === "google" ? "google" : "configured";
   if (view) {
     root.replaceChildren(el("p","Reading the selected domain…","muted"));
     root.setAttribute("aria-busy","true");
@@ -1635,6 +1684,7 @@ app.ontoolresult = result => {
   try {
     const data = unwrap(result);
     input = hostInput;
+    if (data.connection === "google") connection = "google";
     checkScope(data, input);
     render(data);
   }

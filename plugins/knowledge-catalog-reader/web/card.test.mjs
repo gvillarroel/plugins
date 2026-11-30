@@ -97,6 +97,32 @@ test("the card opens the original source and pins the next page, approval and re
   assert.equal(requests[1].arguments.status,"approved");
 });
 
+test("the first-run card opens offline and can retry the same directory after sign-in",async t=>{
+  let attempts = 0;
+  const {frame,requests} = await mount(t, {state:"reader_home",preferred_connection:"google"}, {}, () => {
+    if (++attempts === 1) throw Error("Run gcloud auth login to connect.");
+    return {domains:[], total:0, offset:0, limit:30, next_offset:null};
+  });
+  await frame.getByRole("heading",{name:"Knowledge Catalog Reader"}).waitFor();
+  assert.equal(requests.length,0);
+  await frame.getByLabel("Project ID or number").fill("catalog-east");
+  await frame.getByLabel("Location",{exact:true}).fill("us-east1");
+  const browse = frame.getByRole("button",{name:"Browse domains"});
+  await browse.click();
+  await frame.getByRole("status").getByText("Run gcloud auth login to connect.").waitFor();
+  assert.equal(await frame.getByLabel("Project ID or number").inputValue(),"catalog-east");
+  await browse.press("Enter");
+  await frame.getByRole("heading",{name:"Catalog domains"}).waitFor();
+  assert.deepEqual(requests.map(r => [r.name,r.arguments]), Array(2).fill(
+    ["find_catalog_domains",{project:"catalog-east",location:"us-east1",connection:"google"}]));
+  await frame.getByRole("button",{name:"Change project or location"}).click();
+  assert.equal(await frame.getByLabel("Location",{exact:true}).inputValue(),"us-east1");
+  await frame.getByLabel("Connection",{exact:true}).selectOption("configured");
+  await frame.getByRole("button",{name:"Browse domains"}).click();
+  await frame.getByRole("heading",{name:"Catalog domains"}).waitFor();
+  assert.deepEqual(requests[2].arguments,{project:"catalog-east",location:"us-east1"});
+});
+
 test("a reference with two matches keeps its requested filters and selected project",async t=>{
   const other={...domain,id:"research-west", reference:"kc-domain://catalog/research-west",project:"catalog-west"};
   const {frame,requests}=await mount(t,{state:"ambiguous",choices:[domain,other],total:2},

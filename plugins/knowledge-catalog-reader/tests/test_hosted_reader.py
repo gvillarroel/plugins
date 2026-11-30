@@ -117,7 +117,8 @@ async def read_directory(address, token, project, location, published_id=None):
                 for tool in tools:
                     assert tool.annotations.readOnlyHint
                     assert tool.meta["securitySchemes"] == [{"type": "oauth2", "scopes": [SCOPE]}]
-                card, = (await session.list_resources()).resources
+                current_uri = next(t for t in tools if t.name == "open_catalog_reader").meta["ui"]["resourceUri"]
+                card = next(r for r in (await session.list_resources()).resources if str(r.uri) == current_uri)
                 assert card.mimeType == "text/html;profile=mcp-app"
                 content, = (await session.read_resource(card.uri)).contents
                 assert "<script>" in content.text

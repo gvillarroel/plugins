@@ -38,6 +38,15 @@ print(name, flush=True)
     return str(launcher)
 
 
+@pytest.mark.parametrize("desktop_setting", ["", "selected"])
+def test_desktop_executable_and_existing_override_work_without_path(tmp_path, monkeypatch, desktop_setting):
+    launcher = cli_fixture(tmp_path)
+    monkeypatch.setenv("KC_READER_DESKTOP_GCLOUD_PATH", launcher if desktop_setting else "")
+    monkeypatch.setenv("KC_GCLOUD_PATH", str(tmp_path / "unused") if desktop_setting else launcher)
+    (tmp_path / "lookup.release").touch()
+    assert asyncio.run(google_api._gcloud("lookup")) == "lookup"
+
+
 @pytest.mark.parametrize("end", ["cancel", "timeout"])
 def test_cli_wrapper_and_child_stop_and_an_independent_read_keeps_running(tmp_path, monkeypatch, end):
     monkeypatch.setenv("KC_GCLOUD_PATH", cli_fixture(tmp_path))

@@ -32,12 +32,17 @@ def package(output):
                 "type": "string", "title": "Google locations", "default": "",
                 "description": "Comma-separated Google Cloud locations, such as us-central1, europe-west1. Leave empty to use existing discovery settings.",
             },
+            "gcloud_path": {
+                "type": "string", "title": "Google Cloud CLI executable", "default": "",
+                "description": "Optional absolute path to gcloud (gcloud.cmd on Windows) if the desktop cannot find the installation.",
+            },
         },
         "server": {"type": "uv", "entry_point": "main.py",
                    "mcp_config": {"command": launch["command"], "args": args, "env": {
                        "KC_READER_DESKTOP_GCLOUD": "${user_config.use_google_cloud}",
                        "KC_READER_DESKTOP_PROJECTS": "${user_config.google_projects}",
                        "KC_READER_DESKTOP_LOCATIONS": "${user_config.google_locations}",
+                       "KC_READER_DESKTOP_GCLOUD_PATH": "${user_config.gcloud_path}",
                    }}},
         "tools_generated": True,
     }

@@ -13,6 +13,7 @@
         "--project",
         "${CLAUDE_PLUGIN_ROOT}/server",
         "python",
+        "-E",
         "${CLAUDE_PLUGIN_ROOT}/server/main.py"
       ]
     }

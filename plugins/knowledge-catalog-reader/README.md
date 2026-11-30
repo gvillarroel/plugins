@@ -4,6 +4,7 @@ Ask “Where can I consume the approved context of `@knowledge-catalog`?” in a
 
 | Tool | Use |
 | --- | --- |
+| `open_catalog_reader` | Open the embedded Reader first, then browse the directory by project and location. |
 | `find_catalog_domains` | Find domain IDs by search text and optional hosting project. |
 | `get_domain_consumption` | Resolve a reference and retrieve the scoped consumption route and matching records. |
 | `read_catalog_citation` | Read a citation from a specific record version and verify it against its captured document when available. |
@@ -15,7 +16,7 @@ Ask “Where can I consume the approved context of `@knowledge-catalog`?” in a
 
 ## Install
 
-Install `uv` on the machine running the reader. On first launch it downloads the locked runtime dependencies and Python 3.12 if needed. For direct Google reads, use an authenticated `gcloud` installation and set `KC_READER_BACKEND=gcloud` on the reader process. Google IAM determines the projects, entries, records and captured documents you can read. [Configure gcloud and IAM](skills/consume-catalog-domain/references/gcloud.md)
+Local marketplace and manual stdio installations use `uv` on the machine running the reader. The Claude Desktop extension declares the MCPB UV runtime. On first launch UV downloads the locked runtime dependencies and Python 3.12 if needed. For direct Google reads, use an authenticated `gcloud` installation and select the direct Google connection below. Google IAM determines the projects, entries, records and captured documents you can read. [Configure gcloud and IAM](skills/consume-catalog-domain/references/gcloud.md)
 
 ### Codex and ChatGPT Desktop Work
 
@@ -24,7 +25,7 @@ codex plugin marketplace add gvillarroel/plugins --ref main
 codex plugin add knowledge-catalog-reader@gvillarroel-plugins
 ```
 
-Enable **Knowledge Catalog Reader** in a local thread and ask your question. The tool results appear in the conversation.
+Enable **Knowledge Catalog Reader** in a local thread and ask **“Open Knowledge Catalog Reader using open_catalog_reader.”** The start screen appears before Google authentication or catalog discovery. Choose **Google publications**, enter the hosting project and region, then select **Browse domains**. This reads Google directly even if the local Curator workspace is empty. Use **Configured connection** to browse the existing local workspace or configured remote catalog. A hosted connector always uses its operator's identity.
 
 Hosts with MCP Apps support show an inline card. Choose a domain by its ID and hosting project, open its BigQuery table or inspect the SQL and parameters. Expand a record to see its citations, open its original document, or switch approval states at the same revision. A workspace result identifies its local origin. Clients that display text return the same structured data.
 
@@ -51,6 +52,8 @@ Download the `knowledge-catalog-reader-mcpb` artifact from a successful main-bra
 
 In the extension settings, select **Use Google Cloud APIs directly** to read published domains with your signed-in gcloud account. Leave it unchecked to use your existing connection settings. **Google projects** accepts project IDs or numbers and **Google locations** accepts regions. Separate multiple entries with commas. Blank fields preserve your existing discovery settings. A project or location specified in an individual request takes precedence over the corresponding field.
 
+If the desktop cannot find `gcloud`, enter its absolute path in **Google Cloud CLI executable**. On macOS or Linux, `command -v gcloud` prints it. On Windows, use `(Get-Command gcloud.cmd).Source` in PowerShell. Reopen the connection, ask **“Open Knowledge Catalog Reader”**, then select **Browse domains**.
+
 To build the extension from a checkout, run this command from the repository root.
 
 ```sh
@@ -66,7 +69,7 @@ For a manual installation, add the following member to `mcpServers` in Claude De
     "args": [
       "run", "--isolated", "--locked", "--no-dev", "--python", "3.12",
       "--project", "/absolute/path/to/knowledge-catalog-reader/server",
-      "python", "/absolute/path/to/knowledge-catalog-reader/server/main.py"
+      "python", "-E", "/absolute/path/to/knowledge-catalog-reader/server/main.py"
     ]
   }
 }

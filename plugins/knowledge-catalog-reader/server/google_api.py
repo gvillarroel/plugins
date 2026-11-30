@@ -10,6 +10,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
@@ -71,9 +72,9 @@ async def with_current_gcloud(handler, *args, **kwargs):
 
 
 async def _gcloud(*args):
-    override = os.environ.get("KC_GCLOUD_PATH")
+    override = os.environ.get("KC_READER_DESKTOP_GCLOUD_PATH", "").strip() or os.environ.get("KC_GCLOUD_PATH")
     if override and (not Path(override).is_absolute() or not shutil.which(override)):
-        raise GoogleAPIError("gcloud", None, "CLI_NOT_FOUND", "KC_GCLOUD_PATH must point to the gcloud executable.")
+        raise GoogleAPIError("gcloud", None, "CLI_NOT_FOUND", "Set Google Cloud CLI executable or KC_GCLOUD_PATH to the absolute path of gcloud.")
     command = override or shutil.which("gcloud")
     if not command and os.name == "nt":
         for name in ("LOCALAPPDATA", "ProgramFiles(x86)", "ProgramFiles"):
@@ -83,6 +84,10 @@ async def _gcloud(*args):
                 if path.is_file():
                     command = str(path)
                     break
+    if not command and sys.platform == "darwin":
+        # Finder-launched apps can have a smaller PATH than the user's shell.
+        directories = [Path.home() / "google-cloud-sdk/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+        command = shutil.which("gcloud", path=os.pathsep.join(map(str, directories)))
     if not command:
         raise GoogleAPIError("gcloud", None, "CLI_NOT_FOUND", "Install Google Cloud CLI and add gcloud to the reader's PATH.")
     # gcloud.cmd delegates to Python. The MCP SDK's Windows Job Object owns both

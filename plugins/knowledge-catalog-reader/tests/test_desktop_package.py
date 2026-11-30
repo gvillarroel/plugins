@@ -44,6 +44,12 @@ def test_extracted_desktop_bundle(tmp_path, local_catalog):
                    if not key.upper().startswith("KC_") and key.upper() not in {"PYTHONPATH", "PYTHONHOME"}}
     environment.update(CODEX_HOME=str(profile / "codex"), CLAUDE_CONFIG_DIR=str(profile / "claude"),
                        KC_HOME=str(profile / "catalog workspace"))
+    # A launcher may inherit another Python runtime's standard library on PYTHONPATH.
+    # The extension must start with its own packages while keeping its adjacent modules.
+    foreign_runtime = profile / "Host Python"
+    foreign_runtime.mkdir(parents=True)
+    (foreign_runtime / "typing.py").write_text("raise RuntimeError('host typing leaked')\n", encoding="utf8")
+    environment["PYTHONPATH"] = str(foreign_runtime)
     if local_catalog:
         environment["KC_READER_PLUGIN_ROOT"] = str(PLUGIN.parent / "semantic-curation")
     else:
@@ -59,12 +65,37 @@ def test_extracted_desktop_bundle(tmp_path, local_catalog):
         async with stdio_client(params) as (reader, writer):
             async with ClientSession(reader, writer, read_timeout_seconds=timedelta(minutes=3)) as session:
                 await session.initialize()
-                tools = {tool.name for tool in (await session.list_tools()).tools}
-                assert {"find_catalog_domains", "get_domain_consumption"} <= tools
+                tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+                assert {"open_catalog_reader", "find_catalog_domains", "get_domain_consumption"} <= tools.keys()
+                opened = await session.call_tool("open_catalog_reader", {})
+                assert not opened.isError and opened.structuredContent["state"] == "reader_home"
+                resource = tools["open_catalog_reader"].meta["ui"]["resourceUri"]
+                previous = "ui://knowledge-catalog-reader/consumption-v1.html"
+                assert resource != previous
+                card, = (await session.read_resource(resource)).contents
+                assert card.mimeType == "text/html;profile=mcp-app" and "Browse domains" in card.text
+                saved, = (await session.read_resource(previous)).contents
+                assert saved.text == card.text and saved.mimeType == card.mimeType
                 result = await session.call_tool("find_catalog_domains", {})
                 if local_catalog:
                     assert not result.isError, result.content
                     assert result.structuredContent["domains"] == []
+                    project = os.environ.get("KC_READER_LIVE_GOOGLE_TEST_PROJECT")
+                    if project:
+                        region = os.environ.get("KC_READER_LIVE_GOOGLE_TEST_LOCATION", "us-central1")
+                        page = await session.call_tool("find_catalog_domains", {
+                            "connection": "google", "project": project, "location": region,
+                        })
+                        assert not page.isError, page.content
+                        data = page.structuredContent
+                        assert data["connection"] == "google" and data["backend"] == "gcloud"
+                        assert all(row["project"] == project and row["location"] == region for row in data["domains"])
+                        domain_id = os.environ.get("KC_READER_LIVE_GOOGLE_TEST_DOMAIN")
+                        if domain_id:
+                            domain = next(row for row in data["domains"] if row["id"] == domain_id)
+                            counts = await session.call_tool("get_catalog_counts", {"reference": domain["reference"],
+                                "revision": domain["revision"], "connection": "google"})
+                            assert not counts.isError and counts.structuredContent["origin"] == "google_bigquery_counts"
                 else:
                     assert result.isError
                     assert "KC_READER_MCP_URL" in result.content[0].text
