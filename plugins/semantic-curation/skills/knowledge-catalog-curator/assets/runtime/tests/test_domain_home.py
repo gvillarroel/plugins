@@ -119,6 +119,9 @@ def test_two_projects_publish_restore_and_read_their_own_versions(tmp_path, monk
         receipt = import_google(store, name, owner_name="Owner", confirmation=preview["confirmation"], session=cloud)
         assert receipt["binding"].startswith(f"projects/{project}/locations/{REGION}/")
         restore_google(fresh, receipt, session=cloud)
+        retried = import_google(fresh, name, owner_name="Owner", expected_revision=receipt["revision"],
+                                confirmation=receipt["confirmation"], session=cloud)
+        assert retried == {**receipt, "mode": "previously_published"}
         rows = read_google_domain_content(fresh, name, kind="glossary", status="pending", session=cloud)
         assert rows["project"] == project and rows["location"] == REGION
         assert [row["label"] for row in rows["rows"]] == [name.title()]

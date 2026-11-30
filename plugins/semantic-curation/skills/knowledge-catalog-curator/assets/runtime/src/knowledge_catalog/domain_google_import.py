@@ -14,7 +14,7 @@ from requests.exceptions import RequestException
 
 from . import domain_create, domain_home, domain_provider
 from .domain_google_export import KC, google_package
-from .domains import _log, _revision
+from .domains import _log, _revision, _string
 from .gcp import CatalogError
 
 
@@ -76,6 +76,10 @@ def rows_digest(rows):
     return hashlib.sha256(b"".join(hashes)).hexdigest()
 
 
+def _owner_digest(confirmation, owner):
+    return hashlib.sha256((confirmation + "\n" + (owner or "")).encode()).hexdigest()
+
+
 class GoogleImport:
     def __init__(self, store, plan, files, project, location, session):
         self.store, self.plan, self.files = store, plan, files
@@ -109,6 +113,11 @@ class GoogleImport:
         return current
 
     def save_completion(self, conn, result):
+        if result["scope_mode"] == "data_domain":
+            owner = None
+            if self.plan["gates"]["ownerContactProvided"]:
+                owner = self.plan["targetDomain"]["createIfMissing"]["body"]["contacts"]["identities"][0]["contactName"]
+            result["owner_option_sha256"] = _owner_digest(result["confirmation"], owner)
         key = (self.domain["id"], self.binding, "complete/" + result["confirmation"])
         conn.execute("INSERT OR IGNORE INTO google_import_receipts VALUES (?,?,?,?)", (*key, json.dumps(result)))
         saved = conn.execute(
@@ -467,6 +476,45 @@ def wire_row(fields, row):
     return {"f": values}
 
 
+def _completed_request(store, domain_id, project, location, revision, confirmation, scope_mode,
+                       google_domain_id, owner_name, native_entries, include_projection):
+    """Recover a completed request without regenerating a plan from a newer workspace."""
+    from .domain_google_query import _NoPublication, _receipt_for_domain, _storage_evidence
+
+    with store._transaction() as conn:
+        current = store._summary(conn, domain_id)
+        domain_home.resolve(current, project, location)
+        try:
+            receipt = _receipt_for_domain(conn, current, revision, expected_confirmation=confirmation)
+        except _NoPublication:
+            if revision is not None:
+                _revision(current, revision)
+            return None
+        _storage_evidence(receipt, current)
+        mode = receipt.get("scope_mode", "data_domain")
+        if ((scope_mode is not None and mode != scope_mode)
+                or ("published_projection" in receipt) != include_projection
+                or bool(receipt.get("native_entries")) != (mode == "entry_group" or native_entries)):
+            raise ValueError("The confirmation belongs to different publication options.")
+        if google_domain_id is not None and (mode != "data_domain"
+                                             or receipt["binding"].rsplit("/", 1)[1] != google_domain_id):
+            raise ValueError("The confirmation belongs to a different Google domain destination.")
+        if mode == "data_domain":
+            owner = _string(owner_name, "owner", 200, True) if owner_name is not None else None
+            proof = receipt.get("owner_option_sha256")
+            if proof is None and owner is not None and current["revision"] == receipt["revision"]:
+                # A legacy receipt can still validate the owner against its original, unchanged plan.
+                plan, _ = google_package(store, domain_id, project, location, scope_mode=mode, owner_name=owner,
+                                         native_entries=native_entries, google_domain_id=google_domain_id,
+                                         include_published_projection=include_projection)
+                if plan["confirmation"] == confirmation:
+                    proof = _owner_digest(confirmation, owner)
+            if ((proof is not None and proof != _owner_digest(confirmation, owner))
+                    or (proof is None and owner is not None)):
+                raise ValueError("The confirmation cannot verify these owner options for the completed request.")
+        return {**receipt, "mode": "previously_published"}
+
+
 def import_google(
     store,
     domain_id,
@@ -482,6 +530,13 @@ def import_google(
     expected_revision=None,
     session=None,
 ):
+    if confirmation is not None:
+        if not isinstance(confirmation, str) or not re.fullmatch(r"[0-9a-f]{64}", confirmation):
+            raise ValueError("Enter the full SHA-256 digest for the revision and destination.")
+        previous = _completed_request(store, domain_id, project, location, expected_revision, confirmation,
+                                      scope_mode, google_domain_id, owner_name, native_entries, include_published_projection)
+        if previous:
+            return previous
     plan, files = google_package(
         store, domain_id, project, location, google_domain_id=google_domain_id, owner_name=owner_name,
         include_published_projection=include_published_projection, scope_mode=scope_mode, native_entries=native_entries,
@@ -506,19 +561,6 @@ def import_google(
             "rows": {k: v["rows"] for k, v in plan["tables"].items()},
             **({"planned_projection":plan["published_projection"]} if include_published_projection else {}),
         }
-    if not isinstance(confirmation, str) or not re.fullmatch(r"[0-9a-f]{64}", confirmation):
-        raise ValueError("Enter the full SHA-256 digest for the revision and destination.")
-    with store._transaction() as conn:
-        current = store._summary(conn, domain_id)
-        domain_home.resolve(current, project, location)
-        if expected_revision is not None:
-            _revision(current, expected_revision)
-        previous = conn.execute(
-            "SELECT value FROM google_import_receipts WHERE domain_id=? AND binding=? AND step=?",
-            (domain_id, target, "complete/" + confirmation),
-        ).fetchone()
-        if previous and (expected_revision is None or confirmation == plan["confirmation"]):
-            return {**json.loads(previous[0]), "mode": "previously_published"}
     if confirmation != plan["confirmation"]:
         raise ValueError("The confirmation digest does not match the current content, options, owner or destination.")
     if plan["gates"].get("nativeIndexConflict"):

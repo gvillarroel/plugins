@@ -148,6 +148,15 @@ def test_google_completion_survives_edit_after_final_write(workspace, monkeypatc
     assert all(row["label"] != "Pending change" for row in result["rows"])
     if mode != "entry_group":
         assert after["binding"] == binding and after["google_uid"] == receipt["uid"]
+    calls = list(cloud.calls)
+    repeated = import_google(store, did, confirmation=preview["confirmation"], **args)
+    assert repeated == {**receipt, "mode": "previously_published"}
+    if mode == "new_formal":
+        for wrong in ({"owner_name": "Another owner"}, {"google_domain_id": "another-domain"},
+                      {"scope_mode": "entry_group"}, {"native_entries": False}):
+            with pytest.raises(ValueError, match="confirmation"):
+                import_google(store, did, confirmation=preview["confirmation"], **{**args, **wrong})
+    assert cloud.calls == calls
 
 
 def test_edit_before_native_index_upload_blocks_remaining_google_writes(workspace, monkeypatch):
@@ -166,3 +175,33 @@ def test_edit_before_native_index_upload_blocks_remaining_google_writes(workspac
         publish(api, did, 2)
     assert prior and all(method == "GET" for method, _ in cloud.calls[len(prior):])
     assert api["open_domain"](did)["domain"]["storage"]["state"] == "workspace_only"
+
+
+@pytest.mark.parametrize("bound", [False, True])
+def test_exact_published_retry_after_edit_never_writes_or_consults_another_domain(workspace, monkeypatch, bound):
+    store, api, cloud = workspace
+    binding = f"projects/{PROJECT}/locations/{REGION}/dataDomains/alpha"
+    if bound:
+        cloud.domains[binding] = {"name": binding, "uid": "stable"}
+        monkeypatch.setattr(domain_provider, "domain_context", lambda resource: cloud.domains[resource])
+    for did, project in (("alpha", PROJECT), ("beta", "another-project")):
+        store.request_domain(did, "Same name", project=project, location=REGION, binding=binding if bound and did == "alpha" else "")
+    args = dict(domain_id="alpha", expected_revision=1, native_entries=True, include_published_projection=True)
+    preview = api["publish_google_snapshot"](**args)
+    args["confirmation"] = preview["confirmation"]
+    original = api["publish_google_snapshot"](**args)
+    for did in ("alpha", "beta"):
+        store.domain_action(did, "add", 1, {"kind": "glossary", "id": "new", "title": "Pending"})
+    calls = list(cloud.calls)
+    again = api["publish_google_snapshot"](**args)
+    assert again == {**original, "mode": "previously_published"}
+    assert api["open_domain"]("alpha")["domain"]["storage"]["state"] == "local_ahead"
+    for change in ({"domain_id": "beta"}, {"expected_revision": 3}, {"confirmation": "0" * 64},
+                   {"project": "another-project"}, {"location": "europe-west1"},
+                   {"include_published_projection": False}, {"confirmation": None}):
+        with pytest.raises(ValueError):
+            api["publish_google_snapshot"](**{**args, **change})
+    if bound:
+        with pytest.raises(ValueError, match="options"):
+            api["publish_google_snapshot"](**{**args, "native_entries": False})
+    assert cloud.calls == calls
