@@ -1,0 +1,14 @@
+{
+  "name": "semantic-analysis",
+  "version": "1.0.0",
+  "description": "Analyze books and source documents, build and apply ontologies, curate semantic models, and index questions against source passages.",
+  "author": {
+    "name": "Gerardo Villarroel"
+  },
+  "interface": {
+    "displayName": "Semantic Analysis",
+    "shortDescription": "Analyze texts, curate ontologies, and trace questions to source evidence.",
+    "category": "Data"
+  },
+  "skills": "./skills/"
+}

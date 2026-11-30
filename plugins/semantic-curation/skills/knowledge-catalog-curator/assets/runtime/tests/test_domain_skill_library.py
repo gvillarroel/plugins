@@ -49,6 +49,13 @@ def test_packaged_index_matches_all_guides():
     with ZipFile(library.ARCHIVE) as archive:
         assert archive.testzip() is None
         manifest = json.loads(archive.read("skill-copies.json"))
+        assert {entry["name"] for entry in manifest["skills"]} == {
+            "kc-knowledge-catalog-curator", "kc-knowledge-catalog-domains", "kc-discover-assets",
+            "kc-curate-context", "kc-curate-semantic-model", "kc-extract-ontologies",
+            "kc-extract-with-ontology", "kc-colorsets", "kc-diagram-composition", "kc-pdf",
+            "kc-google-drive", "kc-gws-shared",
+        }
+        assert not any("/assets/runtime/" in path for path in archive.namelist())
         for entry in manifest["skills"]:
             name = entry["name"]
             files = library.read_skill_files(name)

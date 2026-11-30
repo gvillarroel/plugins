@@ -17,7 +17,26 @@ from PIL import Image
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
 
 
+def check_catalog_skill_menus():
+    expected = {
+        "knowledge-catalog-reader": {
+            "catalog-open", "catalog-project", "catalog-view", "consume-catalog-domain",
+        },
+        "semantic-curation": {
+            "domains-open", "domains-project", "domains-view",
+            "knowledge-catalog-curator", "knowledge-catalog-domains",
+            "kc-discover-assets", "kc-curate-context", "kc-curate-semantic-model",
+            "kc-extract-ontologies", "kc-extract-with-ontology",
+        },
+    }
+    for plugin, public_skills in expected.items():
+        actual = {entry.parent.name for entry in (PLUGINS / plugin).glob("skills/*/SKILL.md")}
+        if actual != public_skills:
+            raise ValueError(f"{plugin} skill menu changed: {sorted(actual ^ public_skills)}")
+
+
 def main():
+    check_catalog_skill_menus()
     with tempfile.TemporaryDirectory(prefix="plugin-work-") as temporary:
         work = Path(temporary)
 

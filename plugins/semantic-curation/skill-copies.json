@@ -2,39 +2,11 @@
   "schema_version": 1,
   "skills": [
     {
-      "name": "kc-chatgpt-desktop-plugin-ui",
-      "role": "Native host development",
-      "source": "plugin-authoring/chatgpt-desktop-plugin-ui",
-      "version": "1.1.0",
-      "source_sha256": "0292d495679cf46e6dc4206482b628455a3ca519086b5162bd745689fe30d9e2"
-    },
-    {
-      "name": "kc-code-native-plugin-ui",
-      "role": "Native host development",
-      "source": "plugin-authoring/code-native-plugin-ui",
-      "version": "1.1.0",
-      "source_sha256": "b2ec1a4c430a9a915075ab833759f8f59eb25ca1b385884392094b82a2b5fd56"
-    },
-    {
-      "name": "kc-codex-plugin-ui",
-      "role": "Native host development",
-      "source": "plugin-authoring/codex-plugin-ui",
-      "version": "1.1.0",
-      "source_sha256": "c6105f6d475a2ac0c309621c54421260b657ee4d1b52ef5d5d21f4049ff51878"
-    },
-    {
       "name": "kc-colorsets",
       "role": "Report design",
       "source": "line-world/colorsets",
       "version": "1.15.0",
       "source_sha256": "5f19f199c77b0374c76ddb98a5f6874841e42d88b97673d32afc28f1b7407cc5"
-    },
-    {
-      "name": "kc-computer-use",
-      "role": "Host verification",
-      "source": "openai-bundled/computer-use/computer-use",
-      "version": "26.1120.50957",
-      "source_sha256": "8211e4b11a19a0dc4f0ace91096c74c5b36037ca4cb2c8988f0f535bb209e951"
     },
     {
       "name": "kc-curate-context",
@@ -49,20 +21,6 @@
       "source": "semantic-curation/curate-semantic-model",
       "version": "1.10.1",
       "source_sha256": "6817c81fdbc807d328507f3e1002ca73f65773e778d6c8c3a97ac62287740047"
-    },
-    {
-      "name": "kc-desktop-chat-plugin-ui",
-      "role": "Native host development",
-      "source": "plugin-authoring/desktop-chat-plugin-ui",
-      "version": "1.1.0",
-      "source_sha256": "4722aca6f658d4b8e8df6e82343d962e0d3172d61e6d4f514dcf0940e471df69"
-    },
-    {
-      "name": "kc-desktop-plugin-ui",
-      "role": "Native host development",
-      "source": "plugin-authoring/desktop-plugin-ui",
-      "version": "1.1.0",
-      "source_sha256": "28befd289ad88316e673fb6aedcdc343d25bc8bf91c04a4b4db22bc595dce8a8"
     },
     {
       "name": "kc-diagram-composition",
@@ -93,13 +51,6 @@
       "source_sha256": "370a57c86ec3ba1a0103e726197f2adc41ba2dcd64d425297a7b225a0c7178c3"
     },
     {
-      "name": "kc-generate-synthetic-data",
-      "role": "Example data",
-      "source": "data-simulation/generate-synthetic-data",
-      "version": "1.1.0",
-      "source_sha256": "0606d032c1c537d854ab3d9422348b1989f54039f141205d32f3ab0d36e56a5c"
-    },
-    {
       "name": "kc-google-drive",
       "role": "Artifact delivery",
       "source": "google-drive/google-drive",
@@ -128,32 +79,261 @@
       "source_sha256": "53a68b586315205cef9ea6f049d54396cdec5cc8e73378ef6d2fc1bc924664be"
     },
     {
-      "name": "kc-openai-docs",
-      "role": "Native host development",
-      "source": "codex-system/openai-docs",
-      "version": "97863b75bb2b59ab",
-      "source_sha256": "60e2a9ae371c11b0686aa802ab19c542bb1bbaf360dab0d7fc0cd495748178e6"
-    },
-    {
       "name": "kc-pdf",
       "role": "Report design",
       "source": "openai-primary-runtime/pdf/pdf",
       "version": "26.1123.11515",
       "source_sha256": "96663ed757e9572fb408fec9c0a88281ae131a0c991d4e5543d7fa6a2d9f578b"
-    },
-    {
-      "name": "kc-playwright",
-      "role": "Host verification",
-      "source": "workstation-tools/playwright",
-      "version": "1.1.0",
-      "source_sha256": "dba4ffee132806d8286e5170589dcbb3aa36e67e02502f4779e621be4e126291"
-    },
-    {
-      "name": "kc-skill-creator",
-      "role": "Skill maintenance",
-      "source": "codex-system/skill-creator",
-      "version": "97863b75bb2b59ab",
-      "source_sha256": "cccd291077ec57c6f50ca6529f0f3fb93212da09473effb2fcec808e81b21288"
     }
-  ]
+  ],
+  "packaging": {
+    "kc-colorsets": {
+      "directory": "guides/kc-colorsets",
+      "files": [
+        "SKILL.md",
+        "assets/colorset1/FRAME.md",
+        "assets/colorset1/colorset1.yml",
+        "assets/colorset2/FRAME.md",
+        "assets/colorset2/colorset2.yaml"
+      ]
+    },
+    "kc-curate-context": {
+      "directory": "skills/kc-curate-context",
+      "files": [
+        "LICENSE",
+        "SKILL.md",
+        "references/kc_constructs/SUBSKILL.md",
+        "references/kc_constructs/output_contract.md",
+        "references/navigate.md",
+        "references/plan.md",
+        "references/review_publish.md",
+        "references/source_engines.md",
+        "references/validate.md"
+      ]
+    },
+    "kc-curate-semantic-model": {
+      "directory": "skills/kc-curate-semantic-model",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "assets/examples/semantic-model/agentskills-allowed-tools-pr/README.md",
+        "assets/examples/semantic-model/agentskills-allowed-tools-pr/expected-delta.json",
+        "assets/examples/semantic-model/agentskills-allowed-tools-pr/relation-pair.json",
+        "assets/examples/semantic-model/conflicts-example-claims.json",
+        "assets/examples/semantic-model/conflicts-example-contract.json",
+        "assets/examples/semantic-model/conflicts-example-model.json",
+        "assets/examples/semantic-model/example-addition.json",
+        "assets/examples/semantic-model/example-contract.json",
+        "assets/examples/semantic-model/example-model.json",
+        "assets/templates/repository-review.html",
+        "references/contradiction-review.md",
+        "references/document-versions.md",
+        "references/editorial-vocabulary.md",
+        "references/methodology.md",
+        "references/model-contract.md",
+        "references/native-json-values.md",
+        "references/ontology-coverage.md",
+        "references/repository-review.md",
+        "references/schema-validation-review.md",
+        "references/semantic-review.md",
+        "references/source-roles.md",
+        "references/wiki-revisions.md",
+        "scripts/boolean_rule_pair.py",
+        "scripts/check_schema_example.py",
+        "scripts/check_vocabulary_cases.py",
+        "scripts/compare_document_versions.py",
+        "scripts/compare_schema_graphs.py",
+        "scripts/import_semantic_review.py",
+        "scripts/index_rule_evidence.py",
+        "scripts/native_json_values.py",
+        "scripts/ontology_coverage.py",
+        "scripts/render_repository_review.py",
+        "scripts/repository_graph.py",
+        "scripts/repository_sources.py",
+        "scripts/review_conflicts.py",
+        "scripts/reviewed_relation_delta.py",
+        "scripts/semantic_model.py",
+        "scripts/table_evidence.py",
+        "scripts/test_boolean_rule_pair.py",
+        "scripts/test_check_schema_example.py",
+        "scripts/test_check_vocabulary_cases.py",
+        "scripts/test_class_identity_bridge.py",
+        "scripts/test_cli_unicode.py",
+        "scripts/test_compare_document_versions.py",
+        "scripts/test_import_semantic_review.py",
+        "scripts/test_index_rule_evidence.py",
+        "scripts/test_native_json_values.py",
+        "scripts/test_ontology_coverage.py",
+        "scripts/test_render_repository_review.py",
+        "scripts/test_repository_graph.py",
+        "scripts/test_repository_sources.py",
+        "scripts/test_review_conflicts.py",
+        "scripts/test_reviewed_relation_delta.py",
+        "scripts/test_semantic_model.py",
+        "scripts/test_table_evidence.py",
+        "scripts/test_typed_snapshot_delta.py",
+        "scripts/typed_snapshot_delta.py"
+      ]
+    },
+    "kc-diagram-composition": {
+      "directory": "guides/kc-diagram-composition",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "assets/palettes/colorsets.json",
+        "assets/templates/composition.json",
+        "references/arrow-visibility.md",
+        "references/composition-contract.md",
+        "references/connectors-and-surfaces.md",
+        "references/layout-and-density.md",
+        "references/native-panels.md",
+        "references/palette-policy.md",
+        "references/shared-colors.md",
+        "references/solid-surfaces.md",
+        "references/specialist-handoffs.md",
+        "references/visual-selection.md",
+        "scripts/arrow_quality.py",
+        "scripts/audit_diagram.py",
+        "scripts/build_panels.py",
+        "scripts/compose_diagram.py",
+        "scripts/palette_contract.py",
+        "scripts/render_diagram.py",
+        "scripts/route_connectors.py",
+        "scripts/test_browser.py",
+        "scripts/test_composition.py",
+        "scripts/test_connector_quality.py",
+        "scripts/test_native_panels.py",
+        "scripts/test_shared_colors.py",
+        "scripts/visual_quality.py"
+      ]
+    },
+    "kc-discover-assets": {
+      "directory": "skills/kc-discover-assets",
+      "files": [
+        "LICENSE",
+        "SKILL.md"
+      ]
+    },
+    "kc-extract-ontologies": {
+      "directory": "skills/kc-extract-ontologies",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/catalog-competency.md",
+        "references/disjunctions.md",
+        "references/extraction-workflow.md",
+        "references/glossary.md",
+        "references/premise-reuse.md",
+        "references/requirements.in",
+        "references/requirements.txt",
+        "references/semantic-modeling.md",
+        "references/standards-and-tools.md",
+        "references/turtle-patterns.md",
+        "scripts/check_catalog_questions.py",
+        "scripts/check_glossary_evidence.py",
+        "scripts/check_occurrence_evidence.py",
+        "scripts/choose_owl_comparison_bundle.py",
+        "scripts/compile_glossary_batch.py",
+        "scripts/compile_glossary_proposals.py",
+        "scripts/normalize_owl_comparison.py",
+        "scripts/plan_owl_premise_reuse.py",
+        "scripts/scaffold_ontology_bundle.py",
+        "scripts/test_check_catalog_questions.py",
+        "scripts/test_check_glossary_evidence.py",
+        "scripts/test_check_occurrence_evidence.py",
+        "scripts/test_compile_glossary_batch.py",
+        "scripts/test_compile_glossary_proposals.py",
+        "scripts/validate_semantic_artifacts.py"
+      ]
+    },
+    "kc-extract-with-ontology": {
+      "directory": "skills/kc-extract-with-ontology",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "assets/examples/product-feature-inventory/README.md",
+        "assets/examples/product-feature-inventory/crawl-spec.json",
+        "assets/examples/product-feature-inventory/data.ttl",
+        "assets/examples/product-feature-inventory/evidence.json",
+        "assets/examples/product-feature-inventory/index.html",
+        "assets/examples/product-feature-inventory/inventory-scope.json",
+        "assets/examples/product-feature-inventory/ontology.ttl",
+        "assets/examples/product-feature-inventory/opensearch/README.md",
+        "assets/examples/product-feature-inventory/opensearch/crawl-spec.json",
+        "assets/examples/product-feature-inventory/opensearch/ontology.ttl",
+        "assets/examples/product-feature-inventory/opensearch/scope.json",
+        "assets/examples/product-feature-inventory/opensearch/shapes.ttl",
+        "assets/examples/product-feature-inventory/power-automate/README.md",
+        "assets/examples/product-feature-inventory/power-automate/crawl-spec.json",
+        "assets/examples/product-feature-inventory/power-automate/ontology.ttl",
+        "assets/examples/product-feature-inventory/power-automate/scope.json",
+        "assets/examples/product-feature-inventory/power-automate/shapes.ttl",
+        "assets/examples/product-feature-inventory/review.md",
+        "assets/examples/product-feature-inventory/shapes.ttl",
+        "assets/examples/product-feature-inventory/test_shapes.py",
+        "references/artifacts.md",
+        "references/glossary.md",
+        "references/keyword-witnesses.md",
+        "references/mapping.md",
+        "references/product-crawl.md",
+        "scripts/check_extraction.py",
+        "scripts/crawl_product_docs.py",
+        "scripts/index_source_keywords.py",
+        "scripts/test_check_extraction_binding.py",
+        "scripts/test_check_extraction_materialize.py",
+        "scripts/test_crawl_product_docs.py"
+      ]
+    },
+    "kc-google-drive": {
+      "directory": "guides/kc-google-drive",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "assets/app-icon.png",
+        "assets/google-drive-small.svg",
+        "assets/google-drive.png",
+        "assets/google-drive.svg",
+        "references/slides/chart-refresh-workflows.md",
+        "references/slides/deck-scope-verification.md",
+        "references/slides/sheets-chart-replacement.md",
+        "references/slides/visual-change-loop.md"
+      ]
+    },
+    "kc-gws-shared": {
+      "directory": "guides/kc-gws-shared",
+      "files": [
+        "LICENSE",
+        "SKILL.md",
+        "agents/openai.yaml"
+      ]
+    },
+    "kc-knowledge-catalog-curator": {
+      "directory": "skills/knowledge-catalog-curator",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/curation.md",
+        "references/domain-hosts.md",
+        "references/domain-skills.md",
+        "references/domains.md",
+        "references/installation.md",
+        "references/security.md",
+        "references/source-ontologies.md"
+      ]
+    },
+    "kc-knowledge-catalog-domains": {
+      "directory": "skills/knowledge-catalog-domains",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    "kc-pdf": {
+      "directory": "guides/kc-pdf",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "assets/file-document.png"
+      ]
+    }
+  }
 }

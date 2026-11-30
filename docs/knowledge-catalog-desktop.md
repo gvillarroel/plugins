@@ -4,6 +4,12 @@ Choose **Knowledge Catalog Reader** to browse a Google publication. Choose **Sem
 
 For a new installation, follow the steps for [ChatGPT Desktop Work](#chatgpt-desktop-work), [Claude Desktop Chat](#claude-desktop-chat), [Claude Code](#install-the-claude-code-mod) or [web chat](#chatgpt-web-or-claude-web). Google sign-in is needed when browsing Google publications. The first screen can open beforehand.
 
+## Which plugins to install
+
+The local marketplace includes **Knowledge Catalog Reader** for reading a publication and **Semantic Curation** for editing and publishing domains. Both provide conversation commands. The editorial plugin includes the source discovery, context and ontology workflows used to build a domain. Report, diagram and delivery guides are available to the editorial workflow on demand.
+
+In the full GitHub marketplace, **Semantic Analysis** offers general document and vocabulary analysis. **Knowledge Catalog Maintenance** contains development, host testing and skill-authoring workflows for maintainers. Install either optional plugin separately when you need its tools.
+
 ## Open a native plugin surface
 
 Install **Knowledge Catalog Reader 1.17.0** from the marketplace for these two routes. The Reader uses the same domain references, Google permissions, and revision filters from either host.
@@ -42,7 +48,7 @@ claude plugin marketplace add gvillarroel/plugins
 claude plugin install knowledge-catalog-reader@gvillarroel-plugins
 ```
 
-For a first installation from ZIP, extract the [local marketplace](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.17.0/knowledge-catalog-marketplace.zip), run `claude plugin marketplace add ./.` from its root, then run the install command above. In the **local Code** session, type `/reload-plugins` and then `/catalog`. The `/plugin` screen lists active Mods. [Claude Code Mod availability by environment](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run)
+For a first installation from ZIP, extract the [local marketplace](https://github.com/gvillarroel/plugins/releases/download/semantic-curation-v1.55.0/knowledge-catalog-marketplace.zip), run `claude plugin marketplace add ./.` from its root, then run the install command above. In the **local Code** session, type `/reload-plugins` and then `/catalog`. The `/plugin` screen lists active Mods. [Claude Code Mod availability by environment](https://code.claude.com/docs/en/plugins/mods/overview#where-mods-run)
 
 For an existing GitHub installation, run `claude plugin marketplace update gvillarroel-plugins` followed by `claude plugin update knowledge-catalog-reader@gvillarroel-plugins`. Start a fresh Code session and enter `/catalog`. A Desktop window showing **Get Claude Code** requires Code setup before it can load the Mod. The `.mcpb` installer below supplies the separate Chat connector.
 
@@ -67,7 +73,7 @@ In hosts with an MCP prompt picker, select the Reader or the editorial connector
 
 ## Claude Desktop Chat
 
-1. Download the [Reader desktop extension](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.17.0/knowledge-catalog-reader.mcpb). For editorial tools, download the [Domains desktop extension](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.17.0/knowledge-catalog-domains.mcpb).
+1. Download the [Reader desktop extension](https://github.com/gvillarroel/plugins/releases/download/semantic-curation-v1.55.0/knowledge-catalog-reader.mcpb). For editorial tools, download the [Domains desktop extension](https://github.com/gvillarroel/plugins/releases/download/semantic-curation-v1.55.0/knowledge-catalog-domains.mcpb).
 2. Open **Settings → Desktop app → Extensions → Manage → Advanced settings → Install Extension…**. In the older settings layout, start at **Settings → Extensions**. Select the downloaded `.mcpb`. Claude Desktop provisions the UV runtime on supported builds. First launch needs network access to the Python packages.
 3. Open a new **Chat**, enable the extension in the connector picker, and ask **“Use Knowledge Catalog Reader's open_catalog_reader tool and show its interactive card.”** The initial card opens before Google sign-in.
 4. To browse Google, sign in with `gcloud auth login` on the computer running this extension. In the card select **Connection → Google publications**, choose from **Available projects** and enter the **Location**, then select **Browse domains**. Your Google account needs access to the domain's catalog and dataset. In the extension settings you can save defaults or supply the full path to gcloud when the desktop app cannot find it.
@@ -85,7 +91,7 @@ For the editorial workspace, enable the Domains extension and ask **“Use the c
 ### ChatGPT Desktop Work
 
 1. On the computer running ChatGPT, open **Work** and choose a local project. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and confirm `uv --version` in a fresh terminal. The local server needs network access on first use to fetch Python and its locked packages.
-2. If **gvillarroel-plugins** is already in your Plugins Directory, keep that source and continue to step 3. For a new installation, download the [Knowledge Catalog local marketplace ZIP](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.17.0/knowledge-catalog-marketplace.zip), extract it to a permanent folder and open the extracted folder as the local project. The marketplace root contains `.agents` and `plugins` side by side. To use the GitHub source instead, run `codex plugin marketplace add gvillarroel/plugins --ref main`.
+2. If **gvillarroel-plugins** is already in your Plugins Directory, keep that source and continue to step 3. For a new installation, download the [Knowledge Catalog local marketplace ZIP](https://github.com/gvillarroel/plugins/releases/download/semantic-curation-v1.55.0/knowledge-catalog-marketplace.zip), extract it to a permanent folder and open the extracted folder as the local project. The marketplace root contains `.agents` and `plugins` side by side. To use the GitHub source instead, run `codex plugin marketplace add gvillarroel/plugins --ref main`.
 3. Quit and reopen **ChatGPT Desktop**. In **Work → Plugins**, open the **Plugins Directory**, choose the **gvillarroel-plugins** source, then select **Knowledge Catalog Reader → Install**. Install **Semantic Curation** there too if you want to edit domains.
 4. Start a new **local** conversation in that project. Type **“Use Knowledge Catalog Reader's open_catalog_reader tool and show its interactive card.”** The home screen shows a connection and a project selector. In builds with content tabs, open **Knowledge Catalog Reader** from the conversation's side panel. After selecting a domain, type **“Show the pending glossary for this domain”** in the same conversation.
 
@@ -133,10 +139,10 @@ uv run --python 3.12 tools/check_catalog_desktop.py plugins/knowledge-catalog-re
 
 This uses a temporary dependency cache and a fresh Google and catalog profile. A pass verifies the server, the first tool and the packaged UI resource on that computer. If it passes and the application still cannot find the tool, check the app's selected marketplace, installed plugin and active conversation. If it fails, the last error, app name and operating system identify the next check.
 
-For the separate Claude extension, run the release's [desktop check](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.17.0/check_catalog_desktop.py) alongside the downloaded extension:
+For the separate Claude extension, run the release's [desktop check](https://github.com/gvillarroel/plugins/releases/download/semantic-curation-v1.55.0/check_catalog_desktop.py) alongside the downloaded extension:
 
 ```sh
 uv run --python 3.12 check_catalog_desktop.py knowledge-catalog-reader.mcpb
 ```
 
-The check launches the packaged server in a temporary directory, opens its first tool and retrieves the HTML resource using the MCP protocol. Add `--native-entrypoints` to check the ChatGPT sidebar and conversation tab registrations. Use the SHA-256 digest from the [Reader release](https://github.com/gvillarroel/plugins/releases/tag/knowledge-catalog-reader-v1.17.0) or the [Domains installer](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.17.0/knowledge-catalog-domains.mcpb) with `--sha256` to verify the matching download.
+The check launches the packaged server in a temporary directory, opens its first tool and retrieves the HTML resource using the MCP protocol. Add `--native-entrypoints` to check the ChatGPT sidebar and conversation tab registrations. Use the SHA-256 digest from the [Reader release](https://github.com/gvillarroel/plugins/releases/tag/semantic-curation-v1.55.0) or the [Domains installer](https://github.com/gvillarroel/plugins/releases/download/semantic-curation-v1.55.0/knowledge-catalog-domains.mcpb) with `--sha256` to verify the matching download.

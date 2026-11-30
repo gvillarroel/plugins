@@ -137,6 +137,18 @@
       "category": "Productivity"
     },
     {
+      "name": "knowledge-catalog-maintenance",
+      "source": {
+        "source": "local",
+        "path": "./plugins/knowledge-catalog-maintenance"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer tools"
+    },
+    {
       "name": "knowledge-catalog-reader",
       "source": {
         "source": "local",
@@ -255,6 +267,18 @@
         "authentication": "ON_INSTALL"
       },
       "category": "Productivity"
+    },
+    {
+      "name": "semantic-analysis",
+      "source": {
+        "source": "local",
+        "path": "./plugins/semantic-analysis"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Data"
     },
     {
       "name": "semantic-curation",

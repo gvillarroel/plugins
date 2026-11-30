@@ -231,6 +231,30 @@ Build expert skills and knowledge bundles, extract ontologies and review methodo
 - [open-knowledge-format](../plugins/knowledge-authoring/skills/open-knowledge-format/SKILL.md)
 - [review-knowledge-methodology](../plugins/knowledge-authoring/skills/review-knowledge-methodology/SKILL.md)
 
+## knowledge-catalog-maintenance
+
+Develop and test Knowledge Catalog interfaces for ChatGPT, Codex and Claude, maintain the editorial skills and generate synthetic test data.
+
+| Client | Install command |
+| --- | --- |
+| Codex | `codex plugin add knowledge-catalog-maintenance@gvillarroel-plugins` |
+| Claude Code | `claude plugin install knowledge-catalog-maintenance@gvillarroel-plugins` |
+| GitHub Copilot CLI | `copilot plugin install knowledge-catalog-maintenance@gvillarroel-plugins` |
+| Pi (skills) | `pi install ./plugins/knowledge-catalog-maintenance` |
+
+**Skills**
+
+- [kc-chatgpt-desktop-plugin-ui](../plugins/knowledge-catalog-maintenance/skills/kc-chatgpt-desktop-plugin-ui/SKILL.md)
+- [kc-code-native-plugin-ui](../plugins/knowledge-catalog-maintenance/skills/kc-code-native-plugin-ui/SKILL.md)
+- [kc-codex-plugin-ui](../plugins/knowledge-catalog-maintenance/skills/kc-codex-plugin-ui/SKILL.md)
+- [kc-computer-use](../plugins/knowledge-catalog-maintenance/skills/kc-computer-use/SKILL.md)
+- [kc-desktop-chat-plugin-ui](../plugins/knowledge-catalog-maintenance/skills/kc-desktop-chat-plugin-ui/SKILL.md)
+- [kc-desktop-plugin-ui](../plugins/knowledge-catalog-maintenance/skills/kc-desktop-plugin-ui/SKILL.md)
+- [kc-generate-synthetic-data](../plugins/knowledge-catalog-maintenance/skills/kc-generate-synthetic-data/SKILL.md)
+- [kc-openai-docs](../plugins/knowledge-catalog-maintenance/skills/kc-openai-docs/SKILL.md)
+- [kc-playwright](../plugins/knowledge-catalog-maintenance/skills/kc-playwright/SKILL.md)
+- [kc-skill-creator](../plugins/knowledge-catalog-maintenance/skills/kc-skill-creator/SKILL.md)
+
 ## knowledge-catalog-reader
 
 Find Knowledge Catalog domains and retrieve the sources, Google resources and scoped queries for consuming their content.
@@ -417,9 +441,28 @@ Create interactive Python XY charts with a local MCP renderer and standalone HTM
 
 - [reflex-xy](../plugins/reflex-xy/skills/reflex-xy/SKILL.md)
 
+## semantic-analysis
+
+Analyze books and source documents, build and apply ontologies, curate semantic models, and index questions against source passages.
+
+| Client | Install command |
+| --- | --- |
+| Codex | `codex plugin add semantic-analysis@gvillarroel-plugins` |
+| Claude Code | `claude plugin install semantic-analysis@gvillarroel-plugins` |
+| GitHub Copilot CLI | `copilot plugin install semantic-analysis@gvillarroel-plugins` |
+| Pi (skills) | `pi install ./plugins/semantic-analysis` |
+
+**Skills**
+
+- [book-semantic-analysis](../plugins/semantic-analysis/skills/book-semantic-analysis/SKILL.md)
+- [curate-semantic-model](../plugins/semantic-analysis/skills/curate-semantic-model/SKILL.md)
+- [extract-ontologies](../plugins/semantic-analysis/skills/extract-ontologies/SKILL.md)
+- [extract-with-ontology](../plugins/semantic-analysis/skills/extract-with-ontology/SKILL.md)
+- [index-knowledge-questions](../plugins/semantic-analysis/skills/index-knowledge-questions/SKILL.md)
+
 ## semantic-curation
 
-Manage distinct Knowledge Catalog domains, curate ontologies and sources, and build and query Semantic OKF snapshots and entity graphs.
+Manage Knowledge Catalog domains, capture sources, curate evidence-backed ontologies, review content and publish scoped reports.
 
 | Client | Install command |
 | --- | --- |
@@ -430,46 +473,16 @@ Manage distinct Knowledge Catalog domains, curate ontologies and sources, and bu
 
 **Skills**
 
-- [book-semantic-analysis](../plugins/semantic-curation/skills/book-semantic-analysis/SKILL.md)
-- [build-semantic-okf](../plugins/semantic-curation/skills/build-semantic-okf/SKILL.md)
-- [build-semantic-okf-classical](../plugins/semantic-curation/skills/build-semantic-okf-classical/SKILL.md)
-- [build-semantic-okf-entity-graph](../plugins/semantic-curation/skills/build-semantic-okf-entity-graph/SKILL.md)
-- [consult-semantic-okf](../plugins/semantic-curation/skills/consult-semantic-okf/SKILL.md)
-- [consult-semantic-okf-entity-graph](../plugins/semantic-curation/skills/consult-semantic-okf-entity-graph/SKILL.md)
-- [curate-semantic-model](../plugins/semantic-curation/skills/curate-semantic-model/SKILL.md)
 - [domains-open](../plugins/semantic-curation/skills/domains-open/SKILL.md)
 - [domains-project](../plugins/semantic-curation/skills/domains-project/SKILL.md)
 - [domains-view](../plugins/semantic-curation/skills/domains-view/SKILL.md)
-- [extract-ontologies](../plugins/semantic-curation/skills/extract-ontologies/SKILL.md)
-- [extract-with-ontology](../plugins/semantic-curation/skills/extract-with-ontology/SKILL.md)
-- [index-knowledge-questions](../plugins/semantic-curation/skills/index-knowledge-questions/SKILL.md)
-- [kc-chatgpt-desktop-plugin-ui](../plugins/semantic-curation/skills/kc-chatgpt-desktop-plugin-ui/SKILL.md)
-- [kc-code-native-plugin-ui](../plugins/semantic-curation/skills/kc-code-native-plugin-ui/SKILL.md)
-- [kc-codex-plugin-ui](../plugins/semantic-curation/skills/kc-codex-plugin-ui/SKILL.md)
-- [kc-colorsets](../plugins/semantic-curation/skills/kc-colorsets/SKILL.md)
-- [kc-computer-use](../plugins/semantic-curation/skills/kc-computer-use/SKILL.md)
 - [kc-curate-context](../plugins/semantic-curation/skills/kc-curate-context/SKILL.md)
 - [kc-curate-semantic-model](../plugins/semantic-curation/skills/kc-curate-semantic-model/SKILL.md)
-- [kc-desktop-chat-plugin-ui](../plugins/semantic-curation/skills/kc-desktop-chat-plugin-ui/SKILL.md)
-- [kc-desktop-plugin-ui](../plugins/semantic-curation/skills/kc-desktop-plugin-ui/SKILL.md)
-- [kc-diagram-composition](../plugins/semantic-curation/skills/kc-diagram-composition/SKILL.md)
 - [kc-discover-assets](../plugins/semantic-curation/skills/kc-discover-assets/SKILL.md)
 - [kc-extract-ontologies](../plugins/semantic-curation/skills/kc-extract-ontologies/SKILL.md)
 - [kc-extract-with-ontology](../plugins/semantic-curation/skills/kc-extract-with-ontology/SKILL.md)
-- [kc-generate-synthetic-data](../plugins/semantic-curation/skills/kc-generate-synthetic-data/SKILL.md)
-- [kc-google-drive](../plugins/semantic-curation/skills/kc-google-drive/SKILL.md)
-- [kc-gws-shared](../plugins/semantic-curation/skills/kc-gws-shared/SKILL.md)
-- [kc-knowledge-catalog-curator](../plugins/semantic-curation/skills/kc-knowledge-catalog-curator/SKILL.md)
-- [kc-knowledge-catalog-domains](../plugins/semantic-curation/skills/kc-knowledge-catalog-domains/SKILL.md)
-- [kc-openai-docs](../plugins/semantic-curation/skills/kc-openai-docs/SKILL.md)
-- [kc-pdf](../plugins/semantic-curation/skills/kc-pdf/SKILL.md)
-- [kc-playwright](../plugins/semantic-curation/skills/kc-playwright/SKILL.md)
-- [kc-skill-creator](../plugins/semantic-curation/skills/kc-skill-creator/SKILL.md)
 - [knowledge-catalog-curator](../plugins/semantic-curation/skills/knowledge-catalog-curator/SKILL.md)
 - [knowledge-catalog-domains](../plugins/semantic-curation/skills/knowledge-catalog-domains/SKILL.md)
-- [open-knowledge-format](../plugins/semantic-curation/skills/open-knowledge-format/SKILL.md)
-- [open-ontologies](../plugins/semantic-curation/skills/open-ontologies/SKILL.md)
-- [visualize-semantic-okf-classical](../plugins/semantic-curation/skills/visualize-semantic-okf-classical/SKILL.md)
 
 ## semantic-graphs
 

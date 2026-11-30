@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "skills": [
+    {
+      "name": "kc-chatgpt-desktop-plugin-ui",
+      "role": "Native host development",
+      "source": "plugin-authoring/chatgpt-desktop-plugin-ui",
+      "version": "1.1.0",
+      "source_sha256": "0292d495679cf46e6dc4206482b628455a3ca519086b5162bd745689fe30d9e2"
+    },
+    {
+      "name": "kc-code-native-plugin-ui",
+      "role": "Native host development",
+      "source": "plugin-authoring/code-native-plugin-ui",
+      "version": "1.1.0",
+      "source_sha256": "b2ec1a4c430a9a915075ab833759f8f59eb25ca1b385884392094b82a2b5fd56"
+    },
+    {
+      "name": "kc-codex-plugin-ui",
+      "role": "Native host development",
+      "source": "plugin-authoring/codex-plugin-ui",
+      "version": "1.1.0",
+      "source_sha256": "c6105f6d475a2ac0c309621c54421260b657ee4d1b52ef5d5d21f4049ff51878"
+    },
+    {
+      "name": "kc-computer-use",
+      "role": "Host verification",
+      "source": "openai-bundled/computer-use/computer-use",
+      "version": "26.1120.50957",
+      "source_sha256": "8211e4b11a19a0dc4f0ace91096c74c5b36037ca4cb2c8988f0f535bb209e951"
+    },
+    {
+      "name": "kc-desktop-chat-plugin-ui",
+      "role": "Native host development",
+      "source": "plugin-authoring/desktop-chat-plugin-ui",
+      "version": "1.1.0",
+      "source_sha256": "4722aca6f658d4b8e8df6e82343d962e0d3172d61e6d4f514dcf0940e471df69"
+    },
+    {
+      "name": "kc-desktop-plugin-ui",
+      "role": "Native host development",
+      "source": "plugin-authoring/desktop-plugin-ui",
+      "version": "1.1.0",
+      "source_sha256": "28befd289ad88316e673fb6aedcdc343d25bc8bf91c04a4b4db22bc595dce8a8"
+    },
+    {
+      "name": "kc-generate-synthetic-data",
+      "role": "Example data",
+      "source": "data-simulation/generate-synthetic-data",
+      "version": "1.1.0",
+      "source_sha256": "0606d032c1c537d854ab3d9422348b1989f54039f141205d32f3ab0d36e56a5c"
+    },
+    {
+      "name": "kc-openai-docs",
+      "role": "Native host development",
+      "source": "codex-system/openai-docs",
+      "version": "97863b75bb2b59ab",
+      "source_sha256": "60e2a9ae371c11b0686aa802ab19c542bb1bbaf360dab0d7fc0cd495748178e6"
+    },
+    {
+      "name": "kc-playwright",
+      "role": "Host verification",
+      "source": "workstation-tools/playwright",
+      "version": "1.1.0",
+      "source_sha256": "dba4ffee132806d8286e5170589dcbb3aa36e67e02502f4779e621be4e126291"
+    },
+    {
+      "name": "kc-skill-creator",
+      "role": "Skill maintenance",
+      "source": "codex-system/skill-creator",
+      "version": "97863b75bb2b59ab",
+      "source_sha256": "cccd291077ec57c6f50ca6529f0f3fb93212da09473effb2fcec808e81b21288"
+    }
+  ]
+}

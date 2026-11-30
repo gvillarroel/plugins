@@ -80,6 +80,12 @@
       "version": "1.0.0"
     },
     {
+      "name": "knowledge-catalog-maintenance",
+      "source": "./plugins/knowledge-catalog-maintenance",
+      "description": "Develop and test Knowledge Catalog interfaces for ChatGPT, Codex and Claude, maintain the editorial skills and generate synthetic test data.",
+      "version": "1.0.0"
+    },
+    {
       "name": "knowledge-tools",
       "source": "./plugins/knowledge-tools",
       "description": "Register, index and search knowledge with know, XERJ, OpenWiki, Open Ontologies and Television.",
@@ -134,10 +140,16 @@
       "version": "0.3.1"
     },
     {
+      "name": "semantic-analysis",
+      "source": "./plugins/semantic-analysis",
+      "description": "Analyze books and source documents, build and apply ontologies, curate semantic models, and index questions against source passages.",
+      "version": "1.0.0"
+    },
+    {
       "name": "semantic-curation",
       "source": "./plugins/semantic-curation",
-      "description": "Manage distinct Knowledge Catalog domains, curate ontologies and sources, and build and query Semantic OKF snapshots and entity graphs.",
-      "version": "1.54.0"
+      "description": "Manage Knowledge Catalog domains, capture sources, curate evidence-backed ontologies, review content and publish scoped reports.",
+      "version": "1.55.0"
     },
     {
       "name": "semantic-graphs",

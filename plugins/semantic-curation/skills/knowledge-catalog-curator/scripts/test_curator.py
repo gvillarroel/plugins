@@ -26,13 +26,41 @@ copier_spec.loader.exec_module(copier)
 
 
 class InstallerTests(unittest.TestCase):
+    def write_skill_manifest(self, name="kc-example", directory="skills/kc-example", files=("SKILL.md",)):
+        curator.write_json(self.root / "skill-copies.json", {
+            "schema_version": 1,
+            "skills": [{"name": name}],
+            "packaging": {name: {"directory": directory, "files": list(files)}},
+        })
+
+    def test_only_allowlisted_guide_files_are_packaged(self):
+        guide = self.root / "guides/kc-example"
+        guide.mkdir(parents=True)
+        (guide / "SKILL.md").write_text("Guide")
+        (guide / "work-in-progress.txt").write_text("Local notes")
+        self.write_skill_manifest(directory="guides/kc-example")
+        with ZipFile(io.BytesIO(copier.build_archive(self.root))) as bundle:
+            self.assertEqual(bundle.namelist(), ["skill-copies.json", "skills/kc-example/SKILL.md"])
+        self.write_skill_manifest(directory="guides/kc-example", files=("../elsewhere", "SKILL.md"))
+        with self.assertRaisesRegex(ValueError, "Invalid guide member"):
+            copier.build_archive(self.root)
+
+    def test_canonical_guide_excludes_runtime_implementation(self):
+        name = "kc-knowledge-catalog-curator"
+        directory = "skills/knowledge-catalog-curator"
+        (self.root / directory).mkdir(parents=True)
+        (self.root / directory / "SKILL.md").write_text("name: knowledge-catalog-curator")
+        self.write_skill_manifest(name, directory, ("SKILL.md", "assets/runtime/bundle.json"))
+        with self.assertRaisesRegex(ValueError, "only exports its named documents"):
+            copier.build_archive(self.root)
+
     def test_skill_check_preserves_sealed_bytes_when_deflate_output_varies(self):
         contents = b"A complete source-backed definition. " * 1200
         root = self.root
         guide = root / "skills/kc-example/SKILL.md"
         guide.parent.mkdir(parents=True)
         guide.write_bytes(contents)
-        (root / "skill-copies.json").write_text(json.dumps({"schema_version": 1, "skills": [{"name":"kc-example"}]}))
+        self.write_skill_manifest()
         runtime = root / copier.RUNTIME
         asset = runtime / copier.MEMBER
         asset.parent.mkdir(parents=True)
@@ -82,7 +110,7 @@ class InstallerTests(unittest.TestCase):
         source.mkdir(parents=True)
         guide = source / "SKILL.md"
         guide.write_text("First instructions", encoding="utf-8")
-        (root / "skill-copies.json").write_text(json.dumps({"schema_version": 1, "skills": [{"name": "kc-example"}]}))
+        self.write_skill_manifest()
         runtime = root / copier.RUNTIME
         asset = runtime / copier.MEMBER
         asset.parent.mkdir(parents=True)

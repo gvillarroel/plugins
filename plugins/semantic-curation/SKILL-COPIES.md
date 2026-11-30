@@ -1,20 +1,20 @@
-# Edit the Knowledge Catalog skills
+# Knowledge Catalog skills and on-demand guides
 
-Edit the `SKILL.md` in the corresponding `skills/kc-*/` folder. References, example assets, notices and helpers live beside the instructions that use them. These directories are independent working copies. The plugin reads them when preparing its MCP library. The [source manifest](skill-copies.json) records the provider, source version and original entry point SHA-256 for each copy.
+The host discovers the domain commands and editorial skills under `skills/`. The MCP server publishes 12 guides that a client can read offline. The five report and delivery guides under `guides/` are available on demand with `read_catalog_skill`. The [manifest](skill-copies.json) records each guide's permanent resource ID, source attribution and exact files included in the portable library.
 
-| Change | Editable instructions |
+| Task | Editable source |
 | --- | --- |
-| How the assistant navigates a domain or operates the catalog | [Domain workspace](skills/kc-knowledge-catalog-domains/SKILL.md) · [Curator and runtime](skills/kc-knowledge-catalog-curator/SKILL.md) |
-| How to extract a source ontology, align definitions across documents or apply a reviewed vocabulary | [Ontology extraction](skills/kc-extract-ontologies/SKILL.md) · [Semantic curation](skills/kc-curate-semantic-model/SKILL.md) · [Extraction and glossaries](skills/kc-extract-with-ontology/SKILL.md) |
-| How to discover Google assets and prepare a context set for one domain | [Asset discovery](skills/kc-discover-assets/SKILL.md) · [Context curation](skills/kc-curate-context/SKILL.md) |
-| How to design a report, assign colors and verify the exported pages | [Diagram composition](skills/kc-diagram-composition/SKILL.md) · [Colorsets](skills/kc-colorsets/SKILL.md) · [PDF](skills/kc-pdf/SKILL.md) |
-| How to deliver a requested file or use the Workspace CLI | [Google Drive](skills/kc-google-drive/SKILL.md) · [Google Workspace CLI](skills/kc-gws-shared/SKILL.md) |
-| How to develop the embedded host interfaces | [Host selection](skills/kc-desktop-plugin-ui/SKILL.md) · [Claude Desktop](skills/kc-desktop-chat-plugin-ui/SKILL.md) · [ChatGPT Desktop](skills/kc-chatgpt-desktop-plugin-ui/SKILL.md) · [Codex](skills/kc-codex-plugin-ui/SKILL.md) · [Claude Code](skills/kc-code-native-plugin-ui/SKILL.md) · [OpenAI documentation](skills/kc-openai-docs/SKILL.md) |
-| How to test a host, create example data or maintain a skill | [Browser tests](skills/kc-playwright/SKILL.md) · [Windows UI checks](skills/kc-computer-use/SKILL.md) · [Example data](skills/kc-generate-synthetic-data/SKILL.md) · [Skill authoring](skills/kc-skill-creator/SKILL.md) |
+| Navigate a domain, approve content or run Curator | [Domain workspace](skills/knowledge-catalog-domains/SKILL.md) · [Curator](skills/knowledge-catalog-curator/SKILL.md) |
+| Extract and compare source ontologies or apply a reviewed vocabulary | [Ontology extraction](skills/kc-extract-ontologies/SKILL.md) · [Semantic curation](skills/kc-curate-semantic-model/SKILL.md) · [Extraction and glossaries](skills/kc-extract-with-ontology/SKILL.md) |
+| Discover Google assets or prepare a context set for one domain | [Asset discovery](skills/kc-discover-assets/SKILL.md) · [Context curation](skills/kc-curate-context/SKILL.md) |
+| Design a domain report or verify its PDF | [Diagram composition](guides/kc-diagram-composition/SKILL.md) · [Colorsets](guides/kc-colorsets/SKILL.md) · [PDF](guides/kc-pdf/SKILL.md) |
+| Deliver a requested file | [Google Drive](guides/kc-google-drive/SKILL.md) · [Workspace CLI](guides/kc-gws-shared/SKILL.md) |
+
+The domain and Curator instructions each have one editable source. Existing MCP clients can open them at `kc://skills/kc-knowledge-catalog-domains/SKILL.md` and `kc://skills/kc-knowledge-catalog-curator/SKILL.md`. The Curator security reference in the portable library comes from its runtime's [security guide](skills/knowledge-catalog-curator/assets/runtime/SECURITY.md).
 
 ## Use an edit
 
-1. Change the copy that owns the decision. For example, edit [the source ontology workflow](skills/kc-knowledge-catalog-curator/references/source-ontologies.md) to change the curation sequence. Edit [semantic curation](skills/kc-curate-semantic-model/SKILL.md) to change how the assistant decides whether two source terms are equivalent.
+1. Edit the source for the task. When adding a supporting file, include its relative path in the corresponding manifest entry under `packaging`. For example, edit [the source ontology workflow](skills/knowledge-catalog-curator/references/source-ontologies.md) to change the curation sequence. Edit [semantic curation](skills/kc-curate-semantic-model/SKILL.md) to change how the assistant decides whether two source terms are equivalent.
 2. From the repository root, rebuild the portable library and check that it matches the editable directories.
 
    ```sh

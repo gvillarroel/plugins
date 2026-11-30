@@ -1,10 +1,9 @@
-"""Build or verify the offline MCP library from the plugin's independent, editable skill copies."""
+"""Build the offline MCP guide library from the declared source files."""
 
 import argparse
 import hashlib
 import io
 import json
-import os
 import re
 import tempfile
 from pathlib import Path
@@ -13,34 +12,52 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 PLUGIN = Path(__file__).resolve().parents[3]
 RUNTIME = Path("skills/knowledge-catalog-curator/assets/runtime")
 MEMBER = "src/knowledge_catalog/skill_copies.zip"
-EXCLUDED = {
-    ".git",
-    ".venv",
-    "node_modules",
-    "__pycache__",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".mypy_cache",
-    ".DS_Store",
-    ".coverage",
+ALIASES = {
+    "kc-knowledge-catalog-curator": "knowledge-catalog-curator",
+    "kc-knowledge-catalog-domains": "knowledge-catalog-domains",
 }
 
 
+def _guide_member(plugin, name, directory, relative):
+    parts = relative.split("/")
+    if any(not part or part.startswith(".") or "\\" in part or ":" in part for part in parts):
+        raise ValueError(f"Invalid guide member: {relative}")
+    if name in ALIASES and not (
+        relative in {"SKILL.md", "agents/openai.yaml"}
+        or (len(parts) == 2 and parts[0] == "references" and parts[1].endswith(".md"))
+    ):
+        raise ValueError(f"The catalog guide only exports its named documents: {relative}")
+    if name == "kc-knowledge-catalog-curator" and relative == "references/security.md":
+        path = directory / "assets/runtime/SECURITY.md"
+    else:
+        path = directory.joinpath(*parts)
+    if path.resolve() != path or not path.is_file() or not path.is_relative_to(plugin):
+        raise ValueError(f"Missing or linked guide file: {path}")
+    content = path.read_bytes()
+    if name in ALIASES and relative == "SKILL.md":
+        # Use the stable MCP name and sibling URI paths in the portable edition.
+        canonical = ALIASES[name]
+        content = content.replace(f"name: {canonical}\n".encode(), f"name: {name}\n".encode(), 1)
+        content = content.replace(b"](assets/runtime/SECURITY.md)", b"](references/security.md)")
+        for alias, sibling in ALIASES.items():
+            content = content.replace(f"](../{sibling}/".encode(), f"](../{alias}/".encode())
+    return content
+
+
 def build_archive(plugin):
+    plugin = plugin.resolve()
     source = plugin / "skill-copies.json"
     manifest = json.loads(source.read_bytes())
     names = [entry["name"] for entry in manifest["skills"]]
-    folders = {path.name for path in (plugin / "skills").glob("kc-*") if path.is_dir()}
+    inputs = manifest["packaging"]
     if (
         manifest["schema_version"] != 1
         or not names
-        or set(names) != folders
-        or len(names) != len(folders)
+        or set(inputs) != set(names)
+        or len(set(names)) != len(names)
         or any(not re.fullmatch(r"kc-[a-z0-9]+(?:-[a-z0-9]+)*", name) for name in names)
     ):
-        raise ValueError(
-            "The manifest must identify each independent kc-* skill directory exactly once."
-        )
+        raise ValueError("Each portable guide must have one resource ID and one packaging entry.")
 
     output = io.BytesIO()
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
@@ -51,29 +68,23 @@ def build_archive(plugin):
             info.external_attr = 0o100644 << 16
             archive.writestr(info, content, compress_type=ZIP_DEFLATED)
 
-        put("skill-copies.json", source.read_bytes())
+        # Clients consume the same index regardless of where the source files are maintained.
+        public_index = {"schema_version": manifest["schema_version"], "skills": manifest["skills"]}
+        put("skill-copies.json", (json.dumps(public_index, indent=2) + "\n").encode())
         for name in sorted(names):
-            directory = plugin / "skills" / name
-            if directory.is_symlink() or not (directory / "SKILL.md").is_file():
-                raise ValueError(f"Missing independent skill at {name}.")
-            for parent, children, files in os.walk(directory):
-                children[:] = sorted(
-                    child for child in children if child not in EXCLUDED
-                )
-                if any((Path(parent) / child).is_symlink() for child in children):
-                    raise ValueError(f"Linked directory in {name}.")
-                for file in sorted(files):
-                    path = Path(parent) / file
-                    if file in EXCLUDED or path.suffix in {".pyc", ".pyo"}:
-                        continue
-                    if path.is_symlink() or not path.resolve().is_relative_to(
-                        directory.resolve()
-                    ):
-                        raise ValueError(f"Linked file in {name}.")
-                    put(
-                        f"skills/{name}/{path.relative_to(directory).as_posix()}",
-                        path.read_bytes(),
-                    )
+            spec = inputs[name]
+            locations = {f"skills/{name}", f"guides/{name}"}
+            if name in ALIASES:
+                locations = {f"skills/{ALIASES[name]}"}
+            if spec["directory"] not in locations:
+                raise ValueError(f"Invalid source directory for {name}.")
+            directory = plugin / spec["directory"]
+            files = spec["files"]
+            if files != sorted(set(files)) or "SKILL.md" not in files:
+                raise ValueError(f"Expected a sorted list of unique files including SKILL.md for {name}.")
+            for relative in files:
+                content = _guide_member(plugin, name, directory, relative)
+                put(f"skills/{name}/{relative}", content)
     return output.getvalue()
 
 

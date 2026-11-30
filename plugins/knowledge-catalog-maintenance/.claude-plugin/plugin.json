@@ -1,0 +1,8 @@
+{
+  "name": "knowledge-catalog-maintenance",
+  "version": "1.0.0",
+  "description": "Develop and test Knowledge Catalog interfaces for ChatGPT, Codex and Claude, maintain the editorial skills and generate synthetic test data.",
+  "author": {
+    "name": "Gerardo Villarroel"
+  }
+}

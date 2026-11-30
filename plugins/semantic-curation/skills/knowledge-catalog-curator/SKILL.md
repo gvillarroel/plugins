@@ -5,7 +5,9 @@ description: Explore GCP Knowledge Catalog, manage distinct domains, use scoped 
 
 # Knowledge Catalog Curator
 
-The Semantic Curation plugin maintains a customizable operating guide under `kc-knowledge-catalog-curator`. In a plugin session, follow that guide for domain curation. Desktop MCP clients can read it at `kc://skills/kc-knowledge-catalog-curator/SKILL.md`. The standalone installation commands below also work from this distribution.
+To approve an editorial baseline, first open the requested domain and read `review_domain_content`. Preview an approval against that revision and apply its proposal ID before capturing new sources. Later additions and edits need individual review. For the record selection and report options, follow the [review and export workflow](../knowledge-catalog-domains/SKILL.md#review-and-export-one-domain).
+
+MCP clients can read this guide at `kc://skills/kc-knowledge-catalog-curator/SKILL.md`.
 
 Use the bundled Python runtime and review interfaces to turn source
 evidence into reviewable metadata. Keep actual catalog resources, synthetic
