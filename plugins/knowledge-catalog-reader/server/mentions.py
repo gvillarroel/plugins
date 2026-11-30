@@ -6,6 +6,7 @@ from typing import Annotated
 from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field
 from reader import NATIVE_URI, SCOPED_URI
+from snapshot_ref import TEMPLATE as SNAPSHOT_URI
 
 
 TOOL = "mention_catalog_domains"
@@ -75,3 +76,12 @@ def register_mentions(mcp, find, security=None):
     async def native_reference(project: str, location: str, domain_id: str) -> dict:
         """Resolve a Google data domain with native asset bindings."""
         return await resolve_home(NATIVE_URI, project, location, domain_id)
+
+    @mcp.resource(SNAPSHOT_URI, name="catalog_publication", mime_type="application/json")
+    async def pinned_publication(project: str, location: str, domain_id: str, revision: str,
+                                 stamp: str, group_uid: str, anchor: str) -> dict:
+        """Verify and return the header of one physical Google publication."""
+        uri = SNAPSHOT_URI.format(project=project, location=location, domain_id=domain_id, revision=revision,
+                                  stamp=stamp, group_uid=group_uid, anchor=anchor)
+        page = await find(query=uri, project=project, limit=1)
+        return page["domains"][0]

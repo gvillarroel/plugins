@@ -248,6 +248,8 @@ async def connect(mode=None):
                 raise ConfigurationError("The configured server is not the Knowledge Catalog Domains MCP.")
 
             async def call(name, args):
+                if name == "list_domains" and "_reader_publication" in args:
+                    raise ConfigurationError("A pinned Google publication requires the Reader's gcloud connection.")
                 try:
                     if name == "list_domains":
                         args = {k: v for k, v in args.items() if k not in ("_reader_location", "_reader_native")}

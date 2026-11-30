@@ -7,6 +7,7 @@ from google_assets import list_assets
 from counts import read_counts
 from google_directory import discover
 from google_witness import read_witness
+from snapshot_ref import parse_reference, resolve_publication
 
 
 class GoogleCatalog:
@@ -15,8 +16,14 @@ class GoogleCatalog:
 
     async def __call__(self, name, args):
         if name == "list_domains":
-            selection = {"native_id": args["_reader_native"]} if "_reader_native" in args else {}
-            result = await discover(self.api, project=args.get("project"), location=args.get("_reader_location"), **selection)
+            if "_reader_publication" in args:
+                ref = parse_reference(args["_reader_publication"])
+                if ref is None or (ref.project, ref.location) != (args.get("project"), args.get("_reader_location")):
+                    raise ValueError("The publication reference conflicts with the requested Google home.")
+                result = {"snapshots": [await resolve_publication(self.api, ref)]}
+            else:
+                selection = {"native_id": args["_reader_native"]} if "_reader_native" in args else {}
+                result = await discover(self.api, project=args.get("project"), location=args.get("_reader_location"), **selection)
             homes = {}
             for snapshot in result["snapshots"]:
                 key = snapshot["project"], snapshot["location"], snapshot["id"]

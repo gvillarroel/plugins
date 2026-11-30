@@ -9,6 +9,7 @@ import zlib
 from urllib.parse import urlsplit
 
 from bigquery_target import TABLE
+from google_directory import group_id
 from reader import DOMAIN_ID, KINDS, PROJECT
 
 DATAPLEX = "https://dataplex.googleapis.com/v1/"
@@ -52,9 +53,7 @@ def _scope(snapshot):
     parent = f"projects/{number or project}/locations/{region}"
     group = _canonical(snapshot, snapshot.get("entry_group"))
     if group:
-        suffix = _sha(f"{domain}/{revision}".encode())[:20]
-        group_id = f"kc-{domain[:24].rstrip('-')}-r{revision}-{suffix}"
-        if group != f"{parent}/entryGroups/{group_id}" or not snapshot.get("entry_group_uid"):
+        if group != f"{parent}/entryGroups/{group_id(domain, revision)}" or not snapshot.get("entry_group_uid"):
             raise ValueError("The native entry group does not belong to the selected Google domain revision.")
     mode = snapshot["scope_mode"]
     if mode == "entry_group" and group and not snapshot.get("binding"):
@@ -106,8 +105,9 @@ def _editorial_value(row, scope):
     return None
 
 
-async def _native_data(api, snapshot, name, *, parent=None):
-    entry = await api.get(DATAPLEX + name, params={"view": "FULL"})
+async def _native_data(api, snapshot, name, *, parent=None, entry=None):
+    if entry is None:
+        entry = await api.get(DATAPLEX + name, params={"view": "FULL"})
     project = snapshot["project"]
     number, region = snapshot.get("project_number"), snapshot["location"]
     returned = entry.get("name", "")

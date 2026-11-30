@@ -71,6 +71,11 @@ def _uid(row):
     return value
 
 
+def group_id(domain, revision):
+    suffix = hashlib.sha256(f"{domain}/{revision}".encode()).hexdigest()[:20]
+    return f"kc-{domain[:24].rstrip('-')}-r{revision}-{suffix}"
+
+
 def _assignment(row, binding, project, number):
     name = row.get("name")
     prefixes = [binding + "/bindings/"]
@@ -175,8 +180,7 @@ async def discover(api, *, project=None, location=None, native_id=None):
             loc, group = _resource(row["name"], pid, number, region, "entryGroups")
             snap = _identity(labels.get("kc_domain"), labels.get("kc_revision"), labels.get("kc_snapshot"))
             did, rev = snap["id"], snap["revision"]
-            suffix = hashlib.sha256(f"{did}/{rev}".encode()).hexdigest()[:20]
-            if group != f"kc-{did[:24].rstrip('-')}-r{rev}-{suffix}":
+            if group != group_id(did, rev):
                 raise ValueError("The group ID does not match its domain and revision labels.")
             found.append({**snap, "project": pid, "project_number": number, "location": loc,
                           "title": (row.get("displayName") or did).removesuffix(f" · revision {rev}"),

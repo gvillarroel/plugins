@@ -37,7 +37,7 @@ async def select_record(call, reference, content_key, revision, status, origin, 
         raise ValueError("Choose a positive record revision.")
     if status not in ("approved", "pending") or origin not in ("google", "workspace"):
         raise ValueError("Specify the record's approved or pending state and its google or workspace origin.")
-    directory = await _directory(call, project, reference)
+    directory = await _directory(call, project, reference, revision=revision, origin=origin)
     matches = _resolve(reference, directory.domains)
     if len(matches) != 1:
         return SelectedRecord(directory.unresolved(matches))

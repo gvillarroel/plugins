@@ -6,7 +6,7 @@ from reader import _directory, _page, _paging, _resolve, _tool
 async def snapshot_read(call, reference, project, revision, operation, **options):
     if revision is not None and (type(revision) is not int or revision < 1):
         raise ValueError("Choose a positive integer snapshot revision.")
-    directory = await _directory(call, project, reference)
+    directory = await _directory(call, project, reference, revision=revision)
     matches = _resolve(reference, directory.domains)
     if len(matches) != 1:
         return directory.unresolved(matches)

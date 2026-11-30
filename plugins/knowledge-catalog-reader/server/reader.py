@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from unicodedata import normalize, combining
 
 from bigquery_target import bigquery_target
+from snapshot_ref import parse_reference, publication_reference
 
 DOMAIN_ID = re.compile(r"[a-z][a-z0-9-]{0,62}")
 PROJECT = re.compile(r"(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})")
@@ -73,15 +74,21 @@ class Directory:
         return read
 
 
-async def _directory(call, project, reference=None, location=None):
+async def _directory(call, project, reference=None, location=None, *, revision=None, origin=None):
     scoped = SCOPED_REF.fullmatch(reference.strip()) if isinstance(reference, str) else None
-    if scoped:
-        if project is not None and project != scoped[1]:
+    publication = parse_reference(reference)
+    if publication and origin == "workspace":
+        raise ValueError("This reference identifies a Google publication. Read it with origin='google'.")
+    if publication and revision is not None and publication.revision != revision:
+        raise ValueError(f"This publication reference pins revision {publication.revision}. "
+                         f"Use its domain reference to look up revision {revision}.")
+    if scoped or publication:
+        ref_project, ref_location = (scoped[1], scoped[2]) if scoped else (publication.project, publication.location)
+        if project is not None and project != ref_project:
             raise ValueError("The project filter conflicts with the domain reference.")
-        if location is not None and location != scoped[2]:
+        if location is not None and location != ref_location:
             raise ValueError("The location filter conflicts with the domain reference.")
-        project = scoped[1]
-        location = scoped[2]
+        project, location = ref_project, ref_location
     if project is not None and (not isinstance(project, str) or not PROJECT.fullmatch(project)):
         raise ValueError("Choose a valid GCP project ID or number.")
     if location is not None and (not isinstance(location, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", location)):
@@ -89,10 +96,14 @@ async def _directory(call, project, reference=None, location=None):
     args = {"project": project} if project is not None else {}
     if location:
         args["_reader_location"] = location
-    if scoped and scoped[3] == "dataDomains":
+    if publication:
+        args["_reader_publication"] = reference.strip()
+    elif scoped and scoped[3] == "dataDomains":
         args["_reader_native"] = scoped[4]
     result = await call("list_domains", args)
     publications = result.get("_google_publications")
+    if publication and publications is None:
+        raise ValueError("A pinned Google publication requires the Reader's gcloud connection.")
     domains = []
     seen = set()
     for domain in result["domains"]:
@@ -109,6 +120,10 @@ async def _directory(call, project, reference=None, location=None):
         template = NATIVE_URI if native else SCOPED_URI
         ref = (template.format(project=key[0], location=key[1], domain_id=domain_id)
                if publications is not None else URI + domain_id)
+        if publication:
+            if native or (domain_id, domain["revision"]) != (publication.domain_id, publication.revision):
+                raise ValueError("The Google directory returned a different pinned publication.")
+            ref = reference.strip()
         domains.append({**{k: domain[k] for k in ("id", "title", "project", "location", "revision")},
                         **{k: domain[k] for k in ("state", "editorial_status", "project_number") if k in domain},
                         "reference": ref})
@@ -119,11 +134,12 @@ async def _directory(call, project, reference=None, location=None):
 async def find_domains(call, query="", project=None, limit=30, offset=0, location=None):
     """Page domain headers and native references, ranking an exact ID first."""
     _paging(limit, offset)
-    if not isinstance(query, str) or len(query) > 256:
+    publication = parse_reference(query)
+    if not isinstance(query, str) or (len(query) > 256 and not publication):
         raise ValueError("Use a search string of at most 256 characters.")
     directory = await _directory(call, project, query, location)
     scoped = SCOPED_REF.fullmatch(query.strip())
-    needle = _fold(scoped[4] if scoped else query.strip().removeprefix(URI).removeprefix("@"))
+    needle = publication.domain_id if publication else _fold(scoped[4] if scoped else query.strip().removeprefix(URI).removeprefix("@"))
     matches = []
     for row in directory.domains:
         if scoped and not _scoped_match(row, scoped):
@@ -143,6 +159,8 @@ def _scoped_match(domain, reference):
 
 
 def _resolve(reference, directory):
+    if parse_reference(reference):
+        return [d for d in directory if d["reference"] == reference.strip()]
     if not isinstance(reference, str) or not reference.strip() or len(reference) > 256:
         raise ValueError("Provide a domain ID, @ID, catalog reference URI or exact domain title.")
     value = reference.strip()
@@ -331,7 +349,7 @@ async def consumption(call, reference, project=None, revision=None, status="appr
         raise ValueError("Choose auto, google or workspace as the consumption origin.")
     if revision is not None and (type(revision) is not int or revision < 1):
         raise ValueError("Choose a positive integer snapshot revision.")
-    directory = await _directory(call, project, reference)
+    directory = await _directory(call, project, reference, revision=revision, origin=origin)
     matches = _resolve(reference, directory.domains)
     if len(matches) != 1:
         return directory.unresolved(matches)
@@ -414,6 +432,13 @@ async def consumption(call, reference, project=None, revision=None, status="appr
     result["next_page"] = None
     if direct:
         result.update(backend="gcloud", domain=domain)
+        if parse_reference(domain["reference"]):
+            result["snapshot_reference"] = domain["reference"]
+        elif records:
+            snapshot = directory.publications[(domain["project"], domain["location"], domain_id)][page_revision]
+            pin = publication_reference(snapshot, records[0].get("catalog_entry"))
+            if pin:
+                result["snapshot_reference"] = pin
         home = {"reference": domain["reference"], "project": domain["project"], "revision": page_revision}
         result["read_assets"] = _tool("list_catalog_assets", home, server="knowledge-catalog-reader")
         result["read_counts"] = _tool("get_catalog_counts", home, server="knowledge-catalog-reader")
