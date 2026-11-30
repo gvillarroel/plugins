@@ -16,6 +16,7 @@ from zipfile import ZipFile
 
 from pyparsing import ParseResults
 from rdflib import RDF, Graph, Literal, Namespace, URIRef
+from rdflib.namespace import OWL, PROV, RDFS, SKOS
 from rdflib.plugins.sparql.parser import parseQuery
 from rdflib.plugins.sparql.parserutils import CompValue
 
@@ -335,13 +336,109 @@ def check_alignment_witness(probe, inventory, refs):
     return {**probe, "recorded_match": relation, "reading": reading}
 
 
+def verify_published_schema(bundle, graphs, publication, decisions):
+    """Rebuild the reviewed schema and trace its directed edges to their source mappings."""
+    model = bundle["model"]
+    review = model.get("schema_review")
+    if review is None or publication.get("policy") != "connected-schema-v1" or publication["status"] != "passed":
+        raise ValueError("Published-schema verification requires a reviewed connected-schema-v1 analysis.")
+    prefix = "urn:knowledge-catalog:" + ":".join(iri_segment(bundle[k], safe="") for k in ("domain_id", "topic_id"))
+
+    def iri(*parts):
+        return URIRef(prefix + ":" + ":".join(iri_segment(p, safe="") for p in parts))
+
+    def key(edge):
+        return edge["from_id"], edge["predicate"], edge["to_id"]
+
+    concepts = {c["id"]: c for c in model["concepts"]}
+    relations = {key(e): e for e in model["relations"]}
+    term_roles = {r["id"]: r["role"] for r in review["concepts"]}
+    edge_roles = {key(r): r["role"] for r in review["relations"]}
+    if (len(concepts) != len(model["concepts"]) or len(relations) != len(model["relations"])
+            or term_roles.keys() != concepts.keys() or edge_roles.keys() != relations.keys()
+            or len(review["concepts"]) != len(concepts) or len(review["relations"]) != len(relations)):
+        raise ValueError("The schema review must classify every term and relation exactly once.")
+    reusable = {term for term, role in term_roles.items() if role == "schema"}
+    approved_edges = {edge for edge, role in edge_roles.items() if role == "schema"}
+    if any(a not in reusable or b not in reusable for a, _, b in approved_edges):
+        raise ValueError("A schema edge references a term classified outside the reusable schema.")
+    connected = {term for a, _, b in approved_edges if a != b for term in (a, b)}
+    published_edges = {e for e in approved_edges if e[0] in connected and e[2] in connected}
+    withheld = {t["id"] for t in publication["withheld_concepts"]}
+    if (withheld != reusable - connected or publication["invalid_relations"]
+            or (len(connected), len(published_edges)) != (publication["published_concepts"], publication["published_relations"])):
+        raise ValueError("Publication inventory differs from the reviewed neighbor relationships.")
+
+    kc = Namespace("urn:knowledge-catalog:vocabulary:")
+    expected = Graph()
+    scheme = iri("domain-ontology")
+    for prop, value in ((RDF.type, OWL.Ontology), (RDF.type, SKOS.ConceptScheme),
+                        (OWL.versionInfo, Literal(bundle["analysis_revision"])), (RDFS.label, Literal(model["title"]))):
+        expected.add((scheme, prop, value))
+    for term in connected:
+        node, definition = iri("canonical", term), concepts[term]
+        for prop, value in ((RDF.type, SKOS.Concept), (RDF.type, kc.CanonicalConcept), (SKOS.inScheme, scheme),
+                            (SKOS.prefLabel, Literal(definition["label"])), (SKOS.definition, Literal(definition["definition"]))):
+            expected.add((node, prop, value))
+    for group in model.get("report_groups", []):
+        members = connected.intersection(group["concepts"])
+        if members:
+            collection = iri("report-group", group["id"])
+            for prop, value in ((RDF.type, SKOS.Collection), (SKOS.prefLabel, Literal(group["label"])),
+                                (SKOS.definition, Literal(group["definition"]))):
+                expected.add((collection, prop, value))
+            for term in members:
+                expected.add((collection, SKOS.member, iri("canonical", term)))
+
+    equivalent = defaultdict(set)
+    for (source, local, canonical), match in decisions.items():
+        if match in {"exact", "equivalent"}:
+            equivalent[source, local].add(canonical)
+    evidence = graphs["evidence"]
+    citations = 0
+    for a, verb, b in published_edges:
+        edge = iri("canonical-edge", a, verb, b)
+        origin, target = iri("canonical", a), iri("canonical", b)
+        expected.add((origin, iri("relation", verb), target))
+        for prop, value in ((RDF.type, kc.DomainRelation), (kc.origin, origin), (kc.target, target), (kc.predicate, Literal(verb))):
+            expected.add((edge, prop, value))
+        witnesses = set()
+        for ref in relations[a, verb, b]["evidence"]:
+            sid = ref["source_id"]
+            start, rel, end = key(ref)
+            witness = iri("edge", sid, start, rel, end)
+            if (rel != verb or equivalent[sid, start] != {a} or equivalent[sid, end] != {b}
+                    or (witness, RDF.type, kc.LocalRelation) not in evidence):
+                raise ValueError(f"Source relation does not support the directed schema assertion {a} {verb} {b}.")
+            witnesses.add(witness)
+        if not witnesses or set(evidence.objects(edge, PROV.wasDerivedFrom)) != witnesses:
+            raise ValueError(f"Published relation has missing or unexpected source witnesses: {a} {verb} {b}.")
+        citations += len(witnesses)
+
+    actual = set(graphs["schema"])
+    missing, extra = set(expected) - actual, actual - set(expected)
+    if missing or extra:
+        describe = lambda triples: sorted(" ".join(t.n3() for t in row) for row in triples)[:1]
+        raise ValueError(f"Published RDF differs from the reviewed schema ({len(missing)} missing, {len(extra)} extra). "
+                         f"First differences: {describe(missing)} {describe(extra)}")
+    return {"concepts": len(connected), "relations": len(published_edges), "source_witnesses": citations,
+            "withheld_concepts": sorted(withheld)}
+
+
 def verify(archive_path, suite_path, corpus_path=None, *, all_source_edges=False, all_alignments=False,
-           all_source_observations=False):
+           all_source_observations=False, published_schema=False):
     suite_bytes = suite_path.read_bytes()
     suite = json.loads(suite_bytes)
     archive_bytes = archive_path.read_bytes()
     with ZipFile(io.BytesIO(archive_bytes)) as archive:
         bundle = json.loads(archive.read("analysis.json"))
+        publication = None
+        if published_schema:
+            for member in ("analysis.json", "publication-review.json", "ontology.ttl", "data.ttl"):
+                if archive.namelist().count(member) != 1:
+                    raise ValueError(f"Published-schema verification needs exactly one {member}.")
+            publication = json.loads(archive.read("publication-review.json"))
+            all_source_edges = all_alignments = True
         for key in ("domain_id", "topic_id"):
             if suite[key] != bundle[key]:
                 raise ValueError(f"{key} differs between the suite and archive.")
@@ -389,6 +486,7 @@ def verify(archive_path, suite_path, corpus_path=None, *, all_source_edges=False
     observations = (verify_observation_inventory(bundle, local_graphs, graphs["evidence"], evidence)
                     if all_source_observations else None)
     inventory = alignment_inventory(bundle,graphs) if all_alignments or any("alignment_witness" in c for c in suite["cases"]) else None
+    schema_counts = verify_published_schema(bundle, graphs, publication, inventory[0]) if published_schema else None
     declared = bundle["model"]["questions"]
     rows, exercised, seen = [], set(), set()
     for case in suite["cases"]:
@@ -470,6 +568,7 @@ def verify(archive_path, suite_path, corpus_path=None, *, all_source_edges=False
         "verified_source_edges": edge_counts,
         "verified_source_observations": observations,
         "verified_alignments": len(inventory[0]) if inventory is not None else None,
+        "verified_published_schema": schema_counts,
         "corpus_sha256": corpus_sha,
         "status": "failed"
         if any(r["matches"] is False for r in rows)
@@ -493,6 +592,8 @@ def main():
                         help="Compare the complete source-to-domain mapping inventory and its RDF decisions.")
     parser.add_argument("--all-source-observations", action="store_true",
                         help="Verify specimen, term, state, qualifier and cited passage in every source observation.")
+    parser.add_argument("--published-schema", action="store_true",
+                        help="Verify the entire reviewed RDF schema, neighboring terms and source witnesses, including all source edges and alignments.")
     parser.add_argument(
         "--corpus",
         type=Path,
@@ -501,7 +602,8 @@ def main():
     args = parser.parse_args()
     try:
         result = verify(args.archive, args.suite, args.corpus, all_source_edges=args.all_source_edges,
-                        all_alignments=args.all_alignments, all_source_observations=args.all_source_observations)
+                        all_alignments=args.all_alignments, all_source_observations=args.all_source_observations,
+                        published_schema=args.published_schema)
     except Exception as error:  # noqa: BLE001 -- third-party query processor failures use exit code 2
         parser.exit(2, f"Competency suite could not run: {error}\n")
     print(json.dumps(result, ensure_ascii=True, indent=2))

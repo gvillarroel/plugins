@@ -5,6 +5,8 @@ description: "Build one cited source ontology from a document assigned to a Know
 
 # Ontology Extraction
 
+When verifying a published topic, run `scripts/check_catalog_questions.py TOPIC.zip CASES.json --published-schema --all-source-observations` with captured documents. Check the schema inventory as well as the answers to the competency questions. The complete inventory can expose an extra specimen node, an unsupported arrow or a missing definition outside the questions being asked.
+
 When a source names a closed set, such as the five abilities assessed by a benchmark, record the complete list from its defining passage before examining the graph. Read the definition of each member, preserve the actor and the directed relationship, then resolve the member to a source-local term and an aligned domain term. For each layer, add a `SELECT DISTINCT ?member` competency case with the expected member IDs and the exact pinned evidence. Scope the source query to the named source and the schema query to the corresponding assertion. Inspect `observed.missing_rows` and `observed.unexpected_rows` to locate gaps. If the domain deliberately excludes a member or aligns two members to one class, document that decision and test the resulting scope explicitly. An open-ended list of examples supports checks for the named examples. A benchmark's test targets describe its evaluation design; observed system performance needs its own evidence.
 
 Read the selected domain and topic manifest. For each captured version stage its own concepts, directed relationships and scoped observations with source ID, content hash, locator and exact quotation. Apply the semantic validation guidance below when working with RDF or SHACL.

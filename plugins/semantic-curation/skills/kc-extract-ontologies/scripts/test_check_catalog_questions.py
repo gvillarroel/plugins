@@ -8,11 +8,66 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from check_catalog_questions import (alignment_inventory, captured_passages, check_alignment_witness,
-                                     check_query, verify, verify_observation_inventory)
+                                     check_query, verify, verify_observation_inventory, verify_published_schema)
 from rdflib import Graph, Literal, Namespace, RDF, URIRef
 
 
 class CatalogQuestions(unittest.TestCase):
+    def test_schema_projection_replays_every_arrow_and_omits_isolated_and_specimen_terms(self):
+        from rdflib.namespace import OWL, PROV, RDFS, SKOS
+
+        base = Namespace("urn:knowledge-catalog:library:lending:")
+        kc = Namespace("urn:knowledge-catalog:vocabulary:")
+        schema, evidence = Graph(), Graph()
+        scheme = base["domain-ontology"]
+        for prop, value in ((RDF.type, OWL.Ontology), (RDF.type, SKOS.ConceptScheme),
+                            (OWL.versionInfo, Literal(3)), (RDFS.label, Literal("Lending"))):
+            schema.add((scheme, prop, value))
+        names = ["loan", "card", "fee", "specimen-f"]
+        concepts = [dict(id=name, label=name.title(), definition="Meaning of " + name) for name in names]
+        for concept in concepts[:2]:
+            subject = base["canonical:" + concept["id"]]
+            for prop, val in ((RDF.type, SKOS.Concept), (RDF.type, kc.CanonicalConcept), (SKOS.inScheme, scheme),
+                              (SKOS.prefLabel, Literal(concept["label"])), (SKOS.definition, Literal(concept["definition"]))):
+                schema.add((subject, prop, val))
+        origin, target = base["canonical:loan"], base["canonical:card"]
+        verb, edge = base["relation:requires"], base["canonical-edge:loan:requires:card"]
+        schema.add((origin, verb, target))
+        for prop, val in ((RDF.type, kc.DomainRelation), (kc.origin, origin), (kc.target, target), (kc.predicate, Literal("requires"))):
+            schema.add((edge, prop, val))
+        witness = base["edge:manual:borrow:requires:pass"]
+        evidence.add((edge, PROV.wasDerivedFrom, witness))
+        evidence.add((witness, RDF.type, kc.LocalRelation))
+        arc = dict(from_id="loan", predicate="requires", to_id="card")
+        reflexive = dict(from_id="fee", predicate="repeats", to_id="fee")
+        review = dict(concepts=[dict(id=c, role="schema" if c != "specimen-f" else "specimen") for c in names],
+                      relations=[dict(**e, role="schema") for e in (arc, reflexive)])
+        model = dict(title="Lending", concepts=concepts, schema_review=review,
+                     relations=[dict(**arc, evidence=[dict(source_id="manual", from_id="borrow", predicate="requires", to_id="pass")]), reflexive])
+        bundle = dict(domain_id="library", topic_id="lending", analysis_revision=3, model=model)
+        publication = dict(policy="connected-schema-v1", status="passed", invalid_relations=[], published_concepts=2,
+                           published_relations=1, withheld_concepts=[{"id":"fee"}])
+        alignments = {("manual","borrow","loan"):"exact", ("manual","pass","card"):"equivalent"}
+
+        def check(terms, sources=evidence):
+            return verify_published_schema(bundle, {"schema":terms, "evidence":sources}, publication, alignments)
+
+        self.assertEqual(check(schema), dict(concepts=2, relations=1, source_witnesses=1, withheld_concepts=["fee"]))
+        for extra in ((target, verb, origin), (base["canonical:fee"], RDF.type, kc.CanonicalConcept),
+                      (base["subject:specimen-f"], RDF.type, kc.Subject), (origin, SKOS.prefLabel, Literal("Specimen F"))):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "Published RDF differs"):
+                check((schema + Graph()).add(extra))
+        missing = schema + Graph()
+        missing.remove((origin, verb, target))
+        with self.assertRaisesRegex(ValueError, "1 missing"):
+            check(missing)
+        extra_witness = (evidence + Graph()).add((edge, PROV.wasDerivedFrom, base["edge:other"]))
+        with self.assertRaisesRegex(ValueError, "unexpected source witnesses"):
+            check(schema, extra_witness)
+        alignments["manual", "borrow", "loan"] = "related"
+        with self.assertRaisesRegex(ValueError, "does not support"):
+            check(schema)
+
     def test_one_quote_can_document_two_specimens_in_different_roles(self):
         from copy import deepcopy
 
