@@ -684,29 +684,78 @@
     setDirectoryScope(project, location);
     return refresh();
   }
-  function chooseDirectoryProject() {
-    const known = model.domains.map(d => d.project).filter(Boolean);
-    const project = field("project", "Google Cloud project ID", {
-      value:model.directoryProject, required:true, suggest:[...new Set(known)].sort(),
+  function projectDiscovery(update) {
+    const controls = el("div", "domain-links"), status = el("span", "details");
+    status.setAttribute("role", "status");
+    const more = button("Refresh projects", () => load());
+    controls.append(more, status);
+    const projects = new Map();
+    let token = "", busy = false;
+    async function load() {
+      if (busy) return;
+      busy = more.disabled = true;
+      status.textContent = "Finding available projects…";
+      try {
+        const result = await call("list_catalog_projects", {discover:true, ...(token && {page_token:token})});
+        if (!controls.isConnected || !dlg.open) return;
+        if (!Array.isArray(result.projects)) throw Error("Invalid project list.");
+        if (!token) projects.clear();
+        for (const row of result.projects) {
+          if (row.source !== "configured" || !projects.has(row.project_id)) projects.set(row.project_id, row);
+        }
+        token = result.next_page_token || "";
+        update([...projects.values()], result);
+        status.textContent = result.discovery_note || counted(projects.size, "project");
+        more.textContent = token ? "Load more projects" : "Refresh projects";
+      } catch {
+        if (controls.isConnected && dlg.open) status.textContent = "Project list unavailable. Retry or enter a project ID.";
+      } finally {
+        busy = more.disabled = false;
+      }
+    }
+    return {controls, load};
+  }
+  function projectLabel(row) {
+    const name = row.display_name && row.display_name !== row.project_id
+      ? row.display_name + " · " + row.project_id : row.project_id;
+    return row.source === "configured" ? name + " · Configured" : name;
+  }
+  function directoryProjectFields() {
+    const project = field("project", "Google Cloud project ID", {required:true, value:model.directoryProject});
+    const input = project.querySelector("input");
+    input.pattern = "([a-z][a-z0-9\\-]{4,28}[a-z0-9]|[0-9]{6,30})";
+    const picker = field("_project_choice", "Available projects", {type:"select"});
+    const select = picker.querySelector("select");
+    const known = [...new Set(model.domains.map(d => d.project).filter(Boolean))];
+    function options(rows) {
+      const names = new Map(known.map(id => [id, id + " · Workspace"]));
+      for (const row of rows) names.set(row.project_id, projectLabel(row));
+      select.replaceChildren(new Option("Choose a project", ""), ...[...names].sort(([a],[b]) => a.localeCompare(b))
+        .map(([id,name]) => new Option(name,id)));
+      select.value = names.has(input.value) ? input.value : "";
+    }
+    options([]);
+    select.addEventListener("change", () => {
+      input.value = select.value;
+      input.dispatchEvent(new Event("input", {bubbles:true}));
     });
+    input.addEventListener("input", () => { select.value = input.value; });
+    const {controls, load} = projectDiscovery(options);
+    return {project, fields:[picker, project, controls], load};
+  }
+  function chooseDirectoryProject() {
+    const projects = directoryProjectFields();
     const location = field("location", "Location (optional)", {value:model.directoryLocation});
-    project.querySelector("input").pattern = "([a-z][a-z0-9\\-]{4,28}[a-z0-9]|[0-9]{6,30})";
     location.querySelector("input").pattern = "[a-z][a-z0-9\\-]{0,62}";
-    const suggestions = project.querySelector("datalist");
-    openDialog("Select project", null, [project, location,
+    openDialog("Select project", null, [...projects.fields, location,
       button("All projects", () => switchProject(null, null))], "Open map",
       fields => switchProject(fields.project, fields.location || null));
-    void call("list_catalog_projects", {}).then(result => {
-      if (!suggestions.isConnected || !dlg.open) return;
-      const ids = new Set([...known, ...(result?.projects || []).map(row => row.project_id).filter(Boolean)]);
-      suggestions.replaceChildren(...[...ids].sort().map(id => new Option(id, id)));
-    }).catch(() => {}); // Manually entered projects remain available when discovery is unavailable.
+    void projects.load();
   }
   function openPublishedDirectory() {
-    const project = field("project", "Google Cloud project ID", {required: true, value: model.directoryProject});
+    const projects = directoryProjectFields();
     const region = field("location", "Location", {required: true, hint: "us-central1", value:model.directoryLocation});
-    const p = project.querySelector("input"), l = region.querySelector("input");
-    p.pattern = "([a-z][a-z0-9\\-]{4,28}[a-z0-9]|[0-9]{6,30})";
+    const p = projects.project.querySelector("input"), l = region.querySelector("input");
     l.pattern = "[a-z][a-z0-9\\-]{0,62}";
     const text = field("_prompt", "Request to paste in chat", {type: "textarea", readOnly: true});
     const prompt = text.querySelector("textarea");
@@ -723,7 +772,7 @@
     status.setAttribute("role", "status");
     openDialog("Open published domains", "Knowledge Catalog Reader", [
       el("p", "details", "Enable Knowledge Catalog Reader in this chat with Google Cloud access to the selected project."),
-      project, region, text, status,
+      ...projects.fields, region, text, status,
     ], "Ask in chat", async () => {
       update();
       try {
@@ -740,6 +789,7 @@
       }
     });
     update();
+    void projects.load();
   }
   function renderMap() {
     const target = $("graph");
@@ -3818,11 +3868,6 @@
     const projectInput = project.querySelector("input"), regionInput = location.querySelector("input");
     const regionList = location.querySelector("datalist");
     project.hidden = true;
-    const status = el("span", "details");
-    status.setAttribute("role", "status");
-    const discover = button("Find more projects", () => load(true));
-    const controls = el("div", "domain-links");
-    controls.append(discover, status);
     const destination = el("p", "details");
     destination.setAttribute("aria-live", "polite");
     destination.setAttribute("aria-label", "Selected hosting destination");
@@ -3834,7 +3879,7 @@
     projectInput.title = "Use a 6–30 character Google Cloud project ID or a project number.";
     regionInput.pattern = "[a-z][a-z0-9\\-]{0,62}";
     regionInput.title = "Enter a Google Cloud location such as us-central1.";
-    let projects = [], defaultRegion = "", regionEdited = false, generation = 0, nextPage = null;
+    let projects = [], defaultRegion = "", regionEdited = false;
     function updateRegions() {
       if (regionInput.readOnly) return;
       const choice = projects.find((p) => p.project_id === projectInput.value.trim());
@@ -3853,34 +3898,19 @@
     });
     projectInput.addEventListener("input", updateRegions);
     regionInput.addEventListener("input", () => { regionEdited = true; showDestination(); });
-    async function load(discovery = false) {
-      const ticket = ++generation;
-      discover.disabled = true;
-      status.textContent = discovery ? "Finding accessible projects…" : "";
-      try {
-        const result = await call("list_catalog_projects", discovery ? {discover:true, ...(nextPage && {page_token:nextPage})} : {});
-        if (!controls.isConnected || ticket !== generation) return;
-        projects = [...new Map([...projects, ...(result.projects || [])].map((p) => [p.project_id, p])).values()];
-        nextPage = result.next_page_token || null;
-        defaultRegion = result.default_location || "";
-        const selected = projectChoice.value;
-        const options = projects.map((p) => {
-          const label = p.display_name && p.display_name !== p.project_id ? p.display_name + " · " + p.project_id : p.project_id;
-          return new Option(p.write_enabled === false ? label + " · Publishing disabled" : label, p.project_id);
-        });
-        projectChoice.replaceChildren(new Option("Choose a project", ""), ...options, new Option("Enter a project ID…", manual));
-        projectChoice.value = selected;
-        updateRegions();
-        status.textContent = result.discovery_note || (discovery ? counted(projects.length, "project") : "");
-        discover.textContent = nextPage ? "Load more projects" : "Find more projects";
-        if (discovery && !nextPage && !result.discovery_note) discover.hidden = true;
-      } catch {
-        if (controls.isConnected && ticket === generation)
-          status.textContent = "Project list unavailable. Choose “Enter a project ID…” to continue.";
-      } finally {
-        if (ticket === generation) discover.disabled = false;
+    const {controls, load} = projectDiscovery((rows, result) => {
+      projects = rows;
+      defaultRegion = result.default_location || "";
+      const selected = projectChoice.value;
+      const options = rows.map(p => new Option(projectLabel(p) + (p.write_enabled === false ? " · Publishing disabled" : ""), p.project_id));
+      projectChoice.replaceChildren(new Option("Choose a project", ""), ...options, new Option("Enter a project ID…", manual));
+      projectChoice.value = selected;
+      if (selected && !projectChoice.value) {
+        projectChoice.value = manual;
+        if (!projectInput.readOnly) project.hidden = false;
       }
-    }
+      updateRegions();
+    });
     function followBinding(input) {
       let previous;
       input.addEventListener("input", () => {

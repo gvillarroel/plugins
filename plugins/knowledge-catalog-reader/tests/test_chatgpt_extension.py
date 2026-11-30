@@ -12,6 +12,17 @@ from chatgpt_settings import READ, UPDATE
 
 
 def test_native_entrypoints_and_per_profile_settings(tmp_path, monkeypatch):
+    from reader_projects import google_page
+
+    class FakeGoogle:
+        async def get(self, url, *, params):
+            return {"projects": [{"projectId": "catalog-west", "displayName": "West", "state": "ACTIVE"}]}
+
+    async def project_page(api, token):
+        return await google_page(FakeGoogle(), token)
+
+    monkeypatch.setattr("google_catalog.google_page", project_page)
+
     async def run():
         async with create_connected_server_and_client_session(main.create_server()) as client:
             init = await client.initialize()
@@ -29,25 +40,26 @@ def test_native_entrypoints_and_per_profile_settings(tmp_path, monkeypatch):
                                                   "preferredDisplayMode": "inline"}
             preferences = (await client.call_tool(READ, {})).structuredContent
             assert set(tools[READ].outputSchema["required"]) >= {"schema", "values"}
-            assert preferences["values"] == {"project": "", "location": ""}
-            assert set(preferences["schema"]["properties"]) == {"project", "location"}
+            assert preferences["values"] == {"project": "", "location": "", "project_choice": ""}
+            assert preferences["schema"]["properties"]["project_choice"]["enum"] == ["", "catalog-west"]
             assert preferences["layout"][0]["items"][-1] == {"kind": "tool", "tool": entrypoint.name}
             assert not list(tmp_path.rglob("*.sqlite3"))
-            for invalid in ({"unknown": "value"}, {"project": "../escape"}, {"location": "scope/path"}, {}):
+            for invalid in ({"unknown": "value"}, {"project": "../escape"}, {"location": "scope/path"},
+                            {"project_choice": "../escape"}, {"project_choice": "east-project", "project": "west-project"}, {}):
                 assert (await client.call_tool(UPDATE, {"set": invalid})).isError
-            for change in ({"project": "catalog-west"}, {"location": "us-west1"}):
+            for change in ({"project_choice": "catalog-west"}, {"location": "us-west1"}):
                 assert not (await client.call_tool(UPDATE, {"set": change})).isError
 
         # A fresh process constructs a fresh MCP server. The next default view
         # uses both saved fields, but explicit calls never inherit another scope.
         async with create_connected_server_and_client_session(main.create_server()) as fresh:
             defaults = {"project": "catalog-west", "location": "us-west1"}
-            assert (await fresh.call_tool(READ, {})).structuredContent["values"] == defaults
+            assert (await fresh.call_tool(READ, {})).structuredContent["values"] == {**defaults, "project_choice": "catalog-west"}
             assert (await fresh.call_tool("open_catalog_reader", {})).structuredContent["scope"] == defaults
             other = {"project": "catalog-east"}
             assert (await fresh.call_tool("open_catalog_reader", other)).structuredContent["scope"] == other
             assert (await fresh.call_tool(UPDATE, {"set": {"project": ""}})).structuredContent["values"] == {
-                "project": "", "location": "us-west1"}
+                "project": "", "location": "us-west1", "project_choice": ""}
 
         monkeypatch.setenv("KC_HOME", str(tmp_path / "another-user"))
         async with create_connected_server_and_client_session(main.create_server()) as other_profile:

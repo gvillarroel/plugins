@@ -743,6 +743,84 @@ function domainMap(rows) {
   return map;
 }
 
+function connectProjectPicker(connectionSelect, project, menu, controls) {
+  const status = el("span", "", "muted");
+  status.setAttribute("aria-live", "polite");
+  const more = action("More projects", () => load(nextToken));
+  const refresh = action("Refresh projects", () => load(""));
+  controls.append(status, more, refresh);
+
+  const projects = new Map(), pages = new Set();
+  let generation = 0, nextToken = "";
+  function sync() {
+    menu.value = projects.has(project.value.trim()) ? project.value.trim() : "";
+  }
+  async function load(token) {
+    const version = ++generation;
+    const selectedConnection = connectionSelect.value;
+    if (!token) {
+      nextToken = "";
+      pages.clear();
+      projects.clear();
+      const placeholder = el("option", "Choose a project");
+      placeholder.value = "";
+      menu.replaceChildren(placeholder);
+      menu.disabled = true;
+    }
+    more.hidden = !token;
+    more.disabled = true;
+    refresh.disabled = true;
+    status.textContent = token ? "Loading more projects…" : "Finding available projects…";
+    try {
+      // This lookup follows the connection in the form even before Browse domains is pressed.
+      const result = await app.callServerTool({name:"list_reader_projects",
+        arguments:{connection:selectedConnection, ...(token && {page_token:token})}});
+      if (version !== generation || !menu.isConnected) return;
+      const page = unwrap(result);
+      if (!["google", "configured", "unavailable"].includes(page.source) || !Array.isArray(page.projects)
+          || typeof page.next_page_token !== "string" || (page.next_page_token && pages.has(page.next_page_token))
+          || (token && page.next_page_token === token)
+          || page.projects.some(row => !row || typeof row.project_id !== "string"
+            || !/^(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})$/.test(row.project_id))) {
+        throw Error("The project directory returned an incomplete page.");
+      }
+      pages.add(token);
+      nextToken = page.next_page_token;
+      for (const row of page.projects) {
+        if (projects.has(row.project_id)) continue;
+        projects.set(row.project_id, row);
+        const label = row.display_name && row.display_name !== row.project_id
+          ? row.display_name + " · " + row.project_id : row.project_id;
+        const option = el("option", label);
+        option.value = row.project_id;
+        menu.append(option);
+      }
+      sync();
+      const count = projects.size;
+      const summary = count ? `${count} ${count === 1 ? "project" : "projects"} available.`
+        : nextToken ? "More projects can be checked." : page.discovery_note ? "" : "No projects listed. You can enter a project ID.";
+      status.textContent = [summary, page.discovery_note].filter(Boolean).join(" ");
+    } catch (error) {
+      if (version !== generation || !menu.isConnected) return;
+      status.textContent = "Could not list projects. " + String(error.message || error).slice(0, 360)
+        + " You can enter a project ID.";
+    } finally {
+      if (version === generation && menu.isConnected) {
+        menu.disabled = projects.size === 0;
+        more.hidden = !nextToken;
+        more.disabled = !nextToken;
+        refresh.disabled = false;
+      }
+    }
+  }
+  menu.addEventListener("change", () => {
+    project.value = menu.value;
+  });
+  project.addEventListener("input", sync);
+  connectionSelect.addEventListener("change", () => load(""));
+  load("");
+}
+
 function readerHome() {
   root.append(heading("Knowledge Catalog Reader", "Browse the catalog your connection can access."));
   const fields = el("div", null, "reader-search");
@@ -763,6 +841,9 @@ function readerHome() {
   location.value = view.scope?.location || "";
   projectLabel.append(project);
   locationLabel.append(location);
+  const available = el("select"), availableLabel = el("label", "Available projects");
+  availableLabel.append(available);
+  const projectControls = el("div", null, "controls project-discovery");
   const browse = action("Browse domains", () => {
     connection = select.value;
     const args = {};
@@ -770,16 +851,17 @@ function readerHome() {
     if (location.value.trim()) args.location = location.value.trim();
     request(find, args, ".reader-search button");
   });
-  fields.append(connectionLabel, projectLabel, locationLabel, browse);
+  fields.append(connectionLabel, availableLabel, projectLabel, locationLabel, browse);
   fields.addEventListener("keydown", event => {
     if (event.key === "Enter" && event.target.tagName === "INPUT" && !event.isComposing) browse.click();
   });
-  root.append(fields, details("Connection settings",
+  root.append(fields, projectControls, details("Connection settings",
     el("p", "Google publications reads the hosting project with the active gcloud account. Sign in with gcloud auth login on the machine running the Reader. Configured connection uses your existing catalog or workspace settings."),
-    el("p", "A hosted connector uses the catalog and identity configured on its server. Ask its operator for your project's ID and region.")),
+    el("p", "A hosted connector lists the projects its operator has configured. Select a project to browse its published domains.")),
     details("Chat commands",
       el("p", "Choose catalog-open in the connector's prompt menu to reopen this card. Choose catalog-project to enter another project and optional location."),
       el("p", "In a local Codex chat, type $catalog-open or $catalog-project followed by the project ID and region.")));
+  connectProjectPicker(select, project, available, projectControls);
 }
 
 function directory(data) {

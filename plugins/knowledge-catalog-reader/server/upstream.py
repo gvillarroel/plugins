@@ -21,7 +21,7 @@ from mcp.shared.exceptions import McpError
 from mcp.types import CONNECTION_CLOSED
 
 
-READ_TOOLS = frozenset({"list_domains", "open_domain", "review_domain_content",
+READ_TOOLS = frozenset({"list_domains", "list_catalog_projects", "open_domain", "review_domain_content",
                         "read_google_domain_content", "read_domain_document"})
 SKILL = Path("skills/knowledge-catalog-curator")
 READ_TIMEOUT = timedelta(minutes=4)
@@ -251,6 +251,15 @@ async def connect(mode=None):
                 if name == "list_domains" and "_reader_publication" in args:
                     raise ConfigurationError("A pinned Google publication requires the Reader's gcloud connection.")
                 try:
+                    if name == "list_catalog_projects":
+                        from reader_projects import public_page
+
+                        token = args.get("page_token", "")
+                        if remote and token:
+                            raise ValueError("The remote catalog lists its configured projects in a single page.")
+                        page = await call_read(session, name, {"discover": remote is None, "page_token": token})
+                        source = "configured" if remote or page.get("discovery_note") else "google"
+                        return public_page({**page, "source": source}, token)
                     if name == "list_domains":
                         args = {k: v for k, v in args.items() if k not in ("_reader_location", "_reader_native")}
                     return await call_read(session, name, args)

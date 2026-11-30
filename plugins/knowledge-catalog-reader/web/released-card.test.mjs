@@ -28,6 +28,15 @@ const hostScript = await build({
         window.unexpectedCalls = [];
         bridge.oncalltool = async ({name, arguments: args}) => {
           if (name === tool && !Object.keys(args ?? {}).length) return toolResult;
+          if (tool === "open_catalog_reader" && name === "list_reader_projects"
+              && ["google","configured"].includes(args.connection) && !args.page_token) {
+            return {content:[],structuredContent:{source:"google",projects:[
+              {project_id:"example-project",display_name:"Example project"}],next_page_token:"",discovery_note:null}};
+          }
+          if (tool === "list_domains" && name === "list_catalog_projects" && args.discover === true) {
+            return {content:[],structuredContent:{projects:[],default_project:"",default_location:"",
+              next_page_token:"",discovery_note:"No projects visible in this test profile."}};
+          }
           window.unexpectedCalls.push(name);
           throw Error("Unexpected first-screen request: " + name);
         };
@@ -47,7 +56,7 @@ const hostScript = await build({
 
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({viewport:{width:960, height:isCurator ? 820 : 240}, colorScheme:"light", reducedMotion:"reduce"});
+  const page = await browser.newPage({viewport:{width:960, height:isCurator ? 820 : 320}, colorScheme:"light", reducedMotion:"reduce"});
   const errors = [], external = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", route => {
@@ -72,7 +81,8 @@ try {
   if (isCurator) {
     await frame.getByText("This editorial workspace has no registered domains.", {exact:true}).waitFor();
   } else {
-    await frame.getByLabel("Project ID or number", {exact:true}).waitFor();
+    await frame.getByLabel("Available projects").selectOption("example-project");
+    assert.equal(await frame.getByLabel("Project ID or number", {exact:true}).inputValue(), "example-project");
   }
   const geometry = await frame.locator("body").evaluate(node => ({
     opaque: self.origin === "null", width:node.getBoundingClientRect().width, height:node.getBoundingClientRect().height,

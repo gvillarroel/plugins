@@ -7,6 +7,7 @@ In **ChatGPT Desktop Work**, open **Knowledge Catalog Reader** from the sidebar 
 | Tool | Use |
 | --- | --- |
 | `open_catalog_reader` | Open the embedded Reader first, then browse the directory by project and location. |
+| `list_reader_projects` | List projects visible to the local Google identity, or the projects configured for a hosted connection. Follow the page token for more results. |
 | `find_catalog_domains` | Find domain IDs by search text and optional hosting project. |
 | `get_domain_consumption` | Resolve a reference and retrieve the scoped consumption route and matching records. |
 | `read_catalog_citation` | Read a citation from a specific record version and verify it against its captured document when available. |
@@ -27,7 +28,7 @@ codex plugin marketplace add gvillarroel/plugins --ref main
 codex plugin add knowledge-catalog-reader@gvillarroel-plugins
 ```
 
-Enable **Knowledge Catalog Reader** in a local thread and ask **“Open Knowledge Catalog Reader using open_catalog_reader.”** The start screen appears before Google authentication or catalog discovery. Choose **Google publications**, enter the hosting project and region, then select **Browse domains**. This reads Google directly even if the local Curator workspace is empty. Use **Configured connection** to browse the existing local workspace or configured remote catalog. A hosted connector always uses its operator's identity.
+Enable **Knowledge Catalog Reader** in a local thread and ask **“Open Knowledge Catalog Reader using open_catalog_reader.”** The start screen appears before Google authentication or catalog discovery. Choose **Google publications** and pick a hosting project from **Available projects**. Set the region and select **Browse domains**. Use **More projects** for the next page or enter a project ID manually. This reads Google directly even if the local Curator workspace is empty. Use **Configured connection** to browse the existing local workspace or configured remote catalog. A hosted connector always uses its operator's identity.
 
 Hosts with MCP Apps support show an inline card. Choose a domain by its ID and hosting project, open its BigQuery table or inspect the SQL and parameters. Expand a record to see its citations, open its original document, or switch approval states at the same revision. A workspace result identifies its local origin. Clients that display text return the same structured data.
 
@@ -46,9 +47,11 @@ claude plugin marketplace add gvillarroel/plugins
 claude plugin install knowledge-catalog-reader@gvillarroel-plugins
 ```
 
+Enter `/catalog` to see the available projects. Pick one to browse its domains, or use `/catalog project PROJECT_ID REGION` to open a known scope.
+
 ### Claude Desktop Chat connector
 
-For a ready-to-install file, download [Knowledge Catalog Reader for Claude Desktop](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.15.0/knowledge-catalog-reader.mcpb). See [Open Knowledge Catalog on another computer](https://github.com/gvillarroel/plugins/blob/main/docs/knowledge-catalog-desktop.md) for host-specific setup and the first-screen check.
+For a ready-to-install file, download [Knowledge Catalog Reader for Claude Desktop](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.16.0/knowledge-catalog-reader.mcpb). See [Open Knowledge Catalog on another computer](https://github.com/gvillarroel/plugins/blob/main/docs/knowledge-catalog-desktop.md) for host-specific setup and the first-screen check.
 
 Download the `knowledge-catalog-reader-mcpb` artifact from a successful main-branch Reader workflow, extract it and open `reader.mcpb` in Claude Desktop. The adjacent `reader.mcpb.sha256` contains the SHA-256 of the installer. Building the same checkout locally produces the same fingerprint. [Reader builds](https://github.com/gvillarroel/plugins/actions/workflows/knowledge-catalog-reader.yml?query=branch%3Amain)
 

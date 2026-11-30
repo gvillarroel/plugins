@@ -55,8 +55,10 @@ def test_project_discovery_limits_and_error_handling(tmp_path, monkeypatch):
     assert [p["project_id"] for p in hosted["projects"]] == ["configured-project"]
     new_session.assert_not_called()
     tool = domain_tools(store)["list_catalog_projects"]
-    first = tool(discover=True)
+    first = tool()
+    new_session.assert_called_once_with(None)
     assert [p["project_id"] for p in first["projects"]] == ["another-project", "configured-project"]
+    assert [p["source"] for p in first["projects"]] == ["google", "configured"]
     assert first["projects"][0]["display_name"] == "Another Project" and not first["projects"][0]["write_enabled"]
     assert first["next_page_token"] == "next"
     reply.json.return_value = {}

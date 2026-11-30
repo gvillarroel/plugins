@@ -211,9 +211,14 @@ try {
       portableReads.push(params);return portableResponse;
     }
     if (params.name === "list_catalog_projects") {
-      const projects = [{project_id:project, display_name:"Primary catalog", locations:[region], write_enabled:false}];
-      if (params.arguments.discover) projects.push({project_id:secondProject, display_name:"West catalog", locations:[secondRegion], write_enabled:true});
-      return {content:[], structuredContent:{projects, default_project:project, default_location:region}};
+      assert.equal(params.arguments.discover, true);
+      const continuation = params.arguments.page_token;
+      if (continuation) assert.equal(continuation, "projects-2");
+      const projects = continuation
+        ? [{project_id:secondProject, display_name:"West catalog", locations:[secondRegion], write_enabled:true}]
+        : [{project_id:project, display_name:"Primary catalog", locations:[region], write_enabled:false}];
+      return {content:[], structuredContent:{projects, next_page_token:continuation ? "" : "projects-2",
+        default_project:project, default_location:region}};
     }
     if (params.name === "list_google_publication_recoveries") {
       assert.deepEqual(params.arguments,recoveryPage.next_page.arguments);
@@ -424,6 +429,9 @@ try {
   await app.getByRole("button", {name: "Open published domains"}).click();
   const handoff = app.getByRole("dialog", {name: "Open published domains"});
   assert.equal(await handoff.getByLabel("Google Cloud project ID").inputValue(), emptyProject);
+  await handoff.getByLabel("Available projects").selectOption(project);
+  assert.equal(await handoff.getByLabel("Google Cloud project ID").inputValue(), project);
+  await handoff.getByLabel("Google Cloud project ID").fill(emptyProject);
   await handoff.getByLabel("Location", {exact: true}).fill("europe-west1");
   const request = await handoff.getByLabel("Request to paste in chat").inputValue();
   assert.ok(request.includes('find_catalog_domains with {"connection":"google","project":"portable-project","location":"europe-west1"}'));
@@ -561,6 +569,9 @@ try {
   assert.deepEqual(directoryReads.at(-1), {project:"portable-project", location:"europe-west1"});
   await runCommand("/project");
   const projectDialog = app.getByRole("dialog", {name:"Select project"});
+  assert.equal(await projectDialog.getByLabel("Google Cloud project ID").inputValue(), "portable-project");
+  await projectDialog.getByRole("button", {name:"Load more projects"}).click();
+  await projectDialog.getByLabel("Available projects").locator('option[value="' + secondProject + '"]').waitFor({state:"attached"});
   assert.equal(await projectDialog.getByLabel("Google Cloud project ID").inputValue(), "portable-project");
   assert.equal(await projectDialog.getByLabel("Location (optional)").inputValue(), "europe-west1");
   await projectDialog.getByLabel("Location (optional)").fill("");
@@ -902,7 +913,8 @@ try {
   assert.equal(await dialog.getByLabel("Hosting region",{exact:true}).evaluate(input=>input.validity.patternMismatch),true);
   await projectId.fill("1234567890");
   assert.equal(await projectId.evaluate(input=>input.checkValidity()),true);
-  await dialog.getByRole("button", {name:"Find more projects"}).click();
+  await dialog.getByRole("button", {name:"Load more projects"}).click();
+  assert.equal(await projectId.inputValue(),"1234567890");
   await hostingProject.locator('option[value="' + secondProject + '"]').waitFor({state:"attached"});
   await hostingProject.focus();
   await hostingProject.press("Home");

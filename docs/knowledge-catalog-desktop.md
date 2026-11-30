@@ -4,7 +4,7 @@ Choose **Knowledge Catalog Reader** to browse a Google publication. Choose **Sem
 
 ## Open a native plugin surface
 
-Install **Knowledge Catalog Reader 1.15.0** from the marketplace for these two routes. The Reader uses the same domain references, Google permissions, and revision filters from either host.
+Install **Knowledge Catalog Reader 1.16.0** from the marketplace for these two routes. The Reader uses the same domain references, Google permissions, and revision filters from either host.
 
 | Host | Where to open the Reader | How to select a project |
 | --- | --- | --- |
@@ -22,6 +22,12 @@ For editorial work in ChatGPT, select **Knowledge Catalog domains** from the Sem
 On Windows the `codex:` link opens the app registered for that protocol. If that app is Codex, use the sidebar in ChatGPT Work to open the extension in ChatGPT itself.
 
 Work on the web can expose the sidebar and thread entrypoints through its hosted connector. Classic web chat and Claude Desktop **Chat and Cowork** use the in-conversation card. The local Reader saves default project settings in the current OS profile. Hosted users select the project independently in their session.
+
+### Discover Google projects
+
+Open the Reader or enter `/catalog` in Claude Code. **Available projects** loads automatically using the selected connection. On a local Google connection, it lists active projects visible to your signed-in gcloud account through Cloud Resource Manager. Select a project by name or ID and choose the location for the domain. **More projects** loads the next page. **Refresh projects** checks again after a change of account or permissions. In the editorial workspace, **Select project**, **Open published domains** and the hosting selector for a new domain also discover projects when opened.
+
+To compare the local result, run `gcloud projects list --format="value(projectId)"` on the computer running the plugin. If you need to sign in there, use `gcloud auth login`. Hosted connectors offer their configured projects. A project can be visible before it contains any catalog domains, and publishing requires the domain's own write permissions. [Google Cloud CLI project listing](https://docs.cloud.google.com/sdk/gcloud/reference/projects/list)
 
 [ChatGPT Plugin Extensions and platform support](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#platform-support) · [Claude Code Mods](https://code.claude.com/docs/en/plugins/mods/create)
 
@@ -55,10 +61,10 @@ In Curator, `/help` opens the command list. `/domain DOMAIN_ID` selects a domain
 
 ## Claude Desktop Chat
 
-1. Download the [Reader desktop extension](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.15.0/knowledge-catalog-reader.mcpb). For editorial tools, download the [Domains desktop extension](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-desktop-2026-11-30/knowledge-catalog-domains.mcpb).
+1. Download the [Reader desktop extension](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.16.0/knowledge-catalog-reader.mcpb). For editorial tools, download the [Domains desktop extension](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.16.0/knowledge-catalog-domains.mcpb).
 2. Open **Settings → Desktop app → Extensions → Manage → Advanced settings → Install Extension…**. In the older settings layout, start at **Settings → Extensions**. Select the downloaded `.mcpb`. Claude Desktop provisions the UV runtime on supported builds. First launch needs network access to the Python packages.
 3. Open a new **Chat**, enable the extension in the connector picker, and ask **“Use Knowledge Catalog Reader's open_catalog_reader tool and show its interactive card.”** The initial card opens before Google sign-in.
-4. To browse Google, sign in with `gcloud auth login` on the computer running this extension. In the card select **Connection → Google publications**, enter **Project ID or number** and **Location**, then select **Browse domains**. Your Google account needs access to the domain's catalog and dataset. In the extension settings you can save defaults or supply the full path to gcloud when the desktop app cannot find it.
+4. To browse Google, sign in with `gcloud auth login` on the computer running this extension. In the card select **Connection → Google publications**, choose from **Available projects** and enter the **Location**, then select **Browse domains**. Your Google account needs access to the domain's catalog and dataset. In the extension settings you can save defaults or supply the full path to gcloud when the desktop app cannot find it.
 
 For the editorial workspace, enable the Domains extension and ask **“Use the catalog-domains list_domains tool and show the interactive domain map.”** An empty directory is a valid first screen. Select **Open published domains** to prepare a project-scoped request for the Reader. Enable the Reader in that chat to carry out the request.
 
@@ -100,10 +106,10 @@ Enable the connection in a new chat and request the Reader or Domains tool that 
 | The Curator map opens with zero domains | This workspace is local to the new installation. Use the Reader for a published Google domain, or restore a workspace from its publication receipt. |
 | The Reader opens, but browsing fails | Check the session of the machine running the MCP server with `gcloud auth list`. Verify the resource project, location, IAM access and approval filter. A newly published draft may have only pending records. |
 
-To isolate startup failures from chat rendering, run the release's [desktop check](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.15.0/check_catalog_desktop.py) alongside the downloaded extension:
+To isolate startup failures from chat rendering, run the release's [desktop check](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.16.0/check_catalog_desktop.py) alongside the downloaded extension:
 
 ```sh
 uv run --python 3.12 check_catalog_desktop.py knowledge-catalog-reader.mcpb
 ```
 
-The check launches the packaged server in a temporary directory, opens its first tool and retrieves the HTML resource using the MCP protocol. Add `--native-entrypoints` to check the ChatGPT sidebar and conversation tab registrations. Use the SHA-256 digest from the [Reader release](https://github.com/gvillarroel/plugins/releases/tag/knowledge-catalog-reader-v1.15.0) or the [Domains release](https://github.com/gvillarroel/plugins/releases/tag/knowledge-catalog-desktop-2026-11-30) with `--sha256` to verify the matching download.
+The check launches the packaged server in a temporary directory, opens its first tool and retrieves the HTML resource using the MCP protocol. Add `--native-entrypoints` to check the ChatGPT sidebar and conversation tab registrations. Use the SHA-256 digest from the [Reader release](https://github.com/gvillarroel/plugins/releases/tag/knowledge-catalog-reader-v1.16.0) or the [Domains installer](https://github.com/gvillarroel/plugins/releases/download/knowledge-catalog-reader-v1.16.0/knowledge-catalog-domains.mcpb) with `--sha256` to verify the matching download.

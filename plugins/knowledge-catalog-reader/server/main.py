@@ -18,7 +18,8 @@ from documents import read_record_document
 from graphs import read_catalog_graph as project_analysis
 from records import read_catalog_value
 from reader import consumption, find_domains, validate_catalog_scope
-from upstream import connect, shared_connection
+from reader_projects import configured_page, validate_token
+from upstream import ConfigurationError, RemoteReadInterrupted, UpstreamToolError, connect, shared_connection
 from view import CARD_META, register_card
 
 
@@ -45,8 +46,25 @@ def create_server(*, connector=None, **settings):
     auth = settings.get("auth")
     security = {"securitySchemes": [{"type": "oauth2", "scopes": auth.required_scopes}]} if auth else {}
 
-    local_preferences = auth is None and connector is None
+    local_preferences = auth is None and connector is None and not settings.get("stateless_http")
     entrypoints = {"openai/ui": {"entrypoints": [{"type": "global"}, {"type": "thread"}]}}
+
+    @json_tool(server, title="List available Google Cloud projects", annotations=read, meta=security)
+    async def list_reader_projects(page_token: str = "", connection: Connection = "google") -> dict[str, Any]:
+        """List project IDs and display names. Pass next_page_token to continue with the same connection."""
+        validate_token(page_token)
+        if not local_preferences:
+            if page_token:
+                raise ValueError("Hosted project choices are returned in a single page.")
+            return configured_page("This connector offers the projects configured by its administrator.", hosted=True)
+        call = server.get_context().request_context.lifespan_context[connection]
+        try:
+            return await call("list_catalog_projects", {"page_token": page_token})
+        except (ConfigurationError, RemoteReadInterrupted, UpstreamToolError):
+            if page_token:
+                raise ValueError("Could not load more projects from the configured connection.") from None
+            return {"projects": [], "next_page_token": "", "source": "unavailable",
+                    "discovery_note": "Could not list projects from the configured catalog. Check the connection or enter a project ID."}
 
     @json_tool(server, title="Open Knowledge Catalog Reader", annotations=read, meta={**CARD_META, **entrypoints, **security})
     async def open_catalog_reader(project: str | None = None, location: str | None = None) -> dict[str, Any]:
@@ -152,7 +170,7 @@ def create_server(*, connector=None, **settings):
         return await catalog_counts(read_upstream, reference, project, revision, expected_publication)
 
     if local_preferences:
-        register_settings(server)
+        register_settings(server, list_reader_projects)
     register_mentions(server, find_catalog_domains, security, {"openai/settings": SETTINGS_CAPABILITY} if local_preferences else {})
     register_card(server)
     return server

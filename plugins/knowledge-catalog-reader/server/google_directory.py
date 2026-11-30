@@ -18,13 +18,13 @@ DOMAIN = re.compile(r"[a-z][a-z0-9-]{0,62}")
 STAMP = re.compile(r"[0-9a-f]{24}")
 
 
-def _choices(explicit, setting, pattern):
+def _choices(explicit, setting, pattern, *, desktop_settings=True):
     variable = f"KC_READER_{setting}"
     if explicit is not None:
         choices = [explicit]
     else:
         desktop_variable = f"KC_READER_DESKTOP_{setting}"
-        if os.environ.get(desktop_variable, "").strip():
+        if desktop_settings and os.environ.get(desktop_variable, "").strip():
             variable = desktop_variable
         value = os.environ.get(variable, "").strip()
         choices = [v.strip() for v in value.split(",")] if value else []

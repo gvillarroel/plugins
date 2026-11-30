@@ -30,6 +30,7 @@ RESOURCE = f"ui://kc/domain-workspace-{__version__}.html"
 LEGACY_RESOURCE = "ui://kc/domain-workspace.html"
 # Saved conversations keep the exact resource URI that their tool call advertised.
 SAVED_WORKSPACES = {
+    "ui://kc/domain-workspace-0.54.0.html",
     "ui://kc/domain-workspace-0.53.1.html",
     "ui://kc/domain-workspace-0.53.0.html",
     "ui://kc/domain-workspace-0.52.0.html",
@@ -137,8 +138,8 @@ def domain_tools(store, *, local_project_discovery=True):
 
         return reader_references(store, domain_id, expected_revision)
 
-    def list_catalog_projects(discover: StrictBool = False, page_token: str = "") -> dict[str, Any]:
-        """List configured home projects and regions. Request discovery to also list accessible local Google projects.
+    def list_catalog_projects(discover: StrictBool = True, page_token: str = "") -> dict[str, Any]:
+        """List projects visible to the local Google identity plus configured homes. Set discover=false for configured homes only.
 
         Use next_page_token as page_token with discover=true for subsequent Google result pages.
         Hosted connectors list their configured destinations. A project ID may also be entered directly.

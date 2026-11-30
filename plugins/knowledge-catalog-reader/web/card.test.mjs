@@ -99,12 +99,15 @@ test("the card opens the original source and pins the next page, approval and re
 
 test("the first-run card opens offline and can retry the same directory after sign-in",async t=>{
   let attempts = 0;
-  const {frame,requests} = await mount(t, {state:"reader_home",preferred_connection:"google"}, {}, () => {
+  const {frame,requests} = await mount(t, {state:"reader_home",preferred_connection:"google"}, {}, ({name}) => {
+    if (name === "list_reader_projects") return {source:"unavailable",projects:[],next_page_token:"",
+      discovery_note:"Sign in with gcloud to discover projects."};
     if (++attempts === 1) throw Error("Run gcloud auth login to connect.");
     return {domains:[], total:0, offset:0, limit:30, next_offset:null};
   });
   await frame.getByRole("heading",{name:"Knowledge Catalog Reader"}).waitFor();
-  assert.equal(requests.length,0);
+  await frame.getByText("Sign in with gcloud to discover projects.", {exact:false}).waitFor();
+  assert.deepEqual(requests.map(r => r.name), ["list_reader_projects"]);
   await frame.getByLabel("Project ID or number").fill("catalog-east");
   await frame.getByLabel("Location",{exact:true}).fill("us-east1");
   const browse = frame.getByRole("button",{name:"Browse domains"});
@@ -113,14 +116,87 @@ test("the first-run card opens offline and can retry the same directory after si
   assert.equal(await frame.getByLabel("Project ID or number").inputValue(),"catalog-east");
   await browse.press("Enter");
   await frame.getByRole("heading",{name:"Catalog domains"}).waitFor();
-  assert.deepEqual(requests.map(r => [r.name,r.arguments]), Array(2).fill(
+  assert.deepEqual(requests.filter(r => r.name==="find_catalog_domains").map(r => [r.name,r.arguments]), Array(2).fill(
     ["find_catalog_domains",{project:"catalog-east",location:"us-east1",connection:"google"}]));
   await frame.getByRole("button",{name:"Change project or location"}).click();
   assert.equal(await frame.getByLabel("Location",{exact:true}).inputValue(),"us-east1");
   await frame.getByLabel("Connection",{exact:true}).selectOption("configured");
   await frame.getByRole("button",{name:"Browse domains"}).click();
   await frame.getByRole("heading",{name:"Catalog domains"}).waitFor();
-  assert.deepEqual(requests[2].arguments,{project:"catalog-east",location:"us-east1"});
+  assert.deepEqual(requests.filter(r => r.name==="find_catalog_domains")[2].arguments,{project:"catalog-east",location:"us-east1"});
+});
+
+test("opening the project picker discovers visible projects, pages them and browses only the selection", async t => {
+  const home = {state:"reader_home",preferred_connection:"google"};
+  const east = {project_id:"catalog-east",display_name:"Research"};
+  const west = {project_id:"catalog-west",display_name:"Research"};
+  const directory = {domains:[],total:0,offset:0,limit:30,next_offset:null};
+  const {frame,requests} = await mount(t, home, {}, ({name, arguments:args}) => {
+    if (name === "find_catalog_domains") return directory;
+    assert.equal(name, "list_reader_projects");
+    assert.equal(args.connection, "google");
+    return {source:"google",projects:args.page_token ? [east,west] : [east],
+      next_page_token:args.page_token ? "" : "next-visible",discovery_note:null};
+  });
+  const picker = frame.getByLabel("Available projects");
+  await picker.getByRole("option",{name:"Research · catalog-east"}).waitFor({state:"attached"});
+  assert.equal(await frame.getByLabel("Project ID or number").inputValue(),"");
+  assert.deepEqual(requests.map(r => r.arguments),[{connection:"google"}]);
+  await frame.getByRole("button",{name:"More projects"}).click();
+  await picker.getByRole("option",{name:"Research · catalog-west"}).waitFor({state:"attached"});
+  assert.equal(await picker.locator("option").count(),3);
+  await picker.selectOption("catalog-west");
+  assert.equal(await frame.getByLabel("Project ID or number").inputValue(),"catalog-west");
+  await picker.selectOption("");
+  assert.equal(await frame.getByLabel("Project ID or number").inputValue(),"");
+  await picker.selectOption("catalog-west");
+  await frame.getByRole("button",{name:"Browse domains"}).click();
+  await frame.getByRole("heading",{name:"Catalog domains"}).waitFor();
+  assert.deepEqual(requests.map(r => [r.name,r.arguments]), [
+    ["list_reader_projects",{connection:"google"}],
+    ["list_reader_projects",{connection:"google",page_token:"next-visible"}],
+    ["find_catalog_domains",{connection:"google",project:"catalog-west"}],
+  ]);
+});
+
+test("an old connection cannot replace project choices, scope or manual input on refresh",async t=>{
+  let finishGoogle;
+  const pendingGoogle = new Promise(resolve => {finishGoogle=resolve;});
+  let configuredCalls = 0;
+  const pageOf = project_id => ({source:"configured",projects:[{project_id,display_name:project_id}],
+    next_page_token:"",discovery_note:"Configured for this connection."});
+  const {frame,requests} = await mount(t, {state:"reader_home",preferred_connection:"google"}, {},
+    async ({name,arguments:a}) => {
+      assert.equal(name,"list_reader_projects");
+      if (a.connection==="google") return pendingGoogle;
+      if (++configuredCalls===1) throw Error("Connection temporarily unavailable.");
+      return pageOf("hosted-project");
+    });
+  await frame.getByText("Finding available projects…",{exact:true}).waitFor();
+  const project = frame.getByLabel("Project ID or number");
+  await project.fill("manual-project");
+  await frame.getByLabel("Connection",{exact:true}).selectOption("configured");
+  await frame.getByText("Connection temporarily unavailable.",{exact:false}).waitFor();
+  await frame.getByRole("button",{name:"Refresh projects"}).click();
+  await frame.getByText("Configured for this connection.",{exact:false}).waitFor();
+  await frame.locator("body").evaluate(body => {
+    window.addEventListener("message", function reply(event) {
+      if (!JSON.stringify(event.data)?.includes("previous-project")) return;
+      window.removeEventListener("message",reply);
+      body.dataset.lateReply = "delivered";
+    });
+  });
+  finishGoogle(pageOf("previous-project"));
+  await frame.locator("body[data-late-reply=delivered]").waitFor();
+  assert.equal(await project.inputValue(),"manual-project");
+  await frame.getByLabel("Available projects").selectOption("hosted-project");
+  assert.equal(await frame.getByRole("option",{name:"previous-project"}).count(),0);
+  await project.fill("manual-project");
+  await frame.getByRole("button",{name:"Refresh projects"}).click();
+  await frame.getByText("Configured for this connection.",{exact:false}).waitFor();
+  assert.equal(await project.inputValue(),"manual-project");
+  assert.equal(await frame.getByLabel("Available projects").inputValue(),"");
+  assert.deepEqual(requests.map(r=>r.arguments.connection),["google","configured","configured","configured"]);
 });
 
 test("a reference with two matches keeps its requested filters and selected project",async t=>{
@@ -150,7 +226,8 @@ test("switching away from a published domain clears its revision, records and ol
   await frame.getByLabel("Location",{exact:true}).fill("us-west1");
   await frame.getByRole("button",{name:"Browse domains"}).click();
   await frame.getByRole("heading",{name:"Catalog domains"}).waitFor();
-  assert.deepEqual(requests[0].arguments, {connection:"google",project:"catalog-west",location:"us-west1"});
+  assert.deepEqual(requests.find(r=>r.name==="find_catalog_domains").arguments,
+    {connection:"google",project:"catalog-west",location:"us-west1"});
   await page.evaluate(() => window.update({project:"third-project"}, {
     state:"reader_home",preferred_connection:"google",scope:{project:"third-project"}}));
   await frame.getByRole("heading",{name:"Knowledge Catalog Reader"}).waitFor();

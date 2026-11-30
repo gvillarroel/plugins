@@ -153,7 +153,8 @@ async def check_protocol(reader, writer, *, hosted=False):
         assert set(report_tool.inputSchema["required"]) == {"domain_id", "expected_revision"}
         assert (await session.call_tool("list_domains", {})).structuredContent == {"domains": []}
         assert (await session.call_tool("request_domain", {"id": "ventas", "title": "Ventas"})).isError
-        projects = await session.call_tool("list_catalog_projects", {})
+        assert tools["list_catalog_projects"].inputSchema["properties"]["discover"]["default"] is True
+        projects = await session.call_tool("list_catalog_projects", {"discover": False})
         assert not projects.isError and "projects" in projects.structuredContent
         project_home = {"project": "demo-project", "location": "us-central1"}
         created = await session.call_tool("request_domain", {"id": "ventas", "title": "Ventas", **project_home})
@@ -232,6 +233,7 @@ async def check_protocol(reader, writer, *, hosted=False):
         for saved_uri in (
             LEGACY_RESOURCE, "ui://kc/domain-workspace-0.7.1.html", "ui://kc/domain-workspace-0.8.0.html",
             "ui://kc/domain-workspace-0.9.0.html", "ui://kc/domain-workspace-0.40.0.html",
+            "ui://kc/domain-workspace-0.54.0.html",
             "ui://kc/domain-workspace-0.53.1.html",
             "ui://kc/domain-workspace-0.53.0.html",
             "ui://kc/domain-workspace-0.52.0.html",

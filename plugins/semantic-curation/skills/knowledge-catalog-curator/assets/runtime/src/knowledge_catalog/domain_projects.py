@@ -15,6 +15,7 @@ def catalog_projects(home, *, discover=False, page_token="", local_discovery=Tru
     default = config["project"]
     configured = set(allowed) | ({default} if default else set())
     names = {pid: pid for pid in configured}
+    visible = set()
     next_token = ""
     note = None
     if not isinstance(page_token, str) or len(page_token) > 4096 or (page_token and not discover):
@@ -27,7 +28,7 @@ def catalog_projects(home, *, discover=False, page_token="", local_discovery=Tru
         if page_token:
             params["pageToken"] = page_token
         try:
-            with google.authorized_session(default or None) as session:
+            with google.authorized_session(None) as session:
                 response = session.get("https://cloudresourcemanager.googleapis.com/v3/projects:search",
                                        params=params, timeout=15, allow_redirects=False)
                 if response.status_code != 200:
@@ -42,6 +43,7 @@ def catalog_projects(home, *, discover=False, page_token="", local_discovery=Tru
                 pid, label = row.get("projectId"), row.get("displayName")
                 if row.get("state") == "ACTIVE" and isinstance(pid, str) and re.fullmatch(google._PROJECT, pid):
                     names[pid] = label if isinstance(label, str) and label else pid
+                    visible.add(pid)
             next_token = data.get("nextPageToken", "")
             if next_token and (next_token == page_token or len(next_token) > 4096):
                 raise CatalogError("Google returned an invalid continuation token.")
@@ -49,11 +51,13 @@ def catalog_projects(home, *, discover=False, page_token="", local_discovery=Tru
             if page_token:
                 raise CatalogError("Could not load this page of Google Cloud projects.") from exc
             names = {pid: pid for pid in configured}
+            visible.clear()
             next_token = ""
-            note = "Google project discovery is unavailable. Choose a configured project or enter its ID."
+            note = ("Google project discovery is unavailable. Check the connector's Google credentials "
+                    "and Resource Manager access, or enter a project ID.")
     return {
         "projects": [
-            {"project_id": pid, "display_name": names[pid],
+            {"project_id": pid, "display_name": names[pid], "source": "google" if pid in visible else "configured",
              "locations": Workflow.domain_locations(config, pid),
              "write_enabled": bool(config["writes_enabled"] and pid in allowed)}
             for pid in sorted(names)

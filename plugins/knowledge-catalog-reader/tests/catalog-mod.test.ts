@@ -29,7 +29,7 @@ test("registers a single command without colliding with the catalog-project skil
 });
 
 for (const surface of ["terminal", "desktop", "vscode"]) {
-  test(`${surface}: open without a cloud call, browse, select a revision, and switch scope`, async ($, on) => {
+  test(`${surface}: discover projects on open, select one, inspect a revision and switch scope`, async ($, on) => {
     const calls = [];
     let closes = 0;
     on("ui.open", () => ({ value: { isPlaced: true } }));
@@ -41,21 +41,22 @@ for (const surface of ["terminal", "desktop", "vscode"]) {
     on("mcp.call", ($, e) => {
       expect(e.server).toBe(server);
       calls.push({ name: e.tool, ...e.args });
+      if (e.tool === "list_reader_projects") return result({ source: "google", projects: [
+        { project_id: project, display_name: "Demo project" }], next_page_token: "", discovery_note: null });
       if (e.tool === "get_catalog_counts") return result(counts);
       return result(e.args.project === project ? page : { ...page, total: 0, domains: [] });
     });
     const opened = await $.command.run({ command: "catalog", args: "" });
     expect(opened.text).toBeUndefined();
     const ui = await $.ui.mount({ ...pane, surface });
-    expect(calls.length).toBe(0);
+    expect(calls).toEqual([{ name: "list_reader_projects", connection: "google" }]);
     expect(await ui.find({ key: "browse" })).toBeDefined();
-    await ui.input({ key: "project", text: project, kind: "change" });
     await ui.input({ key: "location", text: location, kind: "change" });
-    await ui.press({ key: "browse" });
-    expect(calls[0]).toEqual({ name: "find_catalog_domains", connection: "google", project, location, limit: 5, offset: 0 });
+    await ui.select({ key: "available-projects", value: project });
+    expect(calls[1]).toEqual({ name: "find_catalog_domains", connection: "google", project, location, limit: 5, offset: 0 });
     expect(await ui.find({ key: "domain-0" })).toBeDefined();
     await ui.press({ key: "domain-0" });
-    expect(calls[1]).toEqual({ name: "get_catalog_counts", connection: "google", project, reference, revision: 3,
+    expect(calls[2]).toEqual({ name: "get_catalog_counts", connection: "google", project, reference, revision: 3,
       expected_publication: domain.selected_publication.fingerprint });
     expect(await ui.find({ type: "Text", text: "Ontology: 1 approved · 4 pending" })).toBeDefined();
     await $.command.run({ command: "catalog", args: "project other-project europe-west1" });

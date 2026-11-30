@@ -2,9 +2,9 @@
 import { read, scopeOf } from "./reader";
 import { emptyOntology, ontologyControls } from "./ontology";
 import { emptyRecords, recordControls } from "./records";
+import { emptyProjects, loadProjects, projectControls, projectLabel, PROJECT_ID } from "./projects";
 const PANE = "knowledge-catalog";
 const PAGE_SIZE = 5;
-const PROJECT = /^(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})$/;
 const LOCATION = /^[a-z][a-z0-9-]{0,62}$/;
 const HELP = "Use /catalog to open the domain map. Use /catalog project PROJECT_ID [LOCATION] to browse a Google project.";
 
@@ -23,12 +23,12 @@ function initialState() {
     draftProject: "", draftLocation: "", project: "", location: "",
     domains: [] as Domain[], offset: 0, next: null as number | null, total: 0,
     message: "Choose a GCP project.", selected: null as Domain | null, counts: [] as string[],
-    generation: 0, ontology: emptyOntology(), records: emptyRecords(),
+    generation: 0, projects: emptyProjects(), ontology: emptyOntology(), records: emptyRecords(),
   };
 }
 
 function scopeError(project, location) {
-  if (!PROJECT.test(project)) return "Enter a valid GCP project ID or project number.";
+  if (!PROJECT_ID.test(project)) return "Enter a valid GCP project ID or project number.";
   if (location && !LOCATION.test(location)) return "Enter a Google Cloud location such as us-central1.";
   return "";
 }
@@ -124,14 +124,21 @@ export function register(on) {
   });
   on("command.run", { command: "catalog" }, async ($, event) => {
     const args = event.args?.trim();
-    if (!args) return await openPane($);
-    const [action, project, location = "", extra] = args.split(/\s+/);
+    const [action, project, location = "", extra] = args ? args.split(/\s+/) : ["project"];
     if (action !== "project" || extra) return { text: HELP };
-    if (!project) return await openPane($);
+    if (!project) {
+      const placement = await openPane($);
+      await loadProjects($, state);
+      if (!placement.text) return {};
+      return { text: [placement.text, ...state.projects.rows.map(projectLabel), state.projects.message,
+        state.projects.next ? "More projects are available in the native pane." : "",
+        "Use /catalog project PROJECT_ID [LOCATION] to browse domains."].filter(Boolean).join("\n") };
+    }
     const error = scopeError(project, location);
     if (error) return { text: error };
     state.draftProject = project;
     state.draftLocation = location;
+    state.projects = emptyProjects();
     const placement = await openPane($);
     await browse($, state);
     if (!placement.text) return {};
@@ -142,7 +149,8 @@ export function register(on) {
     if (event.requestId !== PANE || !["terminal", "desktop", "vscode"].includes(event.surface)) return next(event);
     const { Box, Text, Input, Button } = $.ui.resolve(event);
     const children = [
-      Input({ key: "project", label: "GCP project", placeholder: "Project ID or number", value: state.draftProject,
+      ...projectControls($, event, state, id => { state.draftProject = id; return browse($, state); }),
+      Input({ key: "project", label: "Project ID or number", placeholder: "Enter a project manually", value: state.draftProject,
         onInput: value => { state.draftProject = value; },
         onSubmit: value => { state.draftProject = value; return browse($, state); } }),
       Input({ key: "location", label: "Location", placeholder: "Optional", value: state.draftLocation,
@@ -165,7 +173,10 @@ export function register(on) {
     if (state.selected && state.selected.state !== "native_domain" && Number.isInteger(state.selected.revision) && state.selected.revision > 0) {
       children.push(...ontologyControls($, event, state), ...recordControls($, event, state));
     }
-    children.push(Button({ key: "close", children: "Close", onPress: async () => { await $.ui.close({ id: PANE }); } }));
+    children.push(Button({ key: "close", children: "Close", onPress: async () => {
+      state.projects = emptyProjects();
+      await $.ui.close({ id: PANE });
+    } }));
     return Box({ flexDirection: "column", children });
   });
 }

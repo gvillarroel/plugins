@@ -24,6 +24,11 @@ async def hosted(phase, replies, *, stateful=False, server_name="Knowledge Catal
         def list_domains() -> dict[str, list]:
             return {"domains": [{"id": "remote"}]}
 
+        @server.tool()
+        def list_catalog_projects(discover: bool, page_token: str) -> dict[str, list]:
+            assert discover is False and page_token == ""
+            return {"projects": [{"project_id": "remote-project", "display_name": "Configured", "write_enabled": True}]}
+
     app = httpx.ASGITransport(app=server.streamable_http_app())
     methods, remaining = [], list(replies)
 
@@ -87,4 +92,16 @@ def test_wrong_endpoint_and_missing_tool_explain_how_to_correct_the_configuratio
             async with hosted(**opts) as (read, _):
                 with pytest.raises(upstream.ConfigurationError, match=hint):
                     await asyncio.wait_for(read("list_domains", {}), 4)
+    asyncio.run(run())
+
+
+def test_configured_remote_picker_uses_only_upstream_config_and_drops_extra_fields():
+    async def run():
+        async with hosted("", []) as (read, methods):
+            result = await read("list_catalog_projects", {"page_token": ""})
+            assert result["source"] == "configured"
+            assert result["projects"] == [{"project_id": "remote-project", "display_name": "Configured"}]
+            with pytest.raises(ValueError, match="single page"):
+                await read("list_catalog_projects", {"page_token": "other-connection-token"})
+            assert methods.count("tools/call") == 1
     asyncio.run(run())

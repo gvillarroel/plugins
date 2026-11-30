@@ -46,6 +46,7 @@ def stored_scope():
 class ScopeUpdate(TypedDict, total=False):
     project: str
     location: str
+    project_choice: str
 
 
 class UpdatedSettings(BaseModel):
@@ -58,21 +59,29 @@ class ReaderSettings(UpdatedSettings):
 
 
 def effective_values(scope):
-    return {key: scope.get(key, "") for key in FIELDS}
+    return {**{key: scope.get(key, "") for key in FIELDS}, "project_choice": scope.get("project", "")}
 
 
-def register_settings(server):
+def register_settings(server, list_projects):
     visibility = {"ui": {"visibility": ["app"]}}
 
     @server.tool(name=READ, title="Read Reader settings", meta=visibility,
-                 annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
-    def read_settings() -> ReaderSettings:
-        """Read the desktop profile's starting project and location."""
+                 annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+    async def read_settings() -> ReaderSettings:
+        """Read the desktop profile's defaults and a page of projects visible to its gcloud identity."""
+        page = await list_projects(connection="google")
+        values = effective_values(stored_scope())
+        choices = sorted(({row["project_id"] for row in page["projects"]} | {values["project"]}) - {""})
+        description = page["discovery_note"] or "Select a default from the visible projects, or enter its ID below."
+        if page["next_page_token"]:
+            description = "Select from the first page, or open the Reader to browse all project pages."
+        fields = {"project_choice": {"type": "string", "title": "Available Google Cloud projects",
+                                     "enum": ["", *choices], "description": description}, **FIELDS}
         return ReaderSettings(**{
-            "schema": {"type": "object", "properties": FIELDS},
-            "values": effective_values(stored_scope()),
+            "schema": {"type": "object", "properties": fields},
+            "values": values,
             "layout": [{"kind": "group", "title": "Google Cloud",
-                        "items": [{"kind": "property", "property": key} for key in FIELDS]
+                        "items": [{"kind": "property", "property": key} for key in fields]
                                  + [{"kind": "tool", "tool": "open_catalog_reader"}]}],
         })
 
@@ -83,6 +92,12 @@ def register_settings(server):
         """Save the changed default fields in this desktop profile."""
         if not set:
             raise ValueError("Choose a project or location setting to update.")
+        if "project_choice" in set:
+            set = dict(set)
+            choice = set.pop("project_choice")
+            if "project" in set and set["project"] != choice:
+                raise ValueError("Choose the same project in the picker and the project ID field.")
+            set["project"] = choice
         validate_catalog_scope(set.get("project") or None, set.get("location") or None)
         database = preferences_path()
         database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

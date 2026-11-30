@@ -6,6 +6,7 @@ from google_content import read_content, read_document
 from google_assets import list_assets
 from counts import read_counts
 from google_directory import discover
+from reader_projects import google_page
 from google_witness import read_witness
 from snapshot_ref import parse_reference, resolve_publication
 
@@ -32,6 +33,8 @@ class GoogleCatalog:
         self.api = api
 
     async def __call__(self, name, args):
+        if name == "list_catalog_projects":
+            return await google_page(self.api, args.get("page_token", ""))
         if name == "list_domains":
             if "_reader_publication" in args:
                 ref = parse_reference(args["_reader_publication"])
