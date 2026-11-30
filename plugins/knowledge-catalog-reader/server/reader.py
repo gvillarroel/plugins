@@ -371,12 +371,19 @@ async def consumption(call, reference, project=None, revision=None, status="appr
         record = {"content_key": key, "label": row["label"], "category": category, "approval_status": state,
                   "change": row.get("change"), "source_references": pins[:REFERENCE_LIMIT],
                   "source_reference_count": len(pins), "next_reference_offset": next_ref}
+        scope = {"reference": domain["reference"], "revision": page_revision, "status": state,
+                 "origin": "google" if cloud else "workspace", "content_key": key}
+        if domain.get("project"):
+            scope["project"] = domain["project"]
+        if cloud:
+            record["read_record"] = _tool("read_catalog_record", scope, server="knowledge-catalog-reader")
         if pins:
-            read = {"reference": domain["reference"], "content_key": key, "revision": page_revision,
-                    "status": state, "origin": "google" if cloud else "workspace", "citation_index": 0}
-            if domain.get("project"):
-                read["project"] = domain["project"]
+            read = {**scope, "citation_index": 0}
             record["read_citation"] = _tool("read_catalog_citation", read, server="knowledge-catalog-reader")
+            document_index = next((i for i, pin in enumerate(pins) if "workspace_document" in pin or "google_document" in pin), None)
+            if document_index is not None:
+                record["read_document"] = _tool("read_catalog_document", {**scope, "citation_index": document_index},
+                                                server="knowledge-catalog-reader")
         if next_ref is not None and direct:
             record["full_reference_source"] = _tool("read_catalog_citation", {**read, "citation_index": next_ref},
                                                    server="knowledge-catalog-reader")

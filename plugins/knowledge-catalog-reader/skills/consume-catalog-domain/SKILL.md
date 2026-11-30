@@ -17,3 +17,7 @@ Use the full reference returned by discovery to distinguish identically named do
 An example request is “Where can I consume the approved context of `@knowledge-catalog`, and which sources support it?” Present the consumption route first, followed by source references relevant to the question.
 
 For a third-party client, return the verified table, location and typed `query_parameters` from the BigQuery target. The [BigQuery examples](references/query-bigquery.md) show how to run that exact page with the CLI, Python or REST.
+
+For the actual meaning of a published concept, glossary entry, relation or context item, follow the row's `read_record` call and use its `value`. Report a deletion or retained digest using the returned `value_state`. To read a source beyond the quoted witness, follow `read_document` and its continuations. Character offsets count Unicode code points. Preserve the cited record version on each page.
+
+A hosted ChatGPT or Claude connection uses OAuth on the Reader's HTTPS endpoint. [Hosted setup](references/hosted-reader.md)

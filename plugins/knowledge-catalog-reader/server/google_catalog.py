@@ -1,5 +1,7 @@
 """Adapt domain-scoped Reader calls to Dataplex and BigQuery REST."""
 
+import os
+
 from google_content import read_content, read_document
 from google_directory import discover
 
@@ -39,8 +41,9 @@ class GoogleCatalog:
         if not snapshot or snapshot["id"] != args.get("domain_id") or snapshot["revision"] != args.get("expected_revision"):
             raise ValueError("A direct Google read requires one resolved domain and snapshot revision.")
         if name == "read_google_domain_content":
-            return await read_content(self.api, snapshot, **{k: args[k] for k in
+            page = await read_content(self.api, snapshot, **{k: args[k] for k in
                                       ("status", "kind", "offset", "limit", "content_key", "include_values") if k in args})
+            return {**page, "query_project": os.environ.get("KC_READER_QUERY_PROJECT") or snapshot["project"]}
         if name == "read_domain_document":
             return await read_document(self.api, snapshot, **{k: args[k] for k in ("source_id", "sha256", "offset", "limit")})
         raise ValueError("The direct Google connection supports catalog reads only.")

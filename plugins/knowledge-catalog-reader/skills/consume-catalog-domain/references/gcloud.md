@@ -9,8 +9,8 @@ Set these environment variables on the process that launches the Reader. Claude 
 | Setting | Effect |
 | --- | --- |
 | `KC_READER_BACKEND=gcloud` | Always use the Google APIs with gcloud credentials. |
-| `KC_READER_PROJECTS` | Comma-separated hosting projects to discover. A project filter on a query narrows discovery. |
-| `KC_READER_LOCATIONS` | Comma-separated locations, such as `us-central1,europe-west1`. Select a location to discover formal Google data domains there. |
+| `KC_READER_PROJECTS` | Default comma-separated hosting projects to discover. An explicit project selects the scope for that request. IAM controls access. |
+| `KC_READER_LOCATIONS` | Default locations, such as `us-central1,europe-west1`. Select a location to discover formal Google data domains there. |
 | `KC_READER_QUERY_PROJECT` | Project permitted to run BigQuery query jobs. By default the job runs in the publication's project and dataset location. |
 | `GOOGLE_CLOUD_QUOTA_PROJECT` | Optional quota project sent in the Google request header. The active principal needs `serviceusage.services.use` on that project. |
 | `KC_GCLOUD_PATH` | Absolute gcloud executable path for a desktop process with a different PATH. The Reader also checks standard Windows SDK installation directories. |

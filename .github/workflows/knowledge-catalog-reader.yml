@@ -51,3 +51,10 @@ jobs:
           python3 plugins/knowledge-catalog-reader/scripts/package_desktop.py "$RUNNER_TEMP/reader.mcpb"
           python3 -m zipfile -e "$RUNNER_TEMP/reader.mcpb" "$RUNNER_TEMP/reader"
           npm exec --yes --package=@anthropic-ai/mcpb@2.1.2 -- mcpb validate "$RUNNER_TEMP/reader/manifest.json"
+      - name: Upload the validated Claude Desktop extension
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: knowledge-catalog-reader-mcpb
+          path: ${{ runner.temp }}/reader.mcpb
+          if-no-files-found: error

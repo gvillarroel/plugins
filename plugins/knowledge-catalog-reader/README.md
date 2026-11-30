@@ -7,6 +7,8 @@ Ask “Where can I consume the approved context of `@knowledge-catalog`?” in a
 | `find_catalog_domains` | Find domain IDs by search text and optional hosting project. |
 | `get_domain_consumption` | Resolve a reference and retrieve the scoped consumption route and matching records. |
 | `read_catalog_citation` | Read a citation from a specific record version and verify it against its captured document when available. |
+| `read_catalog_record` | Retrieve the exact published editorial value for one approved or proposed record, including its content digest. |
+| `read_catalog_document` | Read the captured document behind a record by character range, with source locators and a continuation. |
 
 ## Install
 
@@ -32,7 +34,9 @@ claude plugin install knowledge-catalog-reader@gvillarroel-plugins
 
 ### Claude Desktop
 
-Open the distributed `.mcpb` file in Claude Desktop. To build the same extension from a checkout, run this command from the repository root.
+Download the `knowledge-catalog-reader-mcpb` artifact from a successful main-branch Reader workflow, extract it and open `reader.mcpb` in Claude Desktop. [Reader builds](https://github.com/gvillarroel/plugins/actions/workflows/knowledge-catalog-reader.yml?query=branch%3Amain)
+
+To build the extension from a checkout, run this command from the repository root.
 
 ```sh
 python plugins/knowledge-catalog-reader/scripts/package_desktop.py ./knowledge-catalog-reader.mcpb
@@ -52,6 +56,10 @@ For a manual installation, add the following member to `mcpServers` in Claude De
   }
 }
 ```
+
+### Hosted ChatGPT and Claude
+
+Run the Reader as a Streamable HTTP MCP server behind your HTTPS ingress and connect the chat application to its `/mcp` endpoint. The operator signs in with OAuth. The server uses its own gcloud profile for Google reads. [Connect a hosted Reader](skills/consume-catalog-domain/references/hosted-reader.md)
 
 ## Choose the upstream catalog
 
@@ -91,6 +99,8 @@ To consume a result in another application, use the location, table reference, S
 By default the reader uses the latest verified Google revision. A domain with no registered Google snapshot can return a labeled workspace result. Use `origin="google"` to require a verified cloud snapshot or `origin="workspace"` to read the editorial workspace at its current revision. A request for an unavailable cloud revision or a failed cloud verification returns an error. An empty approved page may coexist with pending proposals. Request those separately with `status="pending"`.
 
 To trace a record, follow its `read_citation` call. The citation index starts at zero. A page previews up to twelve references per record and reports the full count. Pass a later index to the same call to inspect another reference. The result identifies the origin of the recorded quotation and, separately, the captured document version, locator and character position of a verified match. A record can have a source URL without a quoted passage.
+
+Follow a Google record's `read_record` call to retrieve its definition, relationships or other stored value. A proposed deletion has `value_state="deleted"`. Older approved records with only a retained digest have `value_state="digest_only"`. For the original captured text, use the row's `read_document` call and follow its `next_page`. Each page rechecks the cited record and its approval state.
 
 ## Run the reader tests
 

@@ -28,6 +28,9 @@ def bigquery_target(data, domain, args):
     elif args["kind"] != "all":
         conditions.append("category = @kind")
         parameters["kind"] = args["kind"]
+    if args.get("content_key") is not None:
+        conditions.append("content_key = @content_key")
+        parameters["content_key"] = args["content_key"]
     parameters.update(limit=args["limit"], offset=args["offset"])
     if any(parameters[name] > 2**63 - 1 for name in ("revision", "limit", "offset")):
         raise ValueError("BigQuery revisions and page bounds must fit in INT64.")
@@ -38,8 +41,11 @@ def bigquery_target(data, domain, args):
     typed = [{"name": name, "parameterType": {"type": "INT64" if type(value) is int else "STRING"},
               "parameterValue": {"value": str(value)}} for name, value in parameters.items()]
     console = urlencode({"project": project, "p": project, "d": dataset_id, "t": TABLE, "page": "table"})
+    job_project = data.get("query_project") or project
+    if not re.fullmatch(r"(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})", job_project):
+        raise ValueError("Choose a valid BigQuery query project.")
     return {"table": table, "resource": dataset + "/tables/" + TABLE, "sql": sql, "parameters": parameters,
             "table_reference": {"projectId": project, "datasetId": dataset_id, "tableId": TABLE},
             "location": data["location"], "query_parameters": typed,
-            "query_endpoint": f"https://bigquery.googleapis.com/bigquery/v2/projects/{project}/queries",
+            "query_project": job_project, "query_endpoint": f"https://bigquery.googleapis.com/bigquery/v2/projects/{job_project}/queries",
             "console_url": "https://console.cloud.google.com/bigquery?" + console}

@@ -105,7 +105,7 @@ def plugin_candidates():
         cache = root / "plugins/cache"
         installed.extend(cache.glob("*/semantic-curation/*"))
     installed.sort(key=lambda path: version_tuple(path.name), reverse=True)
-    return [*installed, Path(__file__).resolve().parents[2] / "semantic-curation"]
+    return [*installed, Path(__file__).resolve().parent.parent.parent / "semantic-curation"]
 
 
 @lru_cache(maxsize=4)
@@ -207,9 +207,9 @@ async def call_read(session, name, args):
 
 
 @asynccontextmanager
-async def connect():
+async def connect(mode=None):
     """Select one connection for the lifetime of this reader session."""
-    mode = os.environ.get("KC_READER_BACKEND", "auto")
+    mode = mode or os.environ.get("KC_READER_BACKEND", "auto")
     if mode not in ("auto", "gcloud", "catalog"):
         raise ConfigurationError("Choose auto, gcloud or catalog for KC_READER_BACKEND.")
     remote = hosted_settings() if mode != "gcloud" else None

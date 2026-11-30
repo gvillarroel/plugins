@@ -55,6 +55,7 @@ def test_repeated_short_id_yields_four_stable_references_and_native_bindings(cat
 
 
 def test_pinned_routing_remains_in_original_project_and_location(catalog, monkeypatch):
+    monkeypatch.setenv("KC_READER_QUERY_PROJECT", "authorized-job-project")
     async def run():
         def result(api, snapshot, **opts):
             assert (snapshot["project"], snapshot["location"], snapshot["revision"]) == ("delta-project", "us-south1", 2)
@@ -69,6 +70,9 @@ def test_pinned_routing_remains_in_original_project_and_location(catalog, monkey
         output = await consumption(catalog, HOME, revision=2)
         assert output["revision"] == 2 and output["domain"]["revision"] == 4
         assert output["targets"]["mcp"]["server"] == "knowledge-catalog-reader"
+        bq = output["targets"]["bigquery"]
+        assert bq["query_endpoint"].endswith("/authorized-job-project/queries")
+        assert bq["query_project"] == "authorized-job-project" and bq["table_reference"]["projectId"] == SOUTH["project"]
         assert output["domain"]["reference"] == HOME and "newer_local_revision" not in output
         with pytest.raises(ValueError, match="revision 3"):
             await consumption(catalog, HOME, revision=3)

@@ -12,7 +12,7 @@ TOOL = "mention_catalog_domains"
 URI = "kc-domain://catalog/{domain_id}"
 
 
-def register_mentions(mcp, find):
+def register_mentions(mcp, find, security=None):
     low_level = mcp._mcp_server
     original = low_level.get_capabilities
 
@@ -27,7 +27,7 @@ def register_mentions(mcp, find):
 
     @mcp.tool(name=TOOL, title="Mention a catalog domain",
               annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
-              meta={"ui": {"visibility": ["app"]}})
+              meta={"ui": {"visibility": ["app"]}, **(security or {})})
     async def mention(query: Annotated[str, Field(max_length=256)]) -> CallToolResult:
         """Suggest domain references from this catalog for the chat composer."""
         page = await find(query=query, limit=30)

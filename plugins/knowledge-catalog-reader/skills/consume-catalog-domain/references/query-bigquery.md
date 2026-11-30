@@ -12,7 +12,7 @@ from pathlib import Path
 
 answer = json.loads(Path("result.json").read_text(encoding="utf-8-sig"))
 target = answer["targets"]["bigquery"]
-project = target["table_reference"]["projectId"]
+project = target.get("query_project") or target["table_reference"]["projectId"]
 location = target["location"]
 max_bytes = 20_000_000
 ```
@@ -75,3 +75,5 @@ print(target["query_endpoint"])
 A completed REST response returns the column order in `schema.fields` and cell values in `rows[].f[].v`. If `jobComplete` is false, use `jobs.getQueryResults` with the returned job reference and location. Follow any REST `pageToken` to finish this SQL page. The reader's separate `next_page` requests the next ordered page of domain records. [BigQuery jobs.query](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/query) · [BigQuery jobs.getQueryResults](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/getQueryResults)
 
 The returned SQL includes the domain ID, revision and approval state of each row. With `status="all"`, an approved value and a pending change to the same content key appear as two versions. A proposed deletion has a null `value_json`. The `definition` filter uses the editorial `is_definition` flag across categories. Use `target["console_url"]` to inspect the underlying table. Its preview includes every state in the snapshot. Use the parameterized query when you need the selected approval state.
+
+For one published definition or other exact record, call `read_catalog_record`. Its `storage.query` includes an additional named `content_key` parameter, the job endpoint and the parameters for that version. Its `storage.table` is the table resource verified by the reader.
