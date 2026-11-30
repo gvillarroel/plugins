@@ -1,0 +1,132 @@
+"""Project the reviewed ontology of one exact Google editorial analysis record."""
+
+from collections import Counter
+import re
+
+from ontology_projection.domain_rdf_graph import connected_groups, project_graph
+from ontology_projection.domain_schema_review import SchemaReview, publication_review, relation_key, schema_audit
+from reader import DOMAIN_ID
+from records import read_catalog_value
+
+
+def _check_scope(value, domain, topic):
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if item.get("domain_id", domain) != domain or item.get("topic_id", topic) != topic:
+                raise ValueError("The analysis contains a pin to a different domain or topic.")
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+
+
+def _unique(rows, key):
+    if not isinstance(rows, list):
+        raise ValueError("The analysis requires a list of records.")
+    keys = [key(row) for row in rows]
+    if len(set(keys)) != len(keys):
+        raise ValueError("The analysis contains conflicting or duplicate identifiers.")
+    return set(keys)
+
+
+def _concept_id(row):
+    key = row["id"]
+    if not isinstance(key, str) or not DOMAIN_ID.fullmatch(key):
+        raise ValueError("The analysis contains an invalid concept ID.")
+    for field, maximum in (("label", 512), ("definition", 4096)):
+        value = row[field]
+        if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+            raise ValueError("A concept needs a label and a definition.")
+    return key
+
+
+def _bundle(value, domain, topic):
+    if not isinstance(value, list) or len(value) != 4:
+        raise ValueError("The analysis is missing its model, sources, subjects or patterns.")
+    model, sources, subjects, patterns = value
+    if not isinstance(model, dict) or not isinstance(sources, list):
+        raise ValueError("The analysis has no source-aligned model.")
+    if subjects is None:
+        subjects = []
+    if patterns is not None and not isinstance(patterns, list):
+        raise ValueError("The analysis has an invalid pattern inventory.")
+    _unique(model["concepts"], _concept_id)
+    _unique(model["relations"], relation_key)
+    _unique(model["mappings"], lambda x: (x["source_id"], x["local_id"], x["canonical_id"]))
+    _unique(sources, lambda x: x["source_id"])
+    labels = _unique(subjects, lambda x: x["id"])
+    referenced = {c["subject_id"] for c in model.get("specimen_cases") or []}
+    referenced.update(o["subject_id"] for s in sources for o in s.get("observations", []))
+    if set(model.get("subjects", [])) != labels or referenced - labels:
+        raise ValueError("The analysis is missing its declared specimen identities.")
+    for source in sources:
+        _unique(source.get("concepts", []), _concept_id)
+        _unique(source.get("relations", []), relation_key)
+        if any(not isinstance(edge.get(field), str)
+               for edge in source.get("relations", []) for field in ("quote", "locator")):
+            raise ValueError("A source relation requires a textual quote and locator.")
+    # The four-part editorial value does not store the source analysis revision.
+    # The outer Google domain revision pins this read and is reported separately.
+    return {"domain_id": domain, "topic_id": topic, "analysis_revision": None,
+            "model": model, "sources": sources, "subjects": subjects, "patterns": patterns}
+
+
+def _project(bundle):
+    review = bundle["model"].get("schema_review")
+    aliases = set()
+    if review is not None:
+        decisions = SchemaReview.model_validate(review)
+        specimens = {d.id for d in decisions.concepts if d.role == "specimen"}
+        for concept in bundle["model"]["concepts"]:
+            if concept["id"] in specimens:
+                aliases.update((concept["id"], concept["label"]))
+    audit = schema_audit(bundle, aliases=aliases)
+    summary = {k: v for k, v in audit.items() if k != "rows"}
+    if audit["status"] != "passed":
+        summary["issue_counts"] = dict(Counter(r["code"] for r in audit["rows"]))
+        return {"state": "graph_unavailable", "reason": "unreviewed" if review is None else "schema_review_failed",
+                "schema_review": summary}
+    publication = publication_review(bundle)
+    if publication["status"] != "passed":
+        return {"state": "graph_unavailable", "reason": "unwitnessed_relations", "schema_review": summary,
+                "invalid_relation_count": len(publication["invalid_relations"])}
+    graph = project_graph(bundle, layer="schema", include_evidence=False)
+    graph["summary"] = {"node_count": len(graph["nodes"]), "edge_count": len(graph["edges"]),
+                        "omitted_node_count": len(graph["omitted_nodes"]),
+                        "predicate_count": len({r["predicate"] for r in graph["edges"]}),
+                        "connected_component_count": len(connected_groups(graph))}
+    # Preserve the projector's review roles and provenance. Approval belongs to the
+    # analysis record; extended input fields must not add approval claims to nodes.
+    graph["nodes"] = [{k: n[k] for k in ("id", "label", "definition", "role", "iri", "group_id", "degree")}
+                      for n in graph["nodes"]]
+    if not graph["edges"]:
+        return {"state": "graph_unavailable", "reason": "no_witnessed_connections", "schema_review": summary,
+                "graph": graph}
+    return {"state": "ontology_graph", "graph": graph, "schema_review": summary}
+
+
+async def read_catalog_graph(call, reference, content_key, revision, status, origin="google", project=None):
+    """Read one SHA-256-verified analysis and project its witnessed, reviewed schema graph."""
+    match = re.fullmatch(r"topic/([a-z][a-z0-9-]{0,62})/analysis", content_key) if isinstance(content_key, str) else None
+    if not match:
+        raise ValueError("Select the exact topic/<topic-id>/analysis content key.")
+    row = await read_catalog_value(call, reference, content_key, revision, status, origin, project)
+    if row["state"] != "ready":
+        return row
+    if row.get("category") != "analysis":
+        raise ValueError("The selected record is not an ontology analysis.")
+    identity = {k: row[k] for k in ("domain", "content_key", "origin", "revision", "approval_status",
+                                    "approved_revision", "change", "catalog_entry") if k in row}
+    identity.update(status=row["approval_status"], approval_scope="analysis_record", topic_id=match[1],
+                    storage={**row["storage"], "sha256": row.get("content_sha256")})
+    if row["value_state"] != "available":
+        return {**identity, "state": "graph_unavailable", "reason": row["value_state"]}
+    domain = row["domain"]["id"]
+    _check_scope(row["value"], domain, match[1])
+    try:
+        result = _project(_bundle(row["value"], domain, match[1]))
+    except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+        # A legacy or malformed editorial payload remains available from read_catalog_record.
+        return {**identity, "state": "graph_unavailable", "reason": "invalid_analysis"}
+    return {**identity, **result}

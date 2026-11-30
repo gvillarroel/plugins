@@ -29,6 +29,8 @@ def package(output):
     for path in [server / "pyproject.toml", server / "uv.lock", server / "card.html",
                  server / "card.bundle.js", server / "NOTICES.txt", *sorted(server.glob("*.py"))]:
         payload[path.name] = path.read_bytes()
+    for path in sorted((server / "ontology_projection").glob("*.py")):
+        payload[path.relative_to(server).as_posix()] = path.read_bytes()
     output.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(output, "w") as bundle:
         for name, data in payload.items():
