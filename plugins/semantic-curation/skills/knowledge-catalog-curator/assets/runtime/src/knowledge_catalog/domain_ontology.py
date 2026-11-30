@@ -322,7 +322,7 @@ def _check_quotes(conn, domain_id, graph):
         (domain_id, graph.source_id, graph.sha256),
     ).fetchone()
     if not doc:
-        raise ValueError("This domain does not contain the pinned source document.")
+        raise ValueError(f"This domain does not contain the pinned source document for {domain_id}/{graph.source_id}.")
     try:
         captured = [{"locator": p["locator"], "text": p["text"]} for p in json.loads(doc["passages"])]
         passages = {p["locator"]: p["text"] for p in captured if isinstance(p["locator"], str) and p["locator"]}

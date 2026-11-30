@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "semantic-curation",
-  "version": "1.45.0",
+  "version": "1.46.0",
   "description": "Manage distinct Knowledge Catalog domains, curate ontologies and sources, and build and query Semantic OKF snapshots and entity graphs.",
   "author": {
     "name": "Gerardo Villarroel"

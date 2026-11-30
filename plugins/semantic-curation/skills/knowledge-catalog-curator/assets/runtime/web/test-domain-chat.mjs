@@ -1056,7 +1056,7 @@ try {
   for (const [i,id] of ["alpha","beta"].entries()) await tool("domain_action",{
     domain_id:analysisOwner,expected_revision:i+1,action:"add",payload:{kind:"taxonomy",id,title:id.toUpperCase()}});
   execFileSync(python, ["-m", "knowledge_catalog.cli", "--home", home, "domains", "allow-web-prefix", analysisOwner, seed], {env});
-  await tool("crawl_domain_documents",{domain_id:analysisOwner,expected_revision:3,seed_url:seed+"cloud",max_pages:1});
+  await tool("crawl_domain_documents",{domain_id:analysisOwner,expected_revision:3,seed_url:seed+"long-cloud",max_pages:1});
   const manifest = await tool("ontology_source_manifest",topic);
   const source = manifest.rows[0], revision = manifest.domain_revision;
   const pinned = {source_id:source.source_id,sha256:source.sha256};
@@ -1222,6 +1222,7 @@ try {
   assert.equal(await noCloud.evaluate(option => option.disabled),true,await noCloud.evaluate(option => option.outerHTML));
   await dialog.getByRole("button",{name:"Export ontologies",exact:true}).click();
   await dialog.getByRole("heading",{name:"Ontology archive",exact:true}).waitFor();
+  await dialog.getByText("source-coverage.json · 1 assigned source · 1 verified document version.",{exact:true}).waitFor();
   await dialog.getByRole("link",{name:/-ontologies\.zip$/}).waitFor();
   assert.equal(ontologyExportCalls.at(-1).include_documents,undefined);
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
@@ -1292,6 +1293,24 @@ try {
   await query.waitFor();
   assert.equal(await query.inputValue(),"managed sandbox");
   assert.equal(await dialog.getByLabel("Passage citations").inputValue(),"cited");
+  await dialog.getByLabel("Passage citations").selectOption("uncited");
+  for (const needle of ["within the first window","milestone beyond the first window"]) {
+    await query.fill(needle);
+    await query.press("Enter");
+    const record=await tool("read_domain_ontology",{...topic,view:"source",part:"passages",source_id:source.source_id,
+      citation_filter:"uncited",passage_query:needle,limit:8});
+    assert.equal(record.total,1);
+    const reference=record.rows[0];
+    assert.equal(reference.read_domain_document.offset,needle.startsWith("milestone") ? reference.excerpt_offset : reference.offset);
+    assert.ok(reference.excerpt_offset-reference.offset > (needle.startsWith("milestone") ? 16000 : 3000));
+    await dialog.getByRole("button",{name:"Open passage",exact:true}).first().click();
+    const highlighted=dialog.locator("mark");
+    await highlighted.waitFor();
+    assert.ok((await highlighted.textContent()).includes(needle));
+    await dialog.getByRole("button",{name:"Back to passages",exact:true}).click();
+    await query.waitFor();
+    assert.equal(await query.inputValue(),needle);
+  }
   await query.fill("nonexistent exact phrase");
   await query.press("Enter");
   await dialog.getByText("No captured passages match this selection.",{exact:true}).waitFor();

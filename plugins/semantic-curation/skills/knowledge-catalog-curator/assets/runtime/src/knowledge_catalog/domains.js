@@ -1359,6 +1359,12 @@
           " · topic analysis revision " + zip.analysis_revision + ".";
         const notes = [el("p","details",origin)];
         if (google) notes.push(el("p","details",domain.storage.resource + "/tables/editorial_content_v1"));
+        const coverage=zip.source_coverage;
+        if (coverage?.file==="source-coverage.json" && Number.isSafeInteger(coverage.assigned_sources) &&
+            Number.isSafeInteger(coverage.verified_documents) && coverage.verified_documents>=0 &&
+            coverage.assigned_sources>=coverage.verified_documents)
+          notes.push(el("p","details",coverage.file+" · "+counted(coverage.assigned_sources,"assigned source")+
+            " · "+counted(coverage.verified_documents,"verified document version")+"."));
         if (includeDocuments) notes.push(el("p","details","This ZIP contains the full captured text of the sources in this topic analysis."));
         showDownload(includeDocuments ? "Ontology archive with source documents" : "Ontology archive",
           scopeOf({...domain,revision}), zip, "application/zip", notes,
@@ -1482,15 +1488,20 @@
         data.citation_filter === status && (data.passage_query || "") === (args.passage_query || "") &&
         rows.every((row,i) => {
           const pin=row.read_domain_document, counts=row.citations_by_kind;
+          const excerptLength=typeof row.excerpt==="string" ? Array.from(row.excerpt).length : 0;
+          const after=row.excerpt_offset-row.offset;
+          const lateMatch=!!args.passage_query && after>0 && after+50+Array.from(args.passage_query).length>16000;
+          const windowStart=lateMatch ? row.excerpt_offset : row.offset;
           return number(row.index) && row.index<c.captured && (!i || rows[i-1].index<row.index) && typeof row.locator==="string" &&
             !!row.locator && typeof row.excerpt==="string" && number(row.offset) && number(row.length) &&
-            number(row.excerpt_offset) && row.excerpt_offset>=row.offset && row.excerpt_offset<=row.offset+row.length &&
+            number(row.excerpt_offset) && row.excerpt_offset>=row.offset && row.excerpt_offset+excerptLength<=row.offset+row.length &&
             ["cited","uncited"].includes(row.citation_state) && (status==="all" || status===row.citation_state) &&
             !!counts && typeof counts==="object" && !Array.isArray(counts) &&
             Object.entries(counts).every(([kind,n])=>["concepts","relations","observations"].includes(kind) && number(n) && n>0) &&
             (Object.keys(counts).length>0)===(row.citation_state==="cited") &&
             pin?.domain_id===domain.id && pin.source_id===data.source_id && pin.sha256===data.sha256 &&
-            pin.expected_revision===domain.revision && pin.offset===row.offset && pin.limit===Math.min(16000,Math.max(1,row.length));
+            pin.expected_revision===domain.revision && pin.offset===windowStart &&
+            pin.limit===Math.min(16000,Math.max(1,row.offset+row.length-windowStart));
         });
     }
     function drawPassages(data,args) {
@@ -1500,7 +1511,7 @@
         el("p","details",counted(c.captured,"captured passage")+" · "+c.cited+" cited · "+c.uncited+" uncited"));
       const unresolved = Object.values(c.unresolved_citations || {}).reduce((n,x)=>n+(Number.isSafeInteger(x) ? x : 0),0);
       if (unresolved) content.append(el("p","details",counted(unresolved,"unresolved citation")));
-      const tools = el("div","filters");
+      const tools = el("div","filters passage-filters");
       const filter=scopedPicker("Passage citations",["all","cited","uncited"].map(id=>({id,title:name(id)})),
         data.citation_filter,id=>load({...args,citation_filter:id,offset:0},"Passage citations"));
       const search = el("input"); search.type="search"; search.maxLength=160;
@@ -1522,7 +1533,7 @@
         card.append(action("Open passage",()=>{
           if (!live()) return;
           const back=()=>openOntologyAnalysis(topic,{...args,revision:analysisRevision});
-          readDocument(source,data.sha256,row.offset,back,"Back to passages",true);
+          readDocument(source,data.sha256,row.read_domain_document.offset,back,"Back to passages",true,row);
         }));
         content.append(card);
       }
@@ -2248,7 +2259,7 @@
       if (live()) area.replaceChildren(el("p", "error", err.message || String(err)));
     }
   }
-  function readDocument(source, version = source.document?.sha256, start = 0, back = null, backLabel="Back to glossary", pinRevision=false) {
+  function readDocument(source, version = source.document?.sha256, start = 0, back = null, backLabel="Back to glossary", pinRevision=false, selection=null) {
     const domain = current()?.domain;
     if (!domain || source.domain_id !== domain.id || !version) return;
     const area = el("div", "fields"), nav = el("div", "actions");
@@ -2260,15 +2271,32 @@
       area.replaceChildren(el("p", "details", "Reading document passages…"));
       nav.replaceChildren();
       try {
-        const result = await call("read_domain_document", { domain_id: domain.id,
-          source_id: source.id, sha256: version, offset, limit: pageSize, ...(pinRevision && {expected_revision:domain.revision}) });
+        const selectedWindow = selection && offset === start;
+        const limit = selectedWindow ? selection.read_domain_document.limit : pageSize;
+        const result = await call("read_domain_document", {domain_id:domain.id, source_id:source.id,
+          sha256:version, offset, limit, ...(pinRevision && {expected_revision:domain.revision})});
         if (!area.isConnected || !dlg.open || model.selected !== domain.id) return;
         if (result.domain_id !== domain.id || (pinRevision && result.domain_revision !== domain.revision) || result.document?.source_id !== source.id ||
             result.document.sha256 !== version || !Array.isArray(result.passages))
           throw Error("The returned document does not match the requested source.");
         area.replaceChildren(el("span", "mono", result.document.url || source.reference));
-        for (const p of result.passages)
-          area.append(el("strong", "mono", p.locator), el("p", "proof-context", p.text));
+        let mark;
+        for (const p of result.passages) {
+          const paragraph=el("p","proof-context",p.text);
+          if (selectedWindow && p.locator===selection.locator && p.offset<=selection.excerpt_offset) {
+            // The catalog counts Unicode code points. JavaScript string offsets count UTF-16 units.
+            const chars=Array.from(p.text), i=selection.excerpt_offset-p.offset;
+            const wanted=Array.from(selection.excerpt).slice(0,chars.length-i);
+            if (i>=0 && i<chars.length && wanted.length && wanted.join("")===chars.slice(i,i+wanted.length).join("")) {
+              mark=el("mark","",wanted.join(""));
+              paragraph.replaceChildren(document.createTextNode(chars.slice(0,i).join("")),mark,
+                document.createTextNode(chars.slice(i+wanted.length).join("")));
+            }
+          }
+          area.append(el("strong","mono",p.locator),paragraph);
+        }
+        if (selectedWindow && selection.excerpt && !mark)
+          throw Error("The source text does not match the selected passage at its pinned character offset.");
         const status = el("span", "mono", start ? "From character " + (offset + 1) : "Page " + (Math.floor(offset / pageSize) + 1));
         const previous = button("Previous page", () => load(Math.max(0, offset - pageSize)));
         const next = button("Next page", () => load(result.next_offset));
@@ -2276,6 +2304,7 @@
         next.disabled = result.next_offset == null;
         nav.append(previous, status, next);
         $("fields").scrollTop = 0;
+        mark?.scrollIntoView({block:"nearest"});
       } catch (err) {
         if (!area.isConnected || !dlg.open || model.selected !== domain.id) return;
         area.replaceChildren(el("p", "error", err.message || String(err)));

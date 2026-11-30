@@ -9,6 +9,10 @@ PAGES = {
     "https://docs.example.org/robots.txt": "",
     GUIDES: '<h1>Guides</h1><nav><a href="cloud">Cloud</a><a href="local">Local</a></nav>',
     GUIDES + "cloud": "<h1>Cloud runner guide</h1><p>The cloud runner can use a managed sandbox.</p>",
+    GUIDES + "long-cloud": (
+        "<h1>Cloud runner guide</h1><p>The cloud runner can use a managed sandbox.</p><p>"
+        + "🌐" * 4100 + " within the first window " + "🌐" * 12000 + " milestone beyond the first window</p>"
+    ),
     GUIDES + "local": "<h1>Local runner guide</h1><p>You can self-host the runner on your workstation.</p>",
 }
 

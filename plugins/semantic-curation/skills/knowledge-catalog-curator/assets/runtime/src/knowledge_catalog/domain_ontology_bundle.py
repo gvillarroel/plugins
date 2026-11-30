@@ -449,5 +449,7 @@ def export_ontology_bundle(store, domain_id, topic_id, expected_revision, includ
     suffix = "ontologies-with-documents" if include_documents else "ontologies"
     return data, {"domain_id": domain_id, "topic_id": topic_id, "revision": expected_revision,
                   "analysis_revision": study["analysis_revision"], "includes_documents": include_documents,
+                  "source_coverage": {"file": "source-coverage.json", "assigned_sources": len(coverage),
+                                      "verified_documents": sum(c["passage_count"] is not None for c in coverage)},
                   "filename": f"{domain_id}-{topic_id}-r{expected_revision}-{suffix}.zip",
                   "content_type": "application/zip", "size_bytes": len(data)}

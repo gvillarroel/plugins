@@ -1044,6 +1044,12 @@
       }
       .inspector .domain-heading h2 { font-size: 20px; }
       .inspector .domain-links:empty { display: none; }
+      .proof-context mark { background: var(--tint); color: var(--ink); }
+      @media (max-width: 540px) {
+        .filters.passage-filters { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; }
+        .passage-filters > label { grid-column: 1 / -1; }
+        .passage-filters input { min-width: 0; width: 100%; }
+      }
       .storage-summary { margin: 8px 0 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
       .storage-summary h3 { margin: 0; font-size: 15px; }
       .storage-state { margin: 3px 0 6px; font-size: 13px; font-weight: 600; }
