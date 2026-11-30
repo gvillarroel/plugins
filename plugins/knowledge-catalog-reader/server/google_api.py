@@ -250,8 +250,8 @@ class GoogleAPIClient:
         # A cached result may outlive a policy-tag grant. Re-evaluate access when reading ledger rows or captured text.
         body = {"query": sql, "useLegacySql": False, "useQueryCache": False, "parameterMode": "NAMED", "queryParameters": parameters,
                 "location": location, "timeoutMs": 10000, "requestId": str(uuid4())}
-        rows, fields, seen = [], None, set()
-        job_id = None
+        result, seen = _QueryRows(), set()
+        job_id, diagnostics = None, False
         budget = asyncio.timeout(QUERY_TIMEOUT)
         try:
             async with budget:
@@ -259,26 +259,19 @@ class GoogleAPIClient:
                 page = await self._request("POST", base, body=body, replay=True)
                 while True:
                     if "jobReference" in page:
-                        job = page["jobReference"]
-                        if (not isinstance(job, dict) or job.get("projectId") != job_project
-                                or str(job.get("location", "US")).lower() != location.lower()
-                                or not isinstance(job.get("jobId"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", job["jobId"])
-                                or (job_id is not None and job["jobId"] != job_id)):
-                            raise ValueError("BigQuery returned a different job, project or region.")
-                        job_id = job["jobId"]
-                    # jobs.query may return nonfatal warnings in errors along with a successful result.
+                        job_id = _job_id(page["jobReference"], job_project, location, job_id)
+                    if "jobComplete" in page and type(page["jobComplete"]) is not bool:
+                        raise ValueError("BigQuery returned an invalid query completion state.")
+                    diagnostics = diagnostics or bool(page.get("errors"))
                     if page.get("jobComplete"):
-                        if page.get("cacheHit") is True:
-                            raise GoogleAPIError("bigquery.googleapis.com", None, "UNEXPECTED_CACHED_RESULT",
-                                                 "BigQuery returned cached results for a read that requested current data access.")
-                        fields = (page.get("schema") or {}).get("fields") or fields
-                        for row in page.get("rows", []):
-                            if not fields or len(row["f"]) != len(fields):
-                                raise ValueError("BigQuery returned a row outside the query schema.")
-                            rows.append({f["name"]: _value(f, v["v"]) for f, v in zip(fields, row["f"], strict=True)})
-                        token = page.get("pageToken")
+                        # Warnings can accompany a successful SELECT. With diagnostics and no success fields,
+                        # only the terminal job status distinguishes a canceled or failed job from an empty result.
+                        if diagnostics and not (page.get("schema") or page.get("rows") or "totalRows" in page):
+                            await self._check_finished_job(job_project, location, job_id)
+                            diagnostics = False
+                        token = result.add(page)
                         if not token:
-                            return rows
+                            return result.rows
                         if token in seen:
                             raise ValueError("BigQuery repeated a continuation token.")
                         seen.add(token)
@@ -297,6 +290,76 @@ class GoogleAPIClient:
             raise GoogleAPIError("bigquery.googleapis.com", None, "QUERY_TIMEOUT",
                                  f"The Reader's {QUERY_TIMEOUT}-second query budget expired in {job_project}/{location}."
                                  + job_hint + " The Google job may still be running.") from None
+
+    async def _check_finished_job(self, project, location, job_id):
+        if not job_id:
+            raise ValueError("BigQuery returned query diagnostics without a job reference to verify the outcome.")
+        metadata = await self.get(f"https://bigquery.googleapis.com/bigquery/v2/projects/{project}/jobs/{job_id}",
+                                  params={"location": location, "fields": "jobReference,status(state,errorResult)"})
+        _job_id(metadata.get("jobReference"), project, location, job_id)
+        status = metadata.get("status")
+        if not isinstance(status, dict) or status.get("state") != "DONE":
+            raise ValueError("BigQuery did not confirm that the selected query job finished.")
+        failure = status.get("errorResult")
+        if failure is not None:
+            if not isinstance(failure, dict):
+                raise ValueError("BigQuery returned an invalid terminal job error.")
+            reason = failure.get("reason")
+            if not isinstance(reason, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", reason):
+                reason = "JOB_FAILED"
+            raise GoogleAPIError("bigquery.googleapis.com", None, reason,
+                                 f"Query job {job_id} in {project}/{location} failed. " + _message(failure))
+
+
+def _job_id(job, project, location, expected=None):
+    if (not isinstance(job, dict) or job.get("projectId") != project
+            or str(job.get("location", "US")).lower() != location.lower()
+            or not isinstance(job.get("jobId"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", job["jobId"])
+            or expected is not None and job["jobId"] != expected):
+        raise ValueError("BigQuery returned a different job, project or region.")
+    return job["jobId"]
+
+
+def _column_layout(columns):
+    if not isinstance(columns, (tuple, list)) or any(not isinstance(f, dict) or not isinstance(f.get("name"), str)
+            or not f["name"] or not isinstance(f.get("type"), str) for f in columns):
+        raise ValueError("BigQuery returned an invalid query schema.")
+    layout = tuple((f["name"], f["type"], f.get("mode", "NULLABLE"), _column_layout(f.get("fields", ()))) for f in columns)
+    if len({col[0] for col in layout}) != len(layout):
+        raise ValueError("BigQuery returned duplicate column names in the query schema.")
+    return layout
+
+
+class _QueryRows:
+    def __init__(self):
+        self.rows, self.fields, self.layout, self.total = [], None, None, None
+
+    def add(self, page):
+        if page.get("cacheHit") is True:
+            raise GoogleAPIError("bigquery.googleapis.com", None, "UNEXPECTED_CACHED_RESULT",
+                                 "BigQuery returned cached results for a read that requested current data access.")
+        if "totalRows" in page:
+            raw = page["totalRows"]
+            if (type(raw) not in (str, int) or not re.fullmatch(r"[0-9]{1,20}", str(raw))
+                    or int(raw) >= 2**64 or self.total is not None and int(raw) != self.total):
+                raise ValueError("BigQuery returned inconsistent totalRows for the selected query job.")
+            self.total = int(raw)
+        fields = (page.get("schema") or {}).get("fields")
+        if fields:
+            layout = _column_layout(fields)
+            if self.layout is not None and layout != self.layout:
+                raise ValueError("BigQuery changed the column schema between pages of the same job.")
+            self.fields, self.layout = fields, layout
+        for row in page.get("rows", []):
+            if not self.fields or len(row["f"]) != len(self.fields):
+                raise ValueError("BigQuery returned a row outside the query schema.")
+            self.rows.append({f["name"]: _value(f, v["v"]) for f, v in zip(self.fields, row["f"], strict=True)})
+        token = page.get("pageToken", "")
+        if not isinstance(token, str):
+            raise ValueError("BigQuery returned an invalid query continuation token.")
+        if self.total is not None and (len(self.rows) > self.total or not token and len(self.rows) != self.total):
+            raise ValueError(f"BigQuery delivered {len(self.rows)} rows from a job reporting {self.total}. Reopen this query.")
+        return token
 
 
 def _value(field, value):
