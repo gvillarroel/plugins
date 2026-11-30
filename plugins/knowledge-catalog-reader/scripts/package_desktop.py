@@ -1,9 +1,10 @@
 """Package the marketplace reader and its locked dependencies for Claude Desktop."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,10 +53,17 @@ def package(output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(output, "w") as bundle:
         for name, data in payload.items():
-            bundle.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
+            # The payload is about 1 MiB. Stored entries make the release identical
+            # across the zlib implementations shipped with different Python runtimes.
+            entry = ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            bundle.writestr(entry, data)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    package(parser.parse_args().output)
+    output = parser.parse_args().output
+    package(output)
+    print(f"{hashlib.sha256(output.read_bytes()).hexdigest()}  {output.name}")

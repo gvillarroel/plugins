@@ -45,10 +45,14 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Test reader and extracted MCPB with a fresh profile
         run: uv run --locked --isolated --python 3.12 --project plugins/knowledge-catalog-reader/server python -m pytest -q plugins/knowledge-catalog-reader/tests
+      - name: Build and fingerprint the desktop extension
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          uv run --isolated --python 3.12 --no-project python "$GITHUB_WORKSPACE/plugins/knowledge-catalog-reader/scripts/package_desktop.py" reader.mcpb | tee reader.mcpb.sha256
       - name: Validate the desktop manifest with the official MCPB tool
         if: runner.os == 'Linux'
         run: |
-          python3 plugins/knowledge-catalog-reader/scripts/package_desktop.py "$RUNNER_TEMP/reader.mcpb"
           python3 -m zipfile -e "$RUNNER_TEMP/reader.mcpb" "$RUNNER_TEMP/reader"
           npm install --prefix "$RUNNER_TEMP/mcpb-sdk" --no-save --ignore-scripts @anthropic-ai/mcpb@2.1.2
           "$RUNNER_TEMP/mcpb-sdk/node_modules/.bin/mcpb" validate "$RUNNER_TEMP/reader/manifest.json"
@@ -58,5 +62,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: knowledge-catalog-reader-mcpb
-          path: ${{ runner.temp }}/reader.mcpb
+          path: |
+            ${{ runner.temp }}/reader.mcpb
+            ${{ runner.temp }}/reader.mcpb.sha256
           if-no-files-found: error

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -15,6 +15,16 @@ import pytest
 
 
 PLUGIN = Path(__file__).resolve().parents[1]
+
+
+def test_desktop_release_does_not_depend_on_zip_host_or_compression_library(tmp_path):
+    output = tmp_path / "reader.mcpb"
+    subprocess.run([sys.executable, str(PLUGIN / "scripts/package_desktop.py"), str(output)], cwd=tmp_path, check=True)
+    with ZipFile(output) as archive:
+        for info in archive.infolist():
+            assert info.date_time == (1980, 1, 1, 0, 0, 0)
+            assert info.create_system == 3 and info.external_attr == 0o100644 << 16
+            assert info.compress_type == ZIP_STORED
 
 
 @pytest.mark.parametrize("local_catalog", [False, True], ids=["unconfigured", "explicit-curator"])
