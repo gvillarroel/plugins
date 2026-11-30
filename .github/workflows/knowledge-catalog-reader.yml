@@ -16,7 +16,7 @@ permissions:
   contents: read
 jobs:
   card:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: plugins/knowledge-catalog-reader/web
