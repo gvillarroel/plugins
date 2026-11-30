@@ -113,7 +113,7 @@ def test_cloud_latest_pins_mcp_catalog_table_and_document(ref):
     assert record["catalog_entry"].startswith(CANON)
     assert record["source_references"][0]["reference"] == SOURCE["reference"]
     doc = record["source_references"][1]["workspace_document"]
-    assert doc["arguments"] == {"domain_id": "alpha", "source_id": "manual", "sha256": SHA}
+    assert doc["arguments"] == {"domain_id": "alpha", "source_id": "manual", "sha256": SHA, "expected_revision": 11}
     assert doc["server"] == "catalog-domains"
     assert "value" not in record
 
@@ -236,3 +236,83 @@ def test_google_only_never_falls_back_and_next_page_uses_same_snapshot():
     result = consume(Catalog(data), limit=1)
     assert result["next_page"]["arguments"]["revision"] == 8
     assert result["next_page"]["arguments"]["origin"] == "google"
+
+
+def witness(quote, **extra):
+    return {"source_id": "manual", "sha256": SHA, "locator": "chapter 1", "quote": quote, **extra}
+
+
+def test_relation_witness_preserves_native_title_url_and_distinct_quotations():
+    first = witness("A stable definition.", source_url="https://example.org/paper", source_title="Study")
+    second = witness("This is another statement in the same paragraph.")
+    duplicate = witness("A stable definition.")
+    row = {**book(), "content_key": "topic/model/relation/a/uses/b", "category": "relation",
+           "value": [{"id": "a"}, "uses", {"id": "b"}, {}, [duplicate, first, second]]}
+    record = consume(Catalog(cloud(row)))["records"][0]
+    assert record["source_reference_count"] == 2 and record["next_reference_offset"] is None
+    refs = record["source_references"]
+    assert (refs[0]["url"], refs[0]["source_title"]) == ("https://example.org/paper", "Study")
+    assert [r["quote"] for r in refs] == [first["quote"], second["quote"]]
+    assert all(r["quote_sha256"] == hashlib.sha256(r["quote"].encode()).hexdigest() for r in refs)
+
+
+def test_quote_preview_is_bounded_and_digest_identifies_full_unicode_quote():
+    common = "Línea 😀 " * 57
+    a = witness(common + "one ending")
+    b = witness(common + "the other ending")
+    row = {**book(), "content_key": "topic/model/concept/x", "category": "concept",
+           "value": [{"id": "x"}, [[{}, {}, a], [{}, {}, b]]]}
+    refs = consume(Catalog(cloud(row)))["records"][0]["source_references"]
+    assert len(refs) == 2 and refs[0]["quote"] == refs[1]["quote"] == common[:400]
+    assert refs[0]["quote_sha256"] != refs[1]["quote_sha256"]
+    assert refs[0]["quote_truncated"] and refs[0]["quote_length"] == len(a["quote"])
+    assert refs[0]["quote_sha256"] == hashlib.sha256(a["quote"].encode("utf8")).hexdigest()
+
+
+def test_cross_domain_glossary_witness_rejected_before_return():
+    row = {**book(), "category": "glossary", "content_key": "record/glossary/term",
+           "value": [{"domain_id": "alpha", "kind": "glossary", "id": "term"},
+                     [{"witnesses": [witness("Foreign quote", domain_id="beta")]}]]}
+    with pytest.raises(ValueError, match="another editorial domain"):
+        consume(Catalog(cloud(row)))
+
+
+def test_cloud_full_reference_route_is_one_pinned_key_in_same_approval_state():
+    pins = [witness(f"Passage {i}.", source_id=f"source-{i}") for i in range(15)]
+    key = "topic/model/analysis"
+    row = {**book(), "category": "analysis", "content_key": key, "value": [{}, pins, [], []]}
+    record = consume(Catalog(cloud(row)), status="all")["records"][0]
+    assert len(record["source_references"]) == 12 and record["source_reference_count"] == 15
+    assert record["next_reference_offset"] == 12
+    assert record["full_reference_source"] == {"tool": "read_google_domain_content", "server": "catalog-domains",
+        "arguments": dict(domain_id="alpha", expected_revision=8, content_key=key, status="approved",
+                          kind="all", include_values=True, offset=0, limit=1)}
+
+
+def test_workspace_full_reference_route_keeps_filter_and_absolute_row_offset():
+    args = dict(domain_id="alpha", expected_revision=11, status="all", kind="analysis", offset=10, limit=2)
+    rows = [dict(key="topic/first/analysis", category="analysis", status="pending", label="First", evidence=[]),
+            dict(key="topic/second/analysis", category="analysis", status="approved", label="Second",
+                 evidence=[witness(str(i)) for i in range(15)])]
+    async def upstream(name, arguments):
+        if name == "list_domains":
+            return {"domains": [ALPHA]}
+        assert name == "review_domain_content" and arguments == args
+        return {**{k: args[k] for k in ("domain_id", "offset", "limit")}, "revision": 11, "rows": rows, "total": 12}
+    result = consume(upstream, origin="workspace", limit=2, offset=10, kind="analysis", status="all")
+    record = result["records"][1]
+    assert record["source_reference_count"] == 15
+    assert record["full_reference_source"]["arguments"] == {**args, "offset": 11, "limit": 1}
+    assert result["records"][0]["reference_note"] == "No direct source reference is recorded for this version."
+
+
+def test_workspace_manually_registered_endpoint_on_an_evaluation_is_preserved():
+    item = dict(id="audit", kind="evaluation", domain_id="alpha",
+                reference="https://example.org/reports/9", access="Request the research viewer role.")
+    row = dict(status="approved", key="record/evaluation/audit", category="evaluation", label="Audit",
+               content_sha256=digest(item), evidence=[])
+    record = consume(Catalog(RuntimeError(MISSING), [row], item))["records"][0]
+    assert record["source_references"][0] == {
+        "reference": item["reference"], "access_instructions": item["access"]}
+    changed = {**item, "reference": "https://different.example/"}
+    assert consume(Catalog(RuntimeError(MISSING), [row], changed))["records"][0]["source_references"] == []

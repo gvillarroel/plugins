@@ -13,6 +13,8 @@ KINDS = {"all", "definition", "source", "ontology", "taxonomy", "glossary", "con
          "evaluation", "operator", "analysis", "concept", "category", "relation"}
 GOOGLE = "read_google_domain_content"
 LOCAL = "review_domain_content"
+REFERENCE_LIMIT = 12
+QUOTE_PREVIEW = 400
 
 
 def _paging(limit, offset):
@@ -127,7 +129,33 @@ def _google_targets(data, domain, args):
                          "sql": sql, "parameters": parameters}}
 
 
-def _source_pins(row, item=None):
+def _citation(pin, domain_id, local_revision):
+    if pin.get("domain_id", domain_id) != domain_id:
+        raise ValueError("A citation points to another editorial domain.")
+    fields = {k: pin[k] for k in ("source_id", "sha256", "locator") if pin.get(k)}
+    url = pin.get("url") or pin.get("source_url")
+    if url:
+        fields["url"] = url
+    if not fields:
+        return None
+    title = pin.get("source_title") or pin.get("title")
+    if title:
+        fields["source_title"] = title
+    quote = pin.get("quote")
+    if quote:
+        fields.update(quote=quote[:QUOTE_PREVIEW], quote_length=len(quote),
+                      quote_sha256=hashlib.sha256(quote.encode("utf-8")).hexdigest())
+        if len(quote) > QUOTE_PREVIEW:
+            fields["quote_truncated"] = True
+    source_id = fields.get("source_id", "")
+    if DOMAIN_ID.fullmatch(source_id) and re.fullmatch(r"[a-f0-9]{64}", fields.get("sha256", "")):
+        fields["workspace_document"] = _tool("read_domain_document", {
+            "domain_id": domain_id, "source_id": source_id, "sha256": fields["sha256"],
+            "expected_revision": local_revision})
+    return fields
+
+
+def _source_pins(row, local_revision, item=None):
     """Only project citation fields from known editorial value layouts."""
     value = row.get("value")
     key = row.get("content_key", row.get("key"))
@@ -157,24 +185,29 @@ def _source_pins(row, item=None):
             if item.get("access"):
                 ref["access_instructions"] = item["access"]
             references.append(ref)
+    unique = {}
     for pin in pins:
         if not isinstance(pin, dict):
             continue
-        fields = {k: pin[k] for k in ("source_id", "sha256", "locator", "url") if pin.get(k)}
-        if not fields:
+        citation = _citation(pin, row["domain_id"], local_revision)
+        if citation is None:
             continue
-        if fields.get("source_id") and re.fullmatch(r"[a-f0-9]{64}", fields.get("sha256", "")):
-            fields["workspace_document"] = _tool("read_domain_document", {
-                "domain_id": row["domain_id"], "source_id": fields["source_id"], "sha256": fields["sha256"]})
-        if fields not in references:
-            references.append(fields)
-        if len(references) == 12:
-            break
+        identity = tuple(citation.get(k) for k in ("source_id", "sha256", "locator", "quote_sha256"))
+        if not citation.get("workspace_document"):
+            identity += (citation.get("url"),)
+        existing = unique.setdefault(identity, citation)
+        for field in ("url", "source_title"):
+            if field in citation:
+                existing.setdefault(field, citation[field])
+    references.extend(unique.values())
     return references
 
 
 async def _workspace_items(call, domain, page):
-    keys = {r["key"]: r for r in page["rows"] if r["category"] == "source" and r.get("change") != "deleted"}
+    # The local review exposes document citations, but omits a manually registered
+    # read endpoint. Recover it from a matching item when a record has no citations.
+    keys = {r["key"]: r for r in page["rows"] if r["key"].startswith("record/")
+            and (r["category"] == "source" or not r.get("evidence")) and r.get("change") != "deleted"}
     if not keys:
         return {}
     snapshot = await call("open_domain", {"domain_id": domain["id"]})
@@ -186,13 +219,14 @@ async def _workspace_items(call, domain, page):
         raise ValueError("The workspace review belongs to a different domain or revision.")
     wanted = {}
     for item in snapshot["items"]:
-        key = f"record/source/{item['id']}"
-        if item["kind"] != "source" or key not in keys:
+        key = f"record/{item['kind']}/{item['id']}"
+        if key not in keys:
             continue
         record = dict(item)
         if record.get("document"):
             record["document"] = {k: v for k, v in record["document"].items() if k != "fetched_at"}
-        # The v1 editorial source value is [source record, empty glossary support].
+        # A v1 record without glossary claims is encoded as [record, []].
+        # A different value cannot supply a registered endpoint for this review.
         encoded = json.dumps([record, []], sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
         if (hashlib.sha256(encoded).hexdigest() == keys[key]["content_sha256"]
                 and review["entries"].get(key, {}).get("status") == keys[key]["status"]):
@@ -246,7 +280,7 @@ async def consumption(call, reference, project=None, revision=None, status="appr
     targets = _google_targets(page, domain, args) if cloud else {"mcp": _tool(LOCAL, args)}
     items = {} if cloud else await _workspace_items(call, domain, page)
     records = []
-    for row in page["rows"]:
+    for row_offset, row in enumerate(page["rows"], offset):
         if cloud and (row["domain_id"] != domain_id or row["revision"] != page_revision):
             raise ValueError("A returned Google row belongs to a different domain or revision.")
         state = row["approval_status"] if cloud else row["status"]
@@ -256,9 +290,17 @@ async def consumption(call, reference, project=None, revision=None, status="appr
             raise ValueError("A returned record does not match the requested approval or category filter.")
         key = row["content_key"] if cloud else row["key"]
         deleted = row.get("change") == "deleted"
-        pins = [] if deleted else _source_pins({**row, "domain_id": domain_id}, items.get(key))
+        pins = [] if deleted else _source_pins({**row, "domain_id": domain_id}, local_revision, items.get(key))
+        next_ref = REFERENCE_LIMIT if len(pins) > REFERENCE_LIMIT else None
         record = {"content_key": key, "label": row["label"], "category": category, "approval_status": state,
-                  "change": row.get("change"), "source_references": pins}
+                  "change": row.get("change"), "source_references": pins[:REFERENCE_LIMIT],
+                  "source_reference_count": len(pins), "next_reference_offset": next_ref}
+        if next_ref is not None:
+            read = ({**args, "status": state, "content_key": key, "include_values": True, "offset": 0, "limit": 1}
+                    if cloud else {**args, "offset": row_offset, "limit": 1})
+            record["full_reference_source"] = _tool(GOOGLE if cloud else LOCAL, read)
+        if not pins and not deleted:
+            record["reference_note"] = "No direct source reference is recorded for this version."
         if not cloud and category == "source" and not deleted and key not in items:
             record["reference_note"] = "The current source could not be matched to this reviewed version."
         if row.get("catalog_entry"):
