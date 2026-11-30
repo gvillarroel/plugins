@@ -8,6 +8,7 @@ on:
       - 'plugins/semantic-curation/skills/knowledge-catalog-curator/scripts/**'
       - 'plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime/**'
       - '.github/workflows/knowledge-catalog-reader.yml'
+      - 'tools/check_catalog_desktop.py'
   pull_request:
     paths:
       - 'plugins/knowledge-catalog-reader/**'
@@ -16,6 +17,7 @@ on:
       - 'plugins/semantic-curation/skills/knowledge-catalog-curator/scripts/**'
       - 'plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime/**'
       - '.github/workflows/knowledge-catalog-reader.yml'
+      - 'tools/check_catalog_desktop.py'
 permissions:
   contents: read
 jobs:
@@ -62,7 +64,7 @@ jobs:
           "$RUNNER_TEMP/mcpb-sdk/node_modules/.bin/mcpb" validate "$RUNNER_TEMP/reader/manifest.json"
           NODE_PATH="$RUNNER_TEMP/mcpb-sdk/node_modules" node plugins/knowledge-catalog-reader/tests/check_desktop_settings.cjs "$RUNNER_TEMP/reader"
       - name: Upload the validated Claude Desktop extension
-        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: knowledge-catalog-reader-mcpb
@@ -152,7 +154,6 @@ jobs:
           asyncio.run(verify())
           PY
       - name: Upload the validated domain extension
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: knowledge-catalog-domains-mcpb
@@ -160,3 +161,29 @@ jobs:
             ${{ runner.temp }}/knowledge-catalog-domains.mcpb
             ${{ runner.temp }}/knowledge-catalog-domains.mcpb.sha256
           if-no-files-found: error
+  first-screen:
+    name: Open both release packages on ${{ matrix.os }}
+    needs: [test, curator]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/check_catalog_desktop.py
+          sparse-checkout-cone-mode: false
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: knowledge-catalog-*-mcpb
+          path: ${{ runner.temp }}/desktop-extensions
+          merge-multiple: true
+      - name: Verify first screen with no Google or catalog profile
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/desktop-extensions"
+          for bundle in reader.mcpb knowledge-catalog-domains.mcpb; do
+            uv run --python 3.12 "$GITHUB_WORKSPACE/tools/check_catalog_desktop.py" "$bundle" --sha256 "$(cut -d' ' -f1 "$bundle.sha256")"
+          done
