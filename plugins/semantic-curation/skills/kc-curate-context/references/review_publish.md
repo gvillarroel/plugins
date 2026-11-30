@@ -135,13 +135,12 @@ and stop. Once the user approves:
     `--force`.
 2.  **Verify the published context set in Knowledge Catalog:** After `kcmd push`
     succeeds, verify that the published context set and its entries are live in
-    Knowledge Catalog by looking up the context set's root entry (`lookup_entry`
-    with `view: "ALL"` and matching `location` / `search_entries` via the
-    Knowledge Catalog MCP on
+    Knowledge Catalog by checking the context set against the selected publication target,
+    then reading its root with authenticated REST `entries.get` and `view=ALL` on
     `projects/<PROJECT>/locations/<LOCATION>/entryGroups/<CONTEXT_SET_ID>/entries/agents`,
     or `entries/<pushed-entry-id>` when a custom OKF layout has no `agents.md`,
     or `gcloud dataplex entries list --project=<PROJECT> --location=<LOCATION>
-    --entry-group=<CONTEXT_SET_ID>`). Certification stays out of scope.
+    --entry-group=<CONTEXT_SET_ID>`. Certification stays out of scope.
 3.  Report the result (published or the error, in plain words), a summary of
     pushed entries and links, the Knowledge Catalog post-push verification
     status, any other writes the output lists, and which local files the push

@@ -143,14 +143,13 @@ says those are the tables to use:
     dataset. Other engines follow the same pattern with their own group,
     resource name, and location. Use the same name for the table page's
     `resource:`.)*
--   When the Knowledge Catalog MCP is available, inspect existing Knowledge
-    Catalog resource entries to inform context set authoring: call
-    `lookup_entry` with `view: "ALL"` (and `location` matching the entry) on
-    each table's entry name to read its full schema, column descriptions,
+-   Search with the selected DataDomain's full resource name in the REST
+    `contexts` parameter. For each exact member, use `entries.get` with
+    `view=ALL` in its entry location to read the full schema, column descriptions,
     existing `overview` / `queries` aspects, and location (if the location isn't
     known yet, read it per `references/source_engines.md` or run a single scoped
     `search_entries` call to obtain the full entry name; on
-    `bigquery-public-data`, fall back to `bq show --schema` / BigQuery MCP).
+    a verified public table, use its native schema if the catalog lacks one).
 -   **Do NOT run broad catalog searches for tables when exact table IDs were
     already given.**
 -   Search Knowledge Catalog (`search_entries`) for relevant `@dataplex`
@@ -164,15 +163,14 @@ says those are the tables to use:
 If the user names tables loosely (e.g., *"the orders and customers tables in
 project X"*, or *"our revenue tables"*):
 
--   Search Knowledge Catalog (`search_entries`) scoped to the target `<PROJECT>`
+-   Search Knowledge Catalog (`searchEntries`) with the selected Google DataDomain in `contexts`
     to find candidate table entries in any engine (`@bigquery`, `@spanner`,
     `@biglake`, `@cloudsql`, `@alloydb`, `@dataprocmetastore`, ...), `@dataplex`
     glossary terms, and related catalog entries, and use that catalog context to
     inform context set authoring.
 -   Inspect every candidate table's full schema, row/column descriptions,
     existing `overview` / `queries` aspects, and timestamps/deprecation notes
-    (call `lookup_entry` with `view: "ALL"` and matching `location` via the
-    Knowledge Catalog MCP).
+    through REST `entries.get` with `view=ALL` on the verified entry name.
 -   **Lookalike / duplicate table check:** Whenever discovery returns multiple
     similar tables (e.g., `orders` vs `orders_v2` vs `orders_legacy` vs
     `stg_orders`), **flag all lookalike candidates** in your plan, compare their

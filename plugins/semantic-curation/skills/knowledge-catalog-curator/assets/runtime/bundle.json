@@ -116,7 +116,7 @@
     "src/knowledge_catalog/review.html": "61c6079d92ac20c8df1fefce82fd744ec6bd93b3b0fc1c8c962933fa58868bd2",
     "src/knowledge_catalog/schema_replay.py": "42b2d623f2cc65c0bca6bca8f935b54debe74c8beafec81a512c096da1aa159f",
     "src/knowledge_catalog/server.py": "b511098f6c0dfb82aae7dcbaa283cc510d9aaf9efa4cc05551c852f29c902c73",
-    "src/knowledge_catalog/skill_copies.zip": "c972d582906177b2b7cbd2b473333ad3111dfbf508480c5eda0f2facdcf96efc",
+    "src/knowledge_catalog/skill_copies.zip": "1092a3c6ba889f39d17a989ad73453b1d986fba451f07698dc2c4586969c9dd2",
     "src/knowledge_catalog/specimen_replay.py": "809c21c8580ef03e364fe73fdc6f60ab31c098121952a98cf416730e0484ca1a",
     "src/knowledge_catalog/taxonomy.py": "642dd100c5871173f198497910d17b9dad0e6453138e02910ef8089693d36454",
     "src/knowledge_catalog/ui.py": "b0f126c9e027329380f094936e57aed32e35f1c822e38617e60a06a68d36fba1",
@@ -213,5 +213,5 @@
     "web/qa-server.mjs": "68204503856711e8a2d5594945ce34a156534f981dd0c2cd9697d814e313bbb3",
     "web/test-domain-chat.mjs": "34295b847f23a9b8181ecad35172582527c780d770edf2c7a961053321b7f90b"
   },
-  "sha256": "fccaa6653696c52eae8c88998178e18035eb6b9b29e76107279a64963732ae44"
+  "sha256": "5aff56b1c0d0b9508614a0db26946ce9d8aaf1ad3de1806ca0f744c6fd1a4b7a"
 }

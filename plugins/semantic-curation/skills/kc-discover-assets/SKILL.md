@@ -25,8 +25,7 @@ Adapted for the Semantic Curation plugin from Google's Data Agent Kit at [716f42
 Discover enterprise data assets (tables, datasets, views, data products, files),
 surface domain context (authoritative data sources, business definitions, metric
 formulas, data-quality rules, and verified enterprise metadata), and inspect
-schemas, column descriptions, and systems of record using Knowledge Catalog MCP
-tools (`search_entries` and `lookup_context`).
+schemas, column descriptions, and systems of record through domain-scoped Knowledge Catalog REST reads.
 
 If the catalog returns no match after fallbacks, report that honestly; never
 invent a business definition, metric formula, table, or SQL from prior
@@ -51,18 +50,25 @@ knowledge. Empty is a valid answer.
 
 ## Tool Execution
 
-Invoke the Knowledge Catalog MCP tools directly:
+In this edition, each `search_entries` example supplies a query to the authenticated domain adapter.
+It sends `searchEntries` with the selected Google DataDomain in `contexts` on every page.
+Each `lookup_context` example identifies resources for separate calls to `asset_context`, which
+rechecks each exact member and returns its own metadata. The `project_id` shown in examples
+identifies the consumer project. Keep the selected binding for every variation, including broad queries.
 
-```json
-search_entries {"project_id": "<project_id>", "query": "customer orders revenue transactions"}
-lookup_context {"project_id": "<project_id>", "location": "us", "resources": ["projects/<project_id>/locations/us/entryGroups/@bigquery/entries/bigquery.googleapis.com/projects/<project_id>/datasets/sales_ds/tables/orders"]}
+```python
+from knowledge_catalog import domain_provider as catalog
+
+def read_selected_asset(binding, query, reference):
+    matches = catalog.discover(binding, query)
+    if any(member["reference"] == reference for member in matches):
+        return catalog.asset_context(binding, reference)
+    return None
 ```
 
-*(Fallback for CLI-only environments where Knowledge Catalog MCP tools are not
-loaded: use `gcloud dataplex entries search "<QUERY>" --project="<project_id>"
---semantic-search --limit=50` and `gcloud dataplex context lookup
---project="<project_id>" --location="<location>"
---resources="<FULL_ENTRY_NAME>"`.)*
+The installed curator uses the gcloud session or ADC for these reads. In the chat card
+use a synchronized source's `google_mcp_entry` or `domain_context` tools. Report an
+empty result or a permission error when Google cannot establish membership.
 
 ## Instructions
 
@@ -71,16 +77,12 @@ loaded: use `gcloud dataplex entries search "<QUERY>" --project="<project_id>"
 Before running the 4-query discovery search in Steps 1–2, check whether the
 asset was already identified and pick the shortest path that fits:
 
-*   **0.1. Already in Conversation Context**: If an earlier turn or tool output
-    in the current conversation already returned the target entry's full `name`,
-    schema, or domain context, reuse it directly — do not re-run
-    `search_entries` or `lookup_context` for the same asset and proceed directly
-    to your task (writing SQL/code or answering the question).
-*   **0.2. Public Datasets (`bigquery-public-data`)**: If the request targets
-    `bigquery-public-data` or if the requested asset belongs to
-    `bigquery-public-data`, skip `search_entries` and `lookup_context` entirely
-    and inspect the table directly using BigQuery MCP tools (`get_table_info`,
-    `list_table_ids`) or the `bq` CLI (`bq show`).
+*   **0.1. Already in conversation**: Use a previously returned full entry name
+    as a candidate. Recheck it within the selected Google domain before a live
+    read. When citing an earlier snapshot, retain its original domain and revision.
+*   **0.2. Public datasets**: Use a targeted domain search for the supplied table.
+    After confirming membership, read its exact schema through the catalog or
+    `bq show`. Report when the table is outside the selection.
 *   **0.3. Known Table or Asset Identifier**: If the user or calling skill
     already provides a specific table or asset identifier (e.g.,
     `project.dataset.table`, `catalog.namespace.table`, or `schema.table`),
@@ -303,9 +305,8 @@ lookup_context {"project_id": "<project_id>", "location": "<location>", "resourc
     `SERVICE_DISABLED`, stop immediately without retrying search variations;
     report the missing permission (`dataplex.projects.search`,
     `dataplex.entries.get`, or `roles/dataplex.catalogViewer`) or disabled API
-    (`dataplex.googleapis.com`). If an asset exists in GCP but is not yet
-    indexed in the catalog, you may fall back to native inspection (`bq show`,
-    `gcloud spanner databases ddl describe`, `gcloud storage ls`).
+    (`dataplex.googleapis.com`). When an asset has no verified membership,
+    record it as unverified. Engine-specific schema reads apply to exact members.
 
 If an entity still has no confident candidate after 3B, run ONE targeted
 `search_entries` call for it (e.g., by `name:` or its join key with `column:`)

@@ -74,11 +74,11 @@ SQL query must come from:
     prompt, an OKF bundle),
 -   an existing context set pulled into `bundle/` with `kcmd pull`, or an
     existing resource entry, aspect, glossary term, or schema fetched from
-    Knowledge Catalog (`search_entries` and `lookup_entry` with `view: "ALL"`
-    and matching `location` via the Knowledge Catalog MCP to inspect source
+    Knowledge Catalog (domain-scoped `searchEntries` followed by REST
+    `entries.get` with `view=ALL` on an exact member to inspect source
     table entries, column descriptions, existing `overview` / `schema` /
-    `queries` aspects, and `@dataplex` glossary terms; fall back to `bq show` /
-    engine MCP on `bigquery-public-data`), or
+    `queries` aspects, and `@dataplex` glossary terms. An engine can supply
+    the schema of a verified member when the catalog has no schema), or
 -   a live schema or query result from the source's engine.
 
 **No unverified specifics.** Each of the following needs a source — a schema or
@@ -88,8 +88,8 @@ session (cite which) — or it stays out of the pages and goes under **Open
 questions** in the plan:
 
 -   **Column meanings (NEVER gloss from column names).** Always inspect the
-    table schema (`lookup_entry` with `view: "ALL"` via the Knowledge Catalog
-    MCP, the engine's schema read in `references/source_engines.md`, or provided
+    table schema (the scoped `domain_context` tool, REST `entries.get` with
+    `view=ALL` for the verified entry, the engine-specific schema read, or provided
     schema files) before writing column tables. Never infer, paraphrase, or
     restate a column's meaning from its name alone (for example turning
     `<noun>_<qualifier>` into `"The <qualifier> of the <noun>"`, or expanding

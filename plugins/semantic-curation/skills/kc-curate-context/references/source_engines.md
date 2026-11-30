@@ -8,6 +8,10 @@ skill that says "the source's engine", "the engine's system entry", or "the
 engine's compile check" resolves through this list. BigQuery is the worked
 example in the templates; substitute the entry for each asset's engine.
 
+In the engine notes, `search_entries` means REST `searchEntries` with the selected
+DataDomain in `contexts`. `lookup_entry` means REST `entries.get` on the exact
+returned entry in its own project and location. Use the server's gcloud or ADC identity.
+
 Each asset's Knowledge Catalog entry sits in its engine's **system entry group**
 (id starts with `@`), and its entry id is the asset's resource name without a
 leading `//`. Use the full entry name for the asset page's `resource:` and as
@@ -140,14 +144,12 @@ Notes that apply to every engine:
     field is optional. For PostgreSQL / MySQL SQL there is no matching value:
     omit `sqlDialect` on that query and say which engine and dialect it runs on
     in its `description`. Never write a value outside the enum.
--   **Schema reads.** Prefer the Knowledge Catalog MCP (`lookup_entry` with
-    `view: "ALL"` and `location` matching the entry's location, plus
-    `search_entries`) for every engine: `view: "ALL"` returns columns,
-    descriptions, `overview`, `queries`, and custom aspects in one call
-    (omitting `view: "ALL"` returns empty `{}` for optional aspects; CLI
-    fallback `gcloud dataplex entries lookup --view=ALL`). Use the engine MCP /
-    CLI or `INFORMATION_SCHEMA` when the entry lacks what you need (or on
-    `bigquery-public-data`, where `lookup_entry` fails IAM).
+-   **Schema reads.** Use `domain_context` for a synchronized source. For full
+    aspects, authenticate with gcloud or ADC, run REST `searchEntries` with the
+    selected DataDomain in `contexts`, then `entries.get` with `view=ALL` on the
+    exact returned member. Use its own project and location. When a verified
+    entry lacks a schema, query the corresponding asset through its engine CLI
+    or `INFORMATION_SCHEMA`.
 -   **Read-only access to operational databases.** On Spanner, Cloud SQL, and
     AlloyDB, run only read-only statements (`EXPLAIN`, plan-only queries,
     `INFORMATION_SCHEMA` reads, bounded aggregates); never DDL, DML, or user or
