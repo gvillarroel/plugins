@@ -773,13 +773,18 @@ def make_mcp(store, **settings):
         )
 
     @mcp.tool(title="Export source ontologies and domain synthesis",
-              annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+              annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def export_domain_ontology(domain_id: str, topic_id: str, expected_revision: StrictInt,
-                               include_documents: StrictBool = False) -> CallToolResult:
-        """Export a reviewed topic ZIP. Set include_documents=true to include complete pinned source text."""
-        from .domain_ontology_bundle import export_ontology_bundle
+                               include_documents: StrictBool = False, source: Literal["workspace", "google"] = "workspace",
+                               receipt: dict | None = None) -> CallToolResult:
+        """Export the topic's RDF and per-source graphs. Select google for a verified snapshot.
 
-        data, info = export_ontology_bundle(store, domain_id, topic_id, expected_revision, include_documents)
+        Set include_documents=true to include the complete texts pinned by the analysis.
+        """
+        from .domain_google_query import domain_ontology_from_source
+
+        data, info = domain_ontology_from_source(store, domain_id, topic_id, expected_revision,
+                                                 include_documents=include_documents, source=source, receipt=receipt)
         return CallToolResult(content=[TextContent(type="text", text=json.dumps(info, ensure_ascii=False))],
                               structuredContent=info, _meta={"content_base64": base64.b64encode(data).decode("ascii")})
 

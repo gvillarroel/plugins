@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -251,14 +252,14 @@ def read_google_domain_content(store, domain_id, expected_revision=None, receipt
     }
 
 
-def domain_report_from_source(store, domain_id, expected_revision=None, *, format="pdf",
-                              approval_filter=None, source="workspace", receipt=None, session=None):
-    from .domain_report import export_report
-
+@contextmanager
+def _export_store(store, domain_id, expected_revision, source, receipt, session):
+    """Restore the selected revision and keep its verified store alive throughout an export."""
     if source == "workspace" and receipt is None:
-        return export_report(store, domain_id, expected_revision, format=format, approval_filter=approval_filter)
+        yield store, expected_revision, None
+        return
     if source != "google":
-        raise ValueError("Select source=google to export a report using a Google snapshot receipt.")
+        raise ValueError("Select source=google to export using a Google snapshot receipt.")
     receipt, local_revision = _published_receipt(store, domain_id, expected_revision, receipt)
     with TemporaryDirectory(prefix="kc-google-report-") as folder:
         scratch = DomainStore(Path(folder) / "snapshot.sqlite3")
@@ -270,7 +271,26 @@ def domain_report_from_source(store, domain_id, expected_revision=None, *, forma
             with scratch._transaction() as conn:
                 rows = content_rows(conn, scratch, scratch._summary(conn, domain_id))
         origin, _ = _verified_origin(receipt, rows, session, local_revision)
-        table = origin["dataset"] + "/tables/" + origin["table"]
-        data, metadata = export_report(scratch, domain_id, receipt["revision"], format=format,
-                                       approval_filter=approval_filter, google_table=table, google_location=origin["location"])
+        yield scratch, receipt["revision"], origin
+
+
+def domain_report_from_source(store, domain_id, expected_revision=None, *, format="pdf",
+                              approval_filter=None, source="workspace", receipt=None, session=None):
+    from .domain_report import export_report
+
+    with _export_store(store, domain_id, expected_revision, source, receipt, session) as (selected, revision, origin):
+        if origin is None:
+            return export_report(selected, domain_id, revision, format=format, approval_filter=approval_filter)
+        data, metadata = export_report(selected, domain_id, revision, format=format, approval_filter=approval_filter,
+                                       google_table=origin["dataset"] + "/tables/" + origin["table"],
+                                       google_location=origin["location"])
     return data, {**metadata, "source": "google", "google_snapshot": origin}
+
+
+def domain_ontology_from_source(store, domain_id, topic_id, expected_revision, *, include_documents=False,
+                                source="workspace", receipt=None, session=None):
+    from .domain_ontology_bundle import export_ontology_bundle
+
+    with _export_store(store, domain_id, expected_revision, source, receipt, session) as (selected, revision, origin):
+        data, info = export_ontology_bundle(selected, domain_id, topic_id, revision, include_documents, google_snapshot=origin)
+    return data, {**info, "source": source, **({"google_snapshot": origin} if origin else {})}

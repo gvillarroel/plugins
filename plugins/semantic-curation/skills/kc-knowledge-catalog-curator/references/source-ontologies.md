@@ -39,3 +39,14 @@ In the embedded workspace open **Source ontologies → Specimen checks**. For a 
 - Which products document local inference, and which documents establish only gateway routing to another provider?
 - Where does a source explicitly rule out built-in approvals? Where is the answer currently unknown?
 - Which concepts appear in one document or one product only? Which source versions and qualifiers explain the distinction?
+
+### Download the ontology from Google
+
+Use the domain ID, topic ID and domain revision returned by the catalog. In chat, call `export_domain_ontology` with `source="google"`. Set `include_documents=true` when the reader needs the complete source passages. The ZIP includes the source-local RDF graphs, the aligned topic graph and a `google-snapshot.json` file identifying the hosting project, location, catalog resource, table and verified editorial ledger digest. The analysis can have an earlier revision than the domain.
+
+```sh
+kc domains ontology-export knowledge-catalog editorial-storage-and-governance \
+  --expected-revision 7 --source google --include-documents --output knowledge-catalog-r7-ontology.zip
+```
+
+The workspace option exports the current local revision. A request for Google content reports the missing receipt or Google access error if it cannot verify the selected revision.

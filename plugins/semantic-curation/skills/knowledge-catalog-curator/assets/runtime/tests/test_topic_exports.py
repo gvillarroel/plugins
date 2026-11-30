@@ -1,3 +1,4 @@
+import argparse
 import csv
 import json
 from io import BytesIO, StringIO
@@ -13,7 +14,9 @@ from test_domain_ontology import apply, create_domain, document, documents, revi
 
 from test_domain_report import approved_fixture
 
+from knowledge_catalog import domain_cli, domain_provider
 from knowledge_catalog.domain_google_import import import_google
+from knowledge_catalog.domain_google_query import domain_ontology_from_source
 from knowledge_catalog.domain_google_restore import restore_google
 from knowledge_catalog.domain_ontology import read_domain_ontology
 from knowledge_catalog.domain_ontology_bundle import build_ontology_bundle
@@ -120,7 +123,7 @@ def test_export_qualified_assertions_and_domain_first_pdf(catalog):
     assert all("feature" not in entry.title.lower() for entry in flat_outline(pdf))
 
 
-def test_google_topic_roundtrip_keeps_old_document_and_rejects_stripped_receipt(catalog, tmp_path):
+def test_google_topic_roundtrip_keeps_old_document_and_rejects_stripped_receipt(catalog, tmp_path, monkeypatch):
     topic = "task-runtimes"
     initial = revision(catalog)
     catalog.semantic._save_web_pages("tools", initial, [document("beta-reference", "Updated content.")])
@@ -132,7 +135,7 @@ def test_google_topic_roundtrip_keeps_old_document_and_rejects_stripped_receipt(
     cloud = Cloud()
     receipt = import_google(catalog, "tools", PROJECT, REGION, session=cloud, **confirmed(catalog, "tools"))
     assert receipt["counts"]["ontologies"] > 4
-    fresh = DomainStore(tmp_path / "restored" / "domains.db")
+    fresh = DomainStore(tmp_path / "restored" / "domains.sqlite3")
     with pytest.raises(CatalogError):
         restore_google(
             fresh,
@@ -147,3 +150,44 @@ def test_google_topic_roundtrip_keeps_old_document_and_rejects_stripped_receipt(
         fresh.published_domain("tools")["ontology_models"]
         == catalog.published_domain("tools")["ontology_models"]
     )
+    monkeypatch.setattr(domain_provider, "google_session", lambda project: cloud)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--home", default=fresh.path.parent)
+    domain_cli.arguments(parser.add_subparsers())
+    output = tmp_path / "cloud-ontology.zip"
+    args = parser.parse_args(["domains", "ontology-export", "tools", topic, "--expected-revision", str(receipt["revision"]),
+                              "--source", "google", "--output", str(output)])
+    info = domain_cli.run(args)
+    with ZipFile(output) as exported:
+        assert info["source"] == "google" and "captured-documents.json" not in exported.namelist()
+        assert json.loads(exported.read("google-snapshot.json"))["domain_id"] == "tools"
+
+
+def test_ontology_export_reads_verified_google_revision_and_pinned_documents(catalog):
+    Workflow(catalog.path.parent).configure(project=PROJECT, location=REGION, allowed_projects=[PROJECT], writes_enabled=True)
+    cloud = Cloud()
+    receipt = import_google(catalog, "tools", PROJECT, REGION, session=cloud, **confirmed(catalog, "tools"))
+    scope = ("tools", "task-runtimes", receipt["revision"])
+    options = dict(source="google", session=cloud, include_documents=True)
+    first, meta = domain_ontology_from_source(catalog, *scope, **options)
+    assert meta["source"] == "google" and meta["google_snapshot"]["dataset"] == receipt["resource"]
+    catalog.semantic._save_web_pages("tools", revision(catalog), [document("beta-reference", "A later workspace-only version.")])
+    second, newer = domain_ontology_from_source(catalog, *scope, **options)
+    assert first == second and newer["google_snapshot"]["newer_local_revision"]
+    with ZipFile(BytesIO(second)) as archive:
+        origin = json.loads(archive.read("google-snapshot.json"))
+        captured = json.loads(archive.read("captured-documents.json"))
+        assert (origin["project"], origin["location"], origin["domain_id"], origin["revision"]) == (PROJECT, REGION, "tools", scope[2])
+        assert origin["row_sha256"] == receipt["row_sha256"]["editorial_content_v1"]
+        assert "local_revision" not in origin and "newer_local_revision" not in origin
+        assert all(row["domain_id"] == "tools" for row in captured)
+        assert b"A later workspace-only version." not in archive.read("captured-documents.json")
+        for doc in captured:
+            assert archive.read(f"source-rdf/{doc['source_id']}.ttl")
+    with pytest.raises(ValueError, match="source=google"):
+        domain_ontology_from_source(catalog, *scope, receipt=receipt, source="workspace")
+    with pytest.raises(ValueError):
+        domain_ontology_from_source(catalog, *scope, receipt={**receipt, "domain_id": "other"}, **options)
+    cloud.forbid_read = True
+    with pytest.raises(CatalogError):
+        domain_ontology_from_source(catalog, *scope, **options)

@@ -79,9 +79,10 @@ def arguments(commands):
                         help="PDF content: approved (default) or pending_changes for additions, edits and removals. "
                              "The older all selector also exports pending changes only.")
     report.add_argument("--expected-revision", type=int, help="Export only if the domain is at this revision")
-    report.add_argument("--source", choices=("workspace", "google"), default="workspace",
-                        help="Read a local revision or a verified snapshot from the domain's Google dataset")
-    report.add_argument("--receipt", type=Path, help="Select a specific Google publication receipt")
+    for command in (report, ontology_export):
+        command.add_argument("--source", choices=("workspace", "google"), default="workspace",
+                             help="Read a local revision or a verified snapshot from the domain's Google dataset")
+        command.add_argument("--receipt", type=Path, help="Select a specific Google publication receipt")
     export = actions.add_parser(
         "export-google", help="Prepare an offline BigQuery and Knowledge Catalog import ZIP for one revision"
     )
@@ -190,19 +191,19 @@ def run(args):
                     "part_id", "proposal_id", "revision", "state", "category", "match", "source_order")}
         return api["read_domain_ontology"](**common, **filters)
     if args.domain_command in {"report", "ontology-export"}:
+        receipt = json.loads(args.receipt.read_text(encoding="utf-8-sig")) if args.receipt else None
         if args.domain_command == "report":
             from .domain_google_query import domain_report_from_source
 
             data, metadata = domain_report_from_source(
                 workspace, args.domain_id, args.expected_revision, format=args.format,
-                approval_filter=args.approval_filter, source=args.source,
-                receipt=json.loads(args.receipt.read_text(encoding="utf-8-sig")) if args.receipt else None,
+                approval_filter=args.approval_filter, source=args.source, receipt=receipt,
             )
         else:
-            from .domain_ontology_bundle import export_ontology_bundle
+            from .domain_google_query import domain_ontology_from_source
 
-            data, metadata = export_ontology_bundle(workspace, args.domain_id, args.topic_id,
-                                                   args.expected_revision, args.include_documents)
+            data, metadata = domain_ontology_from_source(workspace, args.domain_id, args.topic_id, args.expected_revision,
+                                                        include_documents=args.include_documents, source=args.source, receipt=receipt)
         output = args.output.expanduser().absolute()
         output.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(dir=output.parent, prefix=".kc-report-", delete_on_close=False) as staged:

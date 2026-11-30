@@ -240,7 +240,7 @@ def build_ontology_bundle(store, domain_id, topic_id, expected_revision, include
     return data
 
 
-def export_ontology_bundle(store, domain_id, topic_id, expected_revision, include_documents=False):
+def export_ontology_bundle(store, domain_id, topic_id, expected_revision, include_documents=False, *, google_snapshot=None):
     """Build one export and its receipt from the same domain revision and topic analysis."""
     if not isinstance(include_documents, bool):
         raise ValueError("include_documents must be true or false.")
@@ -413,6 +413,17 @@ def export_ontology_bundle(store, domain_id, topic_id, expected_revision, includ
             b"\npredicate-notes.ttl contains the editorial reading of reviewed predicates, including "
             b"direction, modality, examples, contrasting assertions and their pinned witnesses. "
             b"Read these annotations in the scope of the identified topic revision.\n"
+        )
+    if google_snapshot is not None:
+        if (google_snapshot["domain_id"], google_snapshot["revision"]) != (domain_id, expected_revision):
+            raise ValueError("The Google snapshot belongs to a different domain or revision.")
+        # Keep the downloadable receipt stable when a later workspace edit advances the local revision.
+        files["google-snapshot.json"] = _json({k: v for k, v in google_snapshot.items()
+                                              if k not in {"local_revision", "newer_local_revision"}})
+        files["README.md"] += (
+            b"\n## Google source\n\n"
+            b"google-snapshot.json identifies the verified project, location, domain and revision. "
+            b"Its row_sha256 identifies the editorial ledger. validation.json identifies the exported RDF graphs.\n"
         )
     if include_documents:
         files["captured-documents.json"] = _json(captures)
