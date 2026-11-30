@@ -4236,13 +4236,17 @@
       if (!inScope()) return;
       const delivered = glossary ? null : file.approval_filter || "approved";
       const original = historical && !!received.content_base64;
-      if (file.domain_id !== d.id || file.revision !== revision || (google ? !sameGoogleSnapshot(file) : !!file.google_snapshot || file.source === "google") ||
+      if (file.domain_id !== d.id || file.revision !== revision || (google ? !sameGoogleSnapshot(file) : !!file.google_snapshot || (file.source !== undefined && file.source !== "workspace")) ||
           delivered !== filter || (!original && file.filename !== prefix + reportSuffix(format, delivered)))
         throw Error("The report belongs to a different domain or revision. Refresh the catalog and try again.");
       const notes = delivered && file.approval_filter ? [el("p", "details", original ?
         "Historical edition with approved and pending content." : editionInfo[delivered].description)] : [];
       if (google) notes.push(el("p", "details", "Google Knowledge Catalog · revision " + revision +
         (d.revision > revision ? ". Current workspace revision " + d.revision + "." : ".")));
+      if (google && file.google_snapshot.dataset && file.google_snapshot.location)
+        notes.push(el("p","details",file.google_snapshot.location+" · "+file.google_snapshot.dataset+"/tables/"+file.google_snapshot.table));
+      if (!google) notes.push(el("p","details",file.source==="workspace" ? "Editorial workspace · revision "+revision+"." :
+        "Source not recorded in this attachment · revision "+revision+"."));
       if (historical && !original) notes.push(el("p", "details", "The original combined file was unavailable. This full report was generated for the same revision."));
       showDownload(title, scopeOf({...d, revision}), file,
         glossary ? "application/zip" : "application/pdf", notes, inScope);

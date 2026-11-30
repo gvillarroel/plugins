@@ -1154,9 +1154,11 @@ try {
   const oldFilename = "soporte-r" + (pendingRevision + 2) + "-specimen-review-with-pending.pdf";
   const legacy = {...strippedReview, structuredContent:{...strippedReview.structuredContent,
     filename:oldFilename, approval_filter:"all"}};
+  delete legacy.structuredContent.source;
   const originalCalls = reportCalls.length;
   await page.evaluate(result => window.deliverCatalogResult(result), {...legacy,_meta:reviewBytes});
   await dialog.getByText("Historical edition with approved and pending content.").waitFor();
+  await dialog.getByText("Source not recorded in this attachment · revision "+(pendingRevision+2)+".",{exact:true}).waitFor();
   const oldLink = dialog.getByRole("link",{name:"Save " + oldFilename,exact:true});
   const [historicDownload] = await Promise.all([page.waitForEvent("download"),oldLink.click()]);
   assert.deepEqual(await readFile(await historicDownload.path()), Buffer.from(reviewBytes.content_base64, "base64"));
@@ -1635,6 +1637,8 @@ try {
     const save = dialog.getByRole("link", {name:new RegExp(suffix.replaceAll(".", "\\.") + "$")});
     await save.waitFor();
     assert.equal(preparedArchive.approval_filter, approval);
+    assert.equal(preparedArchive.source,"workspace");
+    await dialog.getByText("Editorial workspace · revision "+preparedArchive.revision+".",{exact:true}).waitFor();
     assert.ok(Buffer.from(preparedArchive.bytes, "base64").subarray(0,4).equals(Buffer.from("%PDF")));
     await dialog.getByRole("button",{name:"Close",exact:true}).click();
   }
@@ -1643,6 +1647,8 @@ try {
   await dialog.getByRole("link",{name:/-glossary\.zip$/}).waitFor();
   assert.equal(reportCalls.at(-1).approval_filter,undefined);
   assert.equal(preparedArchive.approval_filtered,false);
+  assert.equal(preparedArchive.source,"workspace");
+  await dialog.getByText("Editorial workspace · revision "+preparedArchive.revision+".",{exact:true}).waitFor();
   assert.equal(preparedArchive.content_scope,"evidence_archive");
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   const delta = {domain_id:"change-lab"};

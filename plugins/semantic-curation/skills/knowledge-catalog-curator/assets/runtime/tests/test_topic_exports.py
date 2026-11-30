@@ -112,7 +112,7 @@ def test_export_qualified_assertions_and_domain_first_pdf(catalog):
     reader = PdfReader(BytesIO(build_domain_report(approved_fixture(snapshot))))
     page_by_section = {entry.title: reader.get_destination_page_number(entry) for entry in flat_outline(reader)}
     assert page_by_section["Domain context"] == 0
-    assert page_by_section["Domain map"] < page_by_section["Ontology schema"] < page_by_section["Ontology concepts"]
+    assert page_by_section["Domain context"] < page_by_section["Ontology schema"] < page_by_section["Domain map"] < page_by_section["Ontology concepts"]
     assert not {"Evidence by subject", "Source register", "Schema relationships"} & page_by_section.keys()
     graph = reader.pages[page_by_section["Ontology schema"]]
     targets = [link.get_object()["/Dest"][0].idnum for link in graph["/Annots"] if "/Dest" in link.get_object()]
