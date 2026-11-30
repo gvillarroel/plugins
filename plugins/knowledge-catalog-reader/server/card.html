@@ -70,6 +70,24 @@
     .count-summary dt { font-weight:600; } .count-summary dd { margin:0; font-size:24px; font-weight:650; font-variant-numeric:tabular-nums; }
     .count-summary .count-caption { font-size:12px; font-weight:400; }
     .count-pending { color:var(--accent); }
+    .map-viewport { max-height:320px; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:10px; }
+    .map-group { display:grid; grid-template-columns:minmax(0,.8fr) auto minmax(0,1.2fr); align-items:center; }
+    .map-group+.map-group { border-top:1px solid var(--line); margin-top:10px; padding-top:10px; }
+    .map-home,.map-node { display:grid; gap:1px; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+    .map-home { background:var(--muted); }
+    .map-edge { display:flex; align-items:center; color:var(--quiet); font-size:11px; }
+    .map-edge::before,.map-edge::after { content:""; width:7px; border-top:1px solid var(--quiet); }
+    .map-domains { list-style:none; margin:0; padding:0; }
+    .map-domains li { position:relative; padding:4px 0 4px 12px; }
+    .map-domains li::before { content:""; position:absolute; left:0; top:0; bottom:0; border-left:1px solid var(--quiet); }
+    .map-domains li:first-child::before { top:50%; }
+    .map-domains li:last-child::before { bottom:50%; }
+    .map-domains li::after { content:""; position:absolute; left:0; top:50%; width:12px; border-top:1px solid var(--quiet); }
+    .map-node { background:var(--paper); color:var(--ink); width:100%; text-align:left; margin:0; }
+    .map-node[aria-pressed="true"] { border-color:var(--accent); background:var(--active); }
+    .map-node small { font-weight:400; }
+    .map-selection:not(:empty) { display:grid; gap:8px; border-left:3px solid var(--accent); padding-left:10px; }
+    .map-selection h3 { margin:0; font-size:16px; }
     .count-table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
     .count-table caption { text-align:left; font-size:16px; font-weight:650; margin-bottom:6px; }
     .count-table th,.count-table td { padding:4px 6px; border-bottom:1px solid var(--line); text-align:right; }

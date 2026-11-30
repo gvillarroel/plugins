@@ -613,6 +613,54 @@ function countsFixture() {
 }
 const countsRead={tool:"get_catalog_counts",server:"knowledge-catalog-reader",arguments:scope};
 
+test("selecting either node in the domain map loads only that publication's counts",async t=>{
+  const east={...home,revision:7,title:"Eastern research"}, west={...hosted("us-west1",false,"catalog-west"),revision:7,title:"Western research"};
+  let finishEast;
+  const eastResult={...countsFixture(),domain:east};
+  const westResult={...countsFixture(),domain:west,table:snapshotDataset.replace("catalog-east","catalog-west")+"/tables/editorial_content_v1",
+    definitions:tally(0,2,0,0,2),read_category:{...countsFixture().read_category,arguments:{...scope,
+      reference:west.reference,project:west.project,kind:"all",status:"approved",origin:"google"}}};
+  const {frame,requests}=await mount(t,{backend:"gcloud",domains:[east,west],limit:10,total:2,offset:0,next_offset:null},
+    {query:"research"},({arguments:a})=>a.project===east.project
+      ? new Promise(resolve=>{finishEast=()=>resolve(eastResult);}) : westResult,{width:345});
+  assert.equal(requests.length,0);
+  const eastButton=frame.getByRole("button",{name:"Select publication research in catalog-east / us-east1"});
+  const westButton=frame.getByRole("button",{name:"Select publication research in catalog-west / us-west1"});
+  await eastButton.click();
+  await westButton.click();
+  await frame.getByRole("heading",{name:west.title}).waitFor();
+  assert.deepEqual(requests.map(r=>r.arguments),[
+    {reference:east.reference,project:east.project,revision:7},{reference:west.reference,project:west.project,revision:7}]);
+  await frame.getByRole("row",{name:"Definitions 0 2"}).waitFor();
+  finishEast();
+  await frame.getByRole("button",{name:"Full approval counts"}).click();
+  await frame.getByRole("heading",{name:"Approval counts"}).waitFor();
+  await frame.getByRole("button",{name:"Back to domain map"}).click();
+  assert.ok(await frame.getByRole("heading",{name:west.title}).isVisible());
+  assert.equal(await eastButton.getAttribute("aria-pressed"),"false");
+  assert.equal(await westButton.getAttribute("aria-pressed"),"true");
+  assert.ok(await frame.getByRole("button",{name:"Full approval counts"}).evaluate(n=>n===document.activeElement));
+  assert.ok(await frame.locator("html").evaluate(n=>n.scrollWidth<=innerWidth));
+});
+
+test("domain map discards a sibling's metrics and a host change clears the active selection",async t=>{
+  const row={...home,revision:7}, native=hosted("us-east1",true);
+  const directory={backend:"gcloud",domains:[row,native],total:2,limit:10,offset:0,next_offset:null};
+  const {frame,page}=await mount(t,directory,{query:"research"},({name})=>name==="get_catalog_counts"
+    ? {...countsFixture(),domain:hosted("us-west1")} : nativeResult(native));
+  await frame.getByRole("button",{name:/Select publication research/}).click();
+  await frame.locator(".map-selection").getByText(/does not match/).waitFor();
+  assert.equal(await frame.locator(".map-selection table").count(),0);
+  const bindings=frame.getByRole("button",{name:/Open bindings for research/});
+  await bindings.click();
+  await frame.getByRole("heading",{name:"Resource bindings"}).waitFor();
+  await frame.getByRole("button",{name:"Back to domains"}).click();
+  assert.ok(await bindings.evaluate(n=>n===document.activeElement));
+  await page.evaluate(([args,data])=>window.update(args,data),[{query:"missing"},{backend:"gcloud",domains:[],total:0,limit:10,offset:0,next_offset:null}]);
+  await frame.getByText("No matching domain. Search by ID or exact title in the conversation.").waitFor();
+  assert.equal(await frame.locator(".map-selection").count(),0);
+});
+
 test("approval counts show projection and navigate the selected pending category, with nested back and focus",async t=>{
   const initial={...first,domain:home,read_counts:countsRead};
   const {frame,requests}=await mount(t,initial,{reference:home.reference},({name,arguments:a})=>{

@@ -223,7 +223,7 @@ function assetsView(data) {
   root.append(body);
 }
 
-function countsView(data) {
+function checkedCounts(data) {
   const ending="/tables/editorial_content_v1", measures=["approved","pending","added","modified","deleted","after_acceptance"];
   const kinds=new Set(["source","ontology","taxonomy","glossary","context","evaluation","operator","analysis","concept","category","relation"]);
   const groups=data.categories && typeof data.categories==="object" && !Array.isArray(data.categories)
@@ -243,6 +243,11 @@ function countsView(data) {
       || Object.keys(route.arguments).length!==Object.keys(expected).length
       || Object.entries(expected).some(([key,value])=>route.arguments[key]!==value))
     throw Error("The category read does not match this domain and revision.");
+  return {totals,groups,scope};
+}
+
+function countsView(data) {
+  const {totals,groups,scope} = checkedCounts(data);
   addBack();
   root.append(heading("Approval counts",[data.domain.title,data.domain.project,data.domain.location,"Revision "+data.revision].join(" · ")));
   const format=n=>n.toLocaleString("en-US");
@@ -286,7 +291,9 @@ function countsView(data) {
 function addBack() {
   if (!detailReturn || root.querySelector("[data-back-records]")) return;
   const parentLabels = {catalog_counts:"Back to approval counts", native_domain:"Back to native domain"};
-  const back = action(parentLabels[detailReturn.view.state] || "Back to records", () => {
+  const previous = detailReturn.view;
+  const label = previous.domains || previous.choices ? "Back to domain map" : parentLabels[previous.state] || "Back to records";
+  const back = action(label, () => {
     ++ticket;
     const prior = detailReturn;
     detailReturn = prior.parent;
@@ -385,11 +392,78 @@ function domainIdentity(domain) {
   return JSON.stringify([domain.reference, domain.project, domain.location]);
 }
 
+function domainMap(rows) {
+  const map = el("section",null,"domain-map"), groups = new Map(), buttons = [];
+  const selection = el("div",null,"map-selection");
+  selection.setAttribute("aria-live","polite");
+  map.append(el("h2","Domain map"), el("p","Select a publication to view its approval counts.","muted"));
+  let latest = 0;
+  async function select(domain, button) {
+    const serial = ++latest, viewTicket = ticket;
+    const current = () => serial === latest && viewTicket === ticket && map.isConnected;
+    for (const node of buttons) node.setAttribute("aria-pressed",String(node === button));
+    const scope = {reference:domain.reference,project:domain.project,revision:domain.revision};
+    selection.replaceChildren(el("p","Reading " + domain.title + "…","muted"));
+    try {
+      const data = unwrap(await app.callServerTool({name:countsTool,arguments:scope}));
+      if (!current()) return;
+      if (data.state !== "catalog_counts") throw Error(unavailable(data));
+      checkScope(data, scope);
+      checkedCounts(data);
+      const heading = el("h3",domain.title);
+      const table = el("table",null,"count-table"), head = el("thead"), headings = el("tr"), body = el("tbody");
+      for (const title of ["Inventory","Approved","Pending"]) {
+        const cell=el("th",title); cell.scope="col"; headings.append(cell);
+      }
+      head.append(headings); table.append(head,body);
+      const categories = data.categories;
+      for (const [label,tally] of [["All records",data.records],["Definitions",data.definitions],["Context items",data.context],
+        ["Source records",categories.source],["Ontology concepts",categories.concept],["Ontology relations",categories.relation],
+        ["Taxonomy categories",categories.category],["Glossary entries",categories.glossary]]) {
+        const line=el("tr"), name=el("th",label); name.scope="row";
+        line.append(name,el("td",String(tally?.approved ?? 0)),el("td",String(tally?.pending ?? 0))); body.append(line);
+      }
+      const controls=el("div",null,"controls");
+      const open=action("Open domain",()=>request(read,{...scope,origin:"google"},null,null,open));
+      const counts=action("Full approval counts",()=>request(countsTool,scope,null,null,counts));
+      controls.append(open,counts);
+      selection.replaceChildren(heading,el("p",[domain.project,domain.location,"Revision "+domain.revision].join(" · "),"muted"),table,controls);
+    } catch (err) {
+      if (current()) selection.replaceChildren(el("p",domain.title+" · "+String(err.message || err)));
+    }
+  }
+  for (const domain of rows) {
+    const key = JSON.stringify([domain.project, domain.location]);
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(domain);
+  }
+  const viewport = el("div",null,"map-viewport");
+  for (const domains of groups.values()) {
+    const group=el("div",null,"map-group"), home=el("div",null,"map-home"), destinations=el("ul",null,"map-domains");
+    home.append(el("strong",domains[0].project),el("span",domains[0].location,"muted"));
+    group.append(home,el("span","hosts","map-edge"),destinations);
+    for (const domain of domains) {
+      const native = domain.state === "native_domain", li=el("li");
+      const btn=action(domain.title,()=>native ? chosen({...domain,fromMap:true},false) : select(domain,btn),"map-node");
+      btn.dataset.mapDomain=domainIdentity(domain);
+      btn.setAttribute("aria-label",(native ? "Open bindings for " : "Select publication ") + domain.id + " in " + domain.project + " / " + domain.location);
+      if (!native) { btn.setAttribute("aria-pressed","false"); buttons.push(btn); }
+      btn.append(el("small",native ? "Native data domain" : "Revision " + domain.revision));
+      li.append(btn); destinations.append(li);
+    }
+    viewport.append(group);
+  }
+  map.append(viewport,selection);
+  return map;
+}
+
 function directory(data) {
   const ambiguous = data.state === "ambiguous", incomplete = data.state === "discovery_incomplete";
   const rows = data.domains ?? data.choices ?? [];
   root.append(heading(ambiguous ? "Choose a domain" : incomplete ? "Domain lookup incomplete" : "Catalog domains",
     ambiguous ? "Select the domain by project, region and resource type." : [input.project, input.location].filter(Boolean).join(" · ")));
+  const hasMap = data.backend === "gcloud" && rows.length && rows.every(row=>qualified.test(row.reference));
+  if (hasMap) root.append(domainMap(rows));
   const list = el("ul", null, "rows");
   for (const row of rows) {
     const li = el("li");
@@ -402,7 +476,7 @@ function directory(data) {
     list.append(li);
   }
   const section = el("section");
-  if (rows.length) section.append(list);
+  if (rows.length) section.append(hasMap ? details("Browse as a list",list) : list);
   else section.append(el("p", incomplete || data.complete === false ? "No matching domain in the results received."
     : "No matching domain. Search by ID or exact title in the conversation.", "muted"));
   if (ambiguous && data.total > rows.length)
@@ -684,7 +758,13 @@ function backToDirectory() {
       directoryReturn = undefined;
       input = prior.input;
       render(prior.view);
-      [...root.querySelectorAll("[data-domain]")].find(btn => btn.dataset.domain === domainIdentity(prior.domain))?.focus();
+      const key = domainIdentity(prior.domain);
+      const button = prior.domain.fromMap
+        ? [...root.querySelectorAll("[data-map-domain]")].find(node=>node.dataset.mapDomain===key)
+        : [...root.querySelectorAll("[data-domain]")].find(node=>node.dataset.domain===key);
+      const list = button?.closest("details");
+      if (list) list.open = true;
+      button?.focus();
     });
     root.append(back);
   }
