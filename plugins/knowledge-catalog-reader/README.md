@@ -1,11 +1,12 @@
 # Knowledge Catalog Reader
 
-Ask “Where can I consume the approved context of `@knowledge-catalog`?” in a local Codex, ChatGPT Desktop Work or Claude conversation. The plugin resolves the domain against your connected catalog and answers with the resource to read, its revision and approval filter, and available source evidence. The assistant uses two read-only tools.
+Ask “Where can I consume the approved context of `@knowledge-catalog`?” in a local Codex, ChatGPT Desktop Work or Claude conversation. The plugin resolves the domain against your connected catalog and answers with the resource to read, its revision and approval filter, and available source evidence.
 
 | Tool | Use |
 | --- | --- |
 | `find_catalog_domains` | Find domain IDs by search text and optional hosting project. |
 | `get_domain_consumption` | Resolve a reference and retrieve the scoped consumption route and matching records. |
+| `read_catalog_citation` | Read a citation from a specific record version and verify it against its captured document when available. |
 
 ## Install
 
@@ -84,6 +85,8 @@ For a verified cloud snapshot, use the Google catalog resource and BigQuery tabl
 To consume a result in another application, use the location, table reference, SQL and typed parameters in `targets.bigquery`. The same route is available for an entry-group snapshot and a formal Google data domain. [Run the query with bq, Python or REST](skills/consume-catalog-domain/references/query-bigquery.md)
 
 By default the reader uses the latest verified Google revision. A domain with no registered Google snapshot can return a labeled workspace result. Use `origin="google"` to require a verified cloud snapshot or `origin="workspace"` to read the editorial workspace at its current revision. A request for an unavailable cloud revision or a failed cloud verification returns an error. An empty approved page may coexist with pending proposals. Request those separately with `status="pending"`.
+
+To trace a record, follow its `read_citation` call. The citation index starts at zero. A page previews up to twelve references per record and reports the full count. Pass a later index to the same call to inspect another reference. The result identifies the origin of the recorded quotation and, separately, the captured document version, locator and character position of a verified match. A record can have a source URL without a quoted passage.
 
 ## Run the reader tests
 
