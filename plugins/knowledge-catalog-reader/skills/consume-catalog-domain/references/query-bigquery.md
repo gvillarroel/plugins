@@ -77,3 +77,17 @@ A completed REST response returns the column order in `schema.fields` and cell v
 The returned SQL includes the domain ID, revision and approval state of each row. With `status="all"`, an approved value and a pending change to the same content key appear as two versions. A proposed deletion has a null `value_json`. The `definition` filter uses the editorial `is_definition` flag across categories. Use `target["console_url"]` to inspect the underlying table. Its preview includes every state in the snapshot. Use the parameterized query when you need the selected approval state.
 
 For one published definition or other exact record, call `read_catalog_record`. Its `storage.query` includes an additional named `content_key` parameter, the job endpoint and the parameters for that version. Its `storage.table` is the table resource verified by the reader.
+
+### Read one field of a large editorial value
+
+Pass an optional `value_path` to `read_catalog_record` to return a subtree of the selected JSON `value`. For an editorial record stored as an array whose first item contains the record metadata, `/0/description` selects that description. Keep the exact reference, content key, revision, origin and approval state from the initial read. The Reader verifies the entire value and its ownership before selecting any field. `content_sha256` always identifies the complete published value.
+
+Omit `value_path` for the original full response. Passing `""` explicitly selects the root. Array indexes start at zero. In a key, encode a literal slash as `~1` and a literal tilde as `~0`. The tool accepts the JSON string form of a pointer. [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)
+
+| `value_path_state` when a path is requested | Meaning |
+| --- | --- |
+| `resolved` | `value` contains the selected JSON subtree, including a stored JSON null. |
+| `not_found` | The full value was verified. The path has no matching member or array element. |
+| `unavailable` | The selected version is a deletion or holds only an approved digest. `value_state` identifies which case applies. |
+
+Missing or ambiguous records retain their normal domain/record lookup response. A malformed pointer produces a tool error. Pointer selection reduces the response sent to the client. BigQuery still returns the single pinned record needed for verification.

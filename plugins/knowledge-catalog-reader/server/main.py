@@ -57,10 +57,11 @@ def create_server(*, connector=None, **settings):
 
     @json_tool(server, title="Read a published catalog record", annotations=read, meta=security)
     async def read_catalog_record(reference: str, content_key: str, revision: int, status: str,
-                                  origin: str = "google", project: str | None = None) -> dict[str, Any]:
-        """Read the complete published value and digest for one approved or pending version."""
+                                  origin: str = "google", project: str | None = None,
+                                  value_path: str | None = None) -> dict[str, Any]:
+        """Read a published record or select a field with an RFC 6901 JSON Pointer. The digest covers the full record."""
         read_upstream = server.get_context().request_context.lifespan_context
-        return await read_catalog_value(read_upstream, reference, content_key, revision, status, origin, project)
+        return await read_catalog_value(read_upstream, reference, content_key, revision, status, origin, project, value_path)
 
     @json_tool(server, title="Read a captured source document", annotations=read, meta=security)
     async def read_catalog_document(reference: str, content_key: str, citation_index: int, revision: int,

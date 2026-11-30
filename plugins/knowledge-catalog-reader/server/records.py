@@ -79,9 +79,30 @@ async def select_record(call, reference, content_key, revision, status, origin, 
             return SelectedRecord({**identity, "state": "record_not_found"})
 
 
-async def read_catalog_value(call, reference, content_key, revision, status, origin="google", project=None):
+def _pointer_tokens(path):
+    if path is None:
+        return None
+    if not isinstance(path, str) or path and (not path.startswith("/") or re.search(r"~(?![01])", path)):
+        raise ValueError("Use a JSON Pointer beginning with /, or an empty string for the complete value. Escape ~ as ~0 and / as ~1.")
+    return [token.replace("~1", "/").replace("~0", "~") for token in path.split("/")[1:]]
+
+
+def _at_pointer(value, tokens):
+    for token in tokens:
+        if isinstance(value, dict) and token in value:
+            value = value[token]
+        elif (isinstance(value, list) and len(token) <= len(str(len(value)))
+              and re.fullmatch(r"0|[1-9][0-9]*", token) and int(token) < len(value)):
+            value = value[int(token)]
+        else:
+            return "not_found", None
+    return "resolved", value
+
+
+async def read_catalog_value(call, reference, content_key, revision, status, origin="google", project=None, value_path=None):
     if origin != "google":
         raise ValueError("The complete published record is available with origin='google'.")
+    tokens = _pointer_tokens(value_path)
     selected = await select_record(call, reference, content_key, revision, status, origin, project)
     if selected.row is None:
         return selected.identity
@@ -104,6 +125,10 @@ async def read_catalog_value(call, reference, content_key, revision, status, ori
                     or content_key != f"record/{item.get('kind')}/{item.get('id')}"):
                 raise ValueError("The editorial value belongs to a different record.")
         value_state = "available"
+    selection = {}
+    if tokens is not None:
+        path_state, value = _at_pointer(value, tokens) if value_state == "available" else ("unavailable", None)
+        selection = {"value_path": value_path, "value_path_state": path_state}
     return {**selected.identity, **{k: row[k] for k in ("label", "category", "description", "change",
                 "approved_revision", "content_sha256", "is_definition", "is_context", "catalog_entry") if k in row},
-            "storage": selected.storage, "value_state": value_state, "value": value}
+            "storage": selected.storage, "value_state": value_state, "value": value, **selection}
