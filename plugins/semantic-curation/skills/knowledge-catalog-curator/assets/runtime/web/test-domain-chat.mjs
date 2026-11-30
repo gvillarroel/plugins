@@ -873,6 +873,8 @@ try {
   assert.equal(await readerStatus.inputValue(),"approved");
   await dialog.getByText("Reader tool call",{exact:true}).click();
   const readArgs=JSON.parse(await code.inputValue()).arguments;
+  await page.setViewportSize({width:320,height:900});
+  assert.ok(await uri.evaluate(n=>n.scrollHeight<=n.clientHeight+1),"The entire domain reference is visible on mobile");
   assert.equal(readArgs.reference,"kc-domain://projects/"+secondProject+"/locations/"+secondRegion+"/domains/zones");
   assert.equal(readArgs.revision,1); assert.equal(readArgs.origin,"google"); assert.equal(readArgs.expected_publication,undefined);
   await readerStatus.selectOption("pending");

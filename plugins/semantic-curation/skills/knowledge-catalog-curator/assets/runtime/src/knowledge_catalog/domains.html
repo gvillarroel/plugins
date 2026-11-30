@@ -1047,6 +1047,7 @@
       .fields:has(.review-filters) { grid-template-columns: minmax(0,1fr); }
       .reader-reference { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
       .reader-reference textarea { display:block; width:100%; min-width:0; margin:8px 0; }
+      .reader-reference .field textarea { field-sizing:content; min-height:2.5em; overflow-wrap:anywhere; margin:0; }
       .filters.review-filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7rem),1fr)); align-items: end; }
       .review-filters .field, .review-filters select { min-width: 0; }
       .review-search { display: flex; align-items: center; gap: 6px; }

@@ -890,8 +890,8 @@
         choices:[["approved","Approved only"],["pending","Pending only"],["all","Approved and pending"]]});
       source.querySelector("select").setAttribute("aria-label","Read from");
       approval.querySelector("select").setAttribute("aria-label","Approval");
-      const reference=field("reference-uri","Domain reference",{}), uri=reference.querySelector("input");
-      uri.readOnly=true;uri.spellcheck=false;
+      const reference=field("reference-uri","Domain reference",{type:"textarea",readOnly:true}), uri=reference.querySelector("textarea");
+      uri.rows=4;uri.spellcheck=false;
       const info=el("p","details"), cmds=el("details"), name=el("summary","","Reader tool call"), code=el("textarea","mono");
       code.readOnly=true;code.spellcheck=false;code.rows=6;code.setAttribute("aria-label","Reader tool call JSON");
       const actions=el("div","actions"), copyCall=button("Copy tool call",()=>copy(code,true));
