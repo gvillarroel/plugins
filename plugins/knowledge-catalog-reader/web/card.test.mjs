@@ -112,6 +112,31 @@ test("a reference with two matches keeps its requested filters and selected proj
   assert.ok(await frame.getByRole("heading",{name:"Choose a domain"}).isVisible());
 });
 
+test("a disappearing publication clears previous content and reopens only the selected Google location",async t=>{
+  const selected={...hosted("us-east1"),revision:7,selected_publication:{revision:7,fingerprint:"c".repeat(64)}};
+  const initial={...first,domain:selected};
+  const inventory={backend:"gcloud",domains:[],total:0,limit:30,offset:0,next_offset:null};
+  const {frame,requests,page}=await mount(t,initial,{reference:selected.reference},({name})=>name==="find_catalog_domains"
+    ? inventory : {state:"publication_unavailable",reason:"not_visible",backend:"gcloud",complete:true,diagnostics:[]});
+  await frame.getByRole("button",{name:"Next",exact:true}).click();
+  const title=frame.getByRole("heading",{name:"Selected publication unavailable"});
+  await title.waitFor();
+  assert.ok(await title.evaluate(n=>n===document.activeElement));
+  assert.ok(await frame.getByText("research · catalog-east · us-east1 · Revision 7").isVisible());
+  assert.equal(await frame.getByText("Field observations").count(),0);
+  assert.equal(await frame.getByRole("button",{name:"Back to domains"}).count(),0);
+  await frame.getByRole("button",{name:"Find available domains here"}).click();
+  await frame.getByRole("heading",{name:"Catalog domains"}).waitFor();
+  assert.equal(requests[1].name,"find_catalog_domains");
+  assert.deepEqual(requests[1].arguments,{project:"catalog-east",location:"us-east1"});
+  await page.evaluate(args=>window.update(args,{state:"publication_unavailable",reason:"discovery_incomplete",
+    backend:"gcloud",complete:false,diagnostics:[{operation:"entryGroups.list",status:403,reason:"PERMISSION_DENIED"}]}),
+    {...requests[0].arguments});
+  await title.waitFor();
+  assert.ok(await frame.getByText("Google could not verify this publication because discovery was incomplete.").isVisible());
+  assert.ok(await frame.getByText(/entryGroups.list.*HTTP 403/).isVisible());
+});
+
 test("a narrow dark host can read addresses, SQL and errors without open-link support",async t=>{
   const {frame}=await mount(t,first,{},()=>{throw Error("Workspace revision changed. Open the domain again.");},
     {theme:"dark",width:320,open:false});

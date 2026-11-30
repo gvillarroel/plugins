@@ -46,6 +46,9 @@ class Directory:
     expected_publication: str | None = None
 
     def unresolved(self, matches):
+        if not matches and self.expected_publication:
+            reason = "discovery_incomplete" if self.summary.get("complete") is False else "not_visible"
+            return {"state": "publication_unavailable", "reason": reason, **self.summary}
         state = "ambiguous" if matches else "discovery_incomplete" if self.summary.get("complete") is False else "not_found"
         return {"state": state, "choices": matches[:30], "total": len(matches), **self.summary}
 

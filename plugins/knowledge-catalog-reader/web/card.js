@@ -171,6 +171,7 @@ async function request(name, args, focus, fromDirectory, detailButton, expectedD
   try {
     const data = unwrap(await app.callServerTool({name, arguments: args}));
     if (id !== ticket) return;
+    if (showLostPublication(data,args)) return;
     checkScope(data, args);
     if (expectedDataset && data.targets?.bigquery?.resource !== expectedDataset + "/tables/editorial_content_v1")
       throw Error("This publication no longer points to the selected dataset.");
@@ -208,6 +209,9 @@ async function request(name, args, focus, fromDirectory, detailButton, expectedD
 }
 
 function unavailable(data) {
+  if (data?.state === "publication_unavailable") return data.reason === "discovery_incomplete"
+    ? "Google could not verify this publication because discovery was incomplete."
+    : "The current Google identity can no longer see this publication.";
   if (data?.state === "record_not_found") return "No record matches this revision and approval state.";
   if (data?.state === "graph_unavailable") return ({
     no_witnessed_connections:"This analysis has no witnessed relationships to draw.",
@@ -218,6 +222,31 @@ function unavailable(data) {
   })[data.reason] || "The selected analysis has no published ontology graph.";
   if (data?.state === "digest_only") return "This revision retains the analysis digest only.";
   return "The catalog returned no data for this view" + (typeof data?.state === "string" ? " (" + data.state + ")." : ".");
+}
+
+function showLostPublication(data,args) {
+  if (data?.state !== "publication_unavailable") return false;
+  if (!/^[a-f0-9]{64}$/.test(args.expected_publication || "")) throw Error("The missing publication has no matching selection.");
+  ++ticket;
+  busy=false;
+  input=args;
+  directoryReturn=undefined;
+  detailReturn=undefined;
+  render(data);
+  root.querySelector("h1").focus();
+  return true;
+}
+
+function lostPublication(data) {
+  const qualifiedHome=qualified.exec(input.reference), snapshot=snapshotPattern.exec(input.reference)?.groups;
+  const project=qualifiedHome?.[1] ?? snapshot?.project, location=qualifiedHome?.[2] ?? snapshot?.location;
+  const id=qualifiedHome?.[4] ?? snapshot?.id;
+  root.append(heading("Selected publication unavailable",[id,project,location,input.revision && "Revision "+input.revision]
+    .filter(Boolean).join(" · ")),el("p",unavailable(data)));
+  if (project && location && (!input.project || input.project===project)) {
+    root.append(action("Find available domains here",()=>request(find,{project,location})));
+  }
+  if (data.complete===false) discovery(data);
 }
 
 function datasetMatches(data, dataset) {
@@ -534,6 +563,7 @@ function domainMap(rows) {
     try {
       const data = unwrap(await app.callServerTool({name:countsTool,arguments:scope}));
       if (!current()) return;
+      if (showLostPublication(data,scope)) return;
       if (data.state !== "catalog_counts") throw Error(unavailable(data));
       checkScope(data, scope);
       checkedCounts(data);
@@ -710,6 +740,7 @@ function inlineRead(record, index, tool, label, draw) {
     try {
       const result = unwrap(await app.callServerTool({name:tool, arguments:parameters}));
       if (!selected()) return;
+      if (showLostPublication(result,parameters)) return;
       if (result.state === "record_not_found") throw Error("This record is unavailable at the selected revision and approval state.");
       if (!sameRecord(result, data, parameters)) throw Error("The response does not match the selected record version.");
       const shown = draw(result, parameters, load, prior);
@@ -803,6 +834,7 @@ function passageControl(record, index, picker) {
     try {
       const result = unwrap(await app.callServerTool({name:"read_catalog_citation",arguments:args}));
       if (!selected()) return;
+      if (showLostPublication(result,args)) return;
       if (result.state !== "ready" || !sameRecord(result, data, args))
         throw Error("The returned citation does not match this record version.");
       const cite = result.citation, passage = result.document_passage;
@@ -1267,6 +1299,7 @@ function render(data) {
   root.replaceChildren();
   root.setAttribute("aria-busy", "false");
   if (data.state === "catalog_counts") countsView(data);
+  else if (data.state === "publication_unavailable") lostPublication(data);
   else if (data.state === "ontology_graph") graphView(data);
   else if (data.state === "catalog_assets") assetsView(data);
   else if (data.state === "ready") ready(data);

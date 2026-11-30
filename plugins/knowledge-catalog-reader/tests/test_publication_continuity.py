@@ -84,3 +84,40 @@ def test_bad_or_workspace_fingerprint_cannot_begin_data_reads():
     with pytest.raises(ValueError, match="direct Google connection"):
         asyncio.run(consumption(workspace, "@science", expected_publication="ab"*32))
     assert calls == ["list_domains"]
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_a_previously_selected_domain_disappearing_cannot_fall_back_to_another_home(monkeypatch, complete):
+    selected = {**snapshot(), "title": "Science"}
+    visible = [selected]
+    sibling = {**selected, "project": "other-project", "title": "Other science"}
+    async def discover(api, **scope):
+        return {"snapshots": deepcopy(visible), "complete": complete, "diagnostics": []}
+    monkeypatch.setattr(google_catalog, "discover", discover)
+    ref = SCOPED_URI.format(**selected, domain_id=selected["id"])
+    api = Source(selected, [])
+    catalog = GoogleCatalog(api)
+    @asynccontextmanager
+    async def connect():
+        yield catalog
+
+    async def run():
+        async with create_connected_server_and_client_session(create_server(connector=connect)) as client:
+            initial = await client.call_tool("get_domain_consumption", {"reference":ref})
+            scope = initial.structuredContent["read_counts"]["arguments"]
+            visible[:] = [sibling]
+            before = len(api.gets), len(api.queries)
+            record = {**scope, "content_key":"domain/purpose", "status":"approved", "origin":"google"}
+            for tool, args in [
+                ("get_domain_consumption",scope), ("get_catalog_counts",scope), ("list_catalog_assets",scope),
+                ("read_catalog_record",record), ("read_catalog_graph",{**record,"content_key":"topic/science/analysis"}),
+                ("read_catalog_citation",{**record,"citation_index":0}), ("read_catalog_document",{**record,"citation_index":0})
+            ]:
+                response = await client.call_tool(tool,args)
+                assert not response.isError, response.content
+                result = response.structuredContent
+                assert result["state"] == "publication_unavailable" and result["complete"] == complete
+                assert result["reason"] == ("not_visible" if complete else "discovery_incomplete")
+                assert not {"domain","records","assets","graph","choices","document"} & set(result)
+            assert before == (len(api.gets),len(api.queries))
+    asyncio.run(run())
