@@ -4,6 +4,7 @@ import re
 
 
 def storage_evidence(receipt, domain):
+    from . import domain_google_completion as completion
     from .domain_google_editorial import TABLE
     from .domain_google_entries import group_name
 
@@ -45,6 +46,9 @@ def storage_evidence(receipt, domain):
                               or type(index.get("verified_count")) is not int
                               or index["verified_count"] != receipt["counts"][TABLE]):
         raise ValueError("The native index and the editorial table identify different snapshots.")
+    if receipt.get("completion_protocol") is not None or "completion" in receipt:
+        if receipt.get("completion_protocol") != completion.VERSION or receipt.get("completion") != completion.marker_pin(receipt):
+            raise ValueError("The registered completion does not match its Google marker digest.")
     return dict(state="at_google_revision" if published == domain["revision"] else "local_ahead",
                 google_revision=published, resource=resource, scope_mode=mode, editorial_row_sha256=digest,
                 evidence="registered_publication_receipt", verification={

@@ -113,7 +113,11 @@ class Cloud:
             return Reply(ds, 200 if ds else 404)
         if method == "POST":
             body = kwargs["json"]
+            table_id = names[0], body["tableReference"]["tableId"]
+            if table_id in self.tables:
+                return Reply({}, 409)
             self.save_table(body["tableReference"], body["schema"], [])
+            self.tables[table_id][0].update({key: body[key] for key in ("description", "labels") if key in body})
             return Reply(body)
         table, rows = self.tables.get((names[0], names[2]), ({}, []))
         if names[-1] == "data":

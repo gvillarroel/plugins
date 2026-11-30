@@ -79,7 +79,12 @@ def test_reader_and_restore_keep_projection_opt_in(tmp_path, monkeypatch, includ
         read_google_projection(target, "library", rev, {**receipt, "uid": "wrong"}, session=cloud)
 
 
-def test_announced_projection_failures_roll_back(tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy", [True, False])
+def test_announced_projection_failures_roll_back(tmp_path, monkeypatch, legacy):
+    from knowledge_catalog import domain_google_completion
+
+    if legacy:
+        monkeypatch.setattr(domain_google_completion, "planned", lambda *args: False)
     cloud = Cloud()
     monkeypatch.setattr(domain_create, "can_create", lambda *a: True)
     topic, receipt = publish(DomainStore(tmp_path / "base.sqlite3"), cloud, "library", include=True)
@@ -106,7 +111,7 @@ def test_announced_projection_failures_roll_back(tmp_path, monkeypatch):
         forged = rows_digest(wire_row(SCHEMA, r) for r in rows)
         altered["row_sha256"][TABLE] = altered["published_projection"]["row_sha256"] = forged
         try:
-            with pytest.raises((ValueError, CatalogError), match=message):
+            with pytest.raises((ValueError, CatalogError), match=message if legacy else "completion marker"):
                 restore_google(target, altered, session=cloud)
         finally:
             rows[0][field] = old

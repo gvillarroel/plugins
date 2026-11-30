@@ -2,6 +2,7 @@
 
 import json
 
+from . import domain_google_completion as completion
 from . import domain_google_entries as entries
 from .domain_google_export import KC
 from .domain_google_import import GoogleImport, rows_digest, wire_row
@@ -30,7 +31,8 @@ def verify_group_receipt(receipt, session):
               "entry_group", "entry_group_uid")
     if any(not receipt.get(field) for field in fields):
         raise CatalogError("The receipt lacks the native entry group identity.")
-    return entries.verify_group(session, **{field: receipt[field] for field in fields})
+    return entries.verify_group(session, **{field: receipt[field] for field in fields},
+                                completion_protocol=receipt.get("completion_protocol"))
 
 
 class GoogleGroupImport(GoogleImport):
@@ -46,6 +48,8 @@ class GoogleGroupImport(GoogleImport):
             self.current(conn)
         scope = dict(project=self.project, location=self.location, domain_id=self.domain["id"],
                      revision=self.domain["revision"], snapshot=self.plan["sha256"][:24], dataset=self.dataset)
+        if "completionMarker" in self.plan:
+            scope["completion_protocol"] = completion.VERSION
         saved_uid = self.receipt("entry-group-uid")
         if saved_uid:
             entries.verify_group(self.session, **scope, entry_group=self.binding, entry_group_uid=saved_uid)
@@ -54,6 +58,7 @@ class GoogleGroupImport(GoogleImport):
             saved_uid = self.receipt("entry-group-uid", created["entry_group_uid"])
 
         self.ensure_dataset()
+        completion.check_available(self)
         urls = {name: self.table(name, step) for name, step in self.plan["tables"].items()}
         hashes = {}
         for name in urls:
@@ -73,7 +78,6 @@ class GoogleGroupImport(GoogleImport):
         result["native_entries"] = entries.sync_native_entries(self, receipt=result)
         verify_group_receipt(result, self.session)
         self.ensure_dataset()
-        with self.store._transaction(write=True) as conn:
-            self.completion_owner(conn, result)
-            self.save_completion(conn, result)
+        completion.publish(self, result)
+        completion.record(self.store, self.domain, result)
         return result

@@ -231,6 +231,7 @@ def _registered_index_conflict(store, domain_id, revision, project, location, re
 def google_package(store, domain_id, project=None, location=None, *, google_domain_id=None, owner_name=None,
                    include_published_projection=False, scope_mode="data_domain", native_entries=False):
     """Build the trusted REST requests and data bytes from one consistent local revision."""
+    from . import domain_google_completion as completion
     from . import domain_google_editorial as editorial
     from . import domain_home
 
@@ -366,6 +367,10 @@ def google_package(store, domain_id, project=None, location=None, *, google_doma
         plan.pop("dataDomainBinding")
         plan["gates"].pop("ownerContactProvided")
         plan["gates"].pop("verifiedLocalGoogleUid")
+    target = plan["targetEntryGroup"]["name"] if scope_mode == "entry_group" else binding
+    if completion.planned(store, domain_id, target, dataset, resource):
+        plan["completionMarker"] = completion.marker_step(project, dataset)
+        plan["dedicatedDataset"]["create"]["body"]["labels"][completion.LABEL] = completion.VERSION
     if plan["nativeEntries"]:
         conflict = _registered_index_conflict(store, domain_id, domain["revision"], project, location, resource)
         if conflict:
@@ -383,11 +388,17 @@ def google_package(store, domain_id, project=None, location=None, *, google_doma
                 "dataset": plan["dedicatedDataset"],
                 "tables": plan["tables"],
                 "assignment": plan.get("dataDomainBinding"),
+                **({"completion_marker":plan["completionMarker"]} if "completionMarker" in plan else {}),
                 **({"published_projection":manifest} if include_published_projection else {}),
                 "files": {name: hashlib.sha256(content).hexdigest() for name, content in files.items()},
             }
         )
     ).hexdigest()
+    if "completionMarker" in plan:
+        with store._transaction() as conn:
+            existing = completion.reserved(conn, domain_id, target, dataset)
+        if existing and existing != plan["confirmation"]:
+            plan["gates"]["completionConflict"] = {"resource": resource, "original_confirmation": existing}
     return plan, files
 
 
@@ -403,6 +414,8 @@ def export_google(store, domain_id, project=None, location=None, output=None, *,
     scope_mode = plan["scopeMode"]
     files["plan.json"] = _bytes(plan, pretty=True)
     guide = GROUP_GUIDE if scope_mode == "entry_group" else GUIDE
+    if "completionMarker" in plan:
+        guide += COMPLETION_GUIDE
     if native_entries and scope_mode == "data_domain":
         guide += "\nThis plan includes the native editorial entry index. Apply it with `--native-entries`.\n"
     files["README.md"] = (guide + (PROJECTION_GUIDE if include_published_projection else "")).encode()
@@ -442,6 +455,23 @@ before applying the confirmation with `kc domains import-google --scope-mode ent
 dedicated group and a dedicated BigQuery dataset. The receipt records the Google group UID and dataset creation
 time. The editorial content table contains approved and pending values. The history table preserves approval
 decisions and archived values for restoration. Keep the receipt to verify or restore this revision.
+"""
+
+COMPLETION_GUIDE = """
+## Check that publication finished
+
+The dataset and any native editorial entry group carry the label `kc_completion=v1` from creation.
+After verifying the data tables and any native index, the writer creates the empty BigQuery table
+`publication_receipt_v1`. Its description contains the domain, hosting project and location, revision,
+Google scope UIDs, editorial ledger, row counts and SHA-256 digests for this publication. The local
+receipt pins this metadata by its SHA-256. Google returns the evidence with one `tables.get` request.
+Creating the marker uses `bigquery.tables.create`. Inspecting it uses `bigquery.tables.get`.
+
+An absent marker on a labeled revision means that publication is incomplete. A denied marker lookup
+leaves its status unknown. A retry with the original confirmation can recover an already completed
+revision after a connection loss. Use the original publication options when retrying. Earlier revisions
+use their registered receipts and Google scope and table checks. See the [table creation method](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tables/insert)
+and the [table metadata method](https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tables/get).
 """
 
 PROJECTION_GUIDE = """

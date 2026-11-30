@@ -183,12 +183,15 @@ def restore_google(store, receipt, *, session=None):
 
 
 def _restore_google(store, receipt, *, session=None, read_projection=False, read_content=False,
-                    editorial_table_only=False):
+                    editorial_table_only=False, staging_index=False):
+    from . import domain_google_completion as completion
     from . import domain_google_editorial as editorial
     from . import domain_google_projection as projection
     from . import domain_home
 
     read_content = read_content or editorial_table_only
+    if staging_index and (not read_content or editorial_table_only or read_projection):
+        raise ValueError("Staged reads are restricted to checking native index input.")
     if not isinstance(receipt, dict):
         raise ValueError("Provide the JSON publication receipt.")
     domain_id = _id(receipt.get("domain_id"))
@@ -300,12 +303,18 @@ def _restore_google(store, receipt, *, session=None, read_projection=False, read
             or ds.get("location", "").lower() != location.lower()
             or ds.get("labels", {}).get("kc_domain") != domain_id
             or ds.get("labels", {}).get("kc_snapshot") != stamp
+            or ds.get("labels", {}).get(completion.LABEL) != receipt.get("completion_protocol")
             or ds.get("labels", {}).get("kc_ontology") != ("v1" if includes_ontologies else None)
             or ds.get("labels",{}).get("kc_glossary_support") != ("v1" if includes_support else None)
             or ds.get("labels", {}).get("kc_projection") != (projection.VERSION if declared else None)
             or ds.get("labels", {}).get("kc_editorial") != (editorial.VERSION if has_editorial else None)
         ):
             raise CatalogError("The domain, binding or dataset identity does not match the receipt.")
+        if receipt.get("completion_protocol") is not None:
+            if receipt["completion_protocol"] != completion.VERSION:
+                raise CatalogError("Unsupported Google publication completion protocol.")
+            if not staging_index:
+                completion.verify(get, receipt)
 
     verify_scope()
     rows = {}
@@ -454,6 +463,8 @@ def _restore_google(store, receipt, *, session=None, read_projection=False, read
                 raise CatalogError("The synchronized receipt has no valid confirmation digest.")
             conn.execute("INSERT INTO google_import_receipts VALUES (?,?,?,?)",
                          (domain_id,binding or assignment,"complete/"+confirmation,json.dumps(receipt)))
+            if receipt.get("completion_protocol") == completion.VERSION:
+                completion.reserve(conn, domain_id, binding or assignment, expected_set, confirmation)
     if read_projection:
         return {"origin":"verified_bigquery_table" if declared else "derived_from_verified_legacy_snapshot",
                 "manifest":manifest,"rows":published_rows}

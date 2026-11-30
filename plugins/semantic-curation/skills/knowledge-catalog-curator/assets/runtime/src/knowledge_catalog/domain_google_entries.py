@@ -14,14 +14,13 @@ import time
 import zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 
+from . import domain_google_completion as completion
 from .domain_google_export import KC
 from .domain_google_import import GoogleHttpError, google_request, required, rows_digest, wire_row
 from .domain_provider import google_session, validate_binding
-from .domains import DomainStore, _id
+from .domains import _id
 from .gcp import CatalogError
 
 TABLE = "editorial_content_v1"
@@ -47,7 +46,7 @@ def group_name(project, location, domain_id, revision, snapshot):
 
 
 class _Scope:
-    def __init__(self, session, project, location, domain_id, revision, snapshot, dataset):
+    def __init__(self, session, project, location, domain_id, revision, snapshot, dataset, completion_protocol=None):
         self.group = group_name(project, location, domain_id, revision, snapshot)
         if dataset != f"kc_{domain_id.replace('-', '_')}_r{revision}_{snapshot[:12]}":
             raise ValueError("The dataset does not match the domain, revision and fingerprint.")
@@ -68,6 +67,10 @@ class _Scope:
             "kc_revision": str(revision),
             "kc_snapshot": snapshot,
         }
+        if completion_protocol is not None:
+            if completion_protocol != completion.VERSION:
+                raise CatalogError("Unsupported Google publication completion protocol.")
+            self.labels[completion.LABEL] = completion_protocol
         self.table = f"//bigquery.googleapis.com/projects/{project}/datasets/{dataset}/tables/{TABLE}"
         self.entry_type = self.parent + "/entryTypes/" + KIND
         self.aspect_type = self.parent + "/aspectTypes/" + KIND
@@ -117,7 +120,8 @@ class _Scope:
             raise CatalogError(
                 "The expected native catalog resource is missing or belongs to a different scope."
             )
-        if any(actual.get("labels", {}).get(k) != v for k, v in labels.items()):
+        if (any(actual.get("labels", {}).get(k) != v for k, v in labels.items())
+                or (name == self.group and actual.get("labels", {}).get(completion.LABEL) != labels.get(completion.LABEL))):
             raise CatalogError(f"Refusing to use a foreign or differently versioned catalog resource: {name}")
         return actual
 
@@ -133,15 +137,15 @@ class _Scope:
         return {"entry_group": self.canonical(actual["name"]), "entry_group_uid": required(actual, "uid")}
 
 
-def ensure_group(session, *, project, location, domain_id, revision, snapshot, dataset):
+def ensure_group(session, *, project, location, domain_id, revision, snapshot, dataset, completion_protocol=None):
     """Create or verify only the deterministically named group for this immutable snapshot."""
-    scope = _Scope(session, project, location, domain_id, revision, snapshot, dataset)
+    scope = _Scope(session, project, location, domain_id, revision, snapshot, dataset, completion_protocol)
     return scope.group_identity(create=True)
 
 
-def check_index_available(session, *, project, location, domain_id, revision, snapshot, dataset):
+def check_index_available(session, *, project, location, domain_id, revision, snapshot, dataset, completion_protocol=None):
     """Check for an occupied index before writing a DataDomain or its dedicated dataset."""
-    scope = _Scope(session, project, location, domain_id, revision, snapshot, dataset)
+    scope = _Scope(session, project, location, domain_id, revision, snapshot, dataset, completion_protocol)
     existing = _get(session, scope.group, missing=True)
     if existing is not None:
         scope.check_resource(scope.group, existing, scope.labels)
@@ -149,10 +153,10 @@ def check_index_available(session, *, project, location, domain_id, revision, sn
 
 
 def verify_group(
-    session, *, project, location, domain_id, revision, snapshot, dataset, entry_group, entry_group_uid
+    session, *, project, location, domain_id, revision, snapshot, dataset, entry_group, entry_group_uid, completion_protocol=None
 ):
     """Read the native resource and check its identity and all ownership labels against the receipt."""
-    scope = _Scope(session, project, location, domain_id, revision, snapshot, dataset)
+    scope = _Scope(session, project, location, domain_id, revision, snapshot, dataset, completion_protocol)
     actual = scope.group_identity(create=False)
     if actual != {"entry_group": scope.canonical(entry_group), "entry_group_uid": entry_group_uid}:
         raise CatalogError("The native entry group has a different Google UID or name than the receipt.")
@@ -236,18 +240,17 @@ def _scope_from_receipt(session, receipt):
         receipt["revision"],
         stamp,
         dataset,
+        receipt.get("completion_protocol"),
     )
     if scope.table.rsplit("/tables/", 1)[0] != receipt.get("resource"):
         raise CatalogError("The BigQuery resource is outside the selected domain.")
     return scope
 
 
-def _verified_rows(scope, receipt):
+def _verified_rows(scope, receipt, *, staging_index=False):
     from .domain_google_restore import _restore_google
 
-    with TemporaryDirectory() as temp:
-        scratch = DomainStore(Path(temp) / "catalog.sqlite3")
-        return _restore_google(scratch, receipt, session=scope.session, read_content=True)["rows"]
+    return _restore_google(None, receipt, session=scope.session, read_content=True, staging_index=staging_index)["rows"]
 
 
 def _size(value):
@@ -504,6 +507,8 @@ def _catalog_entries(session, receipt, *, create, approval_status=None, verified
     if approval_status not in {None, "pending", "approved"}:
         raise ValueError("Select the approved or pending editorial state.")
     scope = _scope_from_receipt(session, receipt)
+    if verified_rows is None and create and receipt.get("completion_protocol"):
+        verified_rows = _verified_rows(scope, receipt, staging_index=True)
     rows = _verified_rows(scope, receipt) if verified_rows is None else verified_rows
     group = scope.group_identity(create=create and receipt.get("scope_mode") != "entry_group")
     claimed = receipt if receipt.get("scope_mode") == "entry_group" else receipt.get("native_entries")

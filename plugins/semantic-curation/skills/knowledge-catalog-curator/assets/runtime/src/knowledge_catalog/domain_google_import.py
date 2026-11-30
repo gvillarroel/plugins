@@ -12,9 +12,9 @@ from urllib.parse import urlencode
 
 from requests.exceptions import RequestException
 
-from . import domain_create, domain_home, domain_provider
+from . import domain_create, domain_google_completion, domain_home, domain_provider
 from .domain_google_export import KC, google_package
-from .domains import _log, _revision, _string
+from .domains import _revision, _string
 from .gcp import CatalogError
 
 
@@ -94,37 +94,6 @@ class GoogleImport:
         domain_home.resolve(current, self.project, self.location)
         if not domain_create.can_create(self.store.path.parent, self.project, self.location):
             raise ValueError("Writes are disabled for this project and location.")
-
-    def completion_owner(self, conn, result):
-        """Recheck local ownership after Google verified the immutable revision."""
-        current = self.store._summary(conn, self.domain["id"])
-        if ((current["project"], current["location"]) != (self.project, self.location)
-                or current["revision"] < self.domain["revision"]):
-            raise CatalogError("The domain home or its revision history changed during publication.")
-        original_identity = self.domain["binding"], self.domain["google_uid"]
-        current_identity = current["binding"], current["google_uid"]
-        confirmed_identity = result.get("binding"), result.get("uid")
-        if current_identity != original_identity and current_identity != confirmed_identity:
-            raise CatalogError("The Google identity changed during publication.")
-        if (result["scope_mode"] == "data_domain" and not current["binding"] and
-                (current["parent_id"], current["parent_binding"]) !=
-                (self.domain["parent_id"], self.domain["parent_binding"])):
-            raise CatalogError("The parent domain changed while its Google binding was being created.")
-        return current
-
-    def save_completion(self, conn, result):
-        if result["scope_mode"] == "data_domain":
-            owner = None
-            if self.plan["gates"]["ownerContactProvided"]:
-                owner = self.plan["targetDomain"]["createIfMissing"]["body"]["contacts"]["identities"][0]["contactName"]
-            result["owner_option_sha256"] = _owner_digest(result["confirmation"], owner)
-        key = (self.domain["id"], self.binding, "complete/" + result["confirmation"])
-        conn.execute("INSERT OR IGNORE INTO google_import_receipts VALUES (?,?,?,?)", (*key, json.dumps(result)))
-        saved = conn.execute(
-            "SELECT value FROM google_import_receipts WHERE domain_id=? AND binding=? AND step=?", key
-        ).fetchone()
-        if {**json.loads(saved[0]), "mode": "published"} != result:
-            raise CatalogError("Concurrent publication returned a different Google resource identity.")
 
     def request(self, method, url, **kwargs):
         """Guard every Google mutation, including writes issued by the native index helper."""
@@ -272,6 +241,7 @@ class GoogleImport:
             or data.get("creationTime") != saved
             or data.get("datasetReference") != body["datasetReference"]
             or data.get("location", "").lower() != self.location.lower()
+            or data.get("labels", {}).get(domain_google_completion.LABEL) != body["labels"].get(domain_google_completion.LABEL)
             or any(data.get("labels", {}).get(k) != v for k, v in body["labels"].items())
         ):
             raise CatalogError("The dataset does not match its creation receipt. Check its identity.")
@@ -363,6 +333,7 @@ class GoogleImport:
     def finish(self, remote, assignment, urls):
         result = {
             "mode": "published",
+            **({"completion_protocol": domain_google_completion.VERSION} if "completionMarker" in self.plan else {}),
             "domain_id": self.domain["id"],
             "revision": self.domain["revision"],
             "confirmation": self.plan["confirmation"],
@@ -393,33 +364,13 @@ class GoogleImport:
             from .domain_google_entries import sync_native_entries
 
             result["native_entries"] = sync_native_entries(self, receipt=result)
-        with self.store._transaction(write=True) as conn:
-            current = self.completion_owner(conn, result)
-            if not current["binding"]:
-                # Only this edge is transferred. Existing children stay attached to the same editorial ID.
-                conn.execute("DELETE FROM editorial_hierarchy WHERE domain_id=?", (self.domain["id"],))
-                conn.execute("INSERT INTO google_identities VALUES (?,?)", (self.domain["id"], remote["uid"]))
-                conn.execute(
-                    "INSERT INTO google_hierarchy VALUES (?,?,?)",
-                    (
-                        self.domain["id"],
-                        self.canonical(remote["name"]),
-                        self.canonical(remote.get("parentDataDomain", "")),
-                    ),
-                )
-                rev = current["revision"] + 1
-                conn.execute(
-                    "UPDATE domains SET binding=?, revision=?, status='draft' WHERE id=?",
-                    (self.binding, rev, self.domain["id"]),
-                )
-                _log(
-                    conn,
-                    self.domain["id"],
-                    rev,
-                    "google-import",
-                    "Verified the Google binding for the published revision.",
-                )
-            self.save_completion(conn, result)
+        owner = None
+        if self.plan["gates"]["ownerContactProvided"]:
+            owner = self.plan["targetDomain"]["createIfMissing"]["body"]["contacts"]["identities"][0]["contactName"]
+        result["owner_option_sha256"] = _owner_digest(result["confirmation"], owner)
+        domain_google_completion.publish(self, result)
+        hierarchy = self.canonical(remote["name"]), self.canonical(remote.get("parentDataDomain", ""))
+        domain_google_completion.record(self.store, self.domain, result, hierarchy)
         return result
 
     def run(self):
@@ -436,10 +387,12 @@ class GoogleImport:
             check_index_available(
                 self.session, project=self.project, location=self.location, domain_id=self.domain["id"],
                 revision=self.domain["revision"], snapshot=self.plan["sha256"][:24], dataset=self.dataset,
+                completion_protocol=domain_google_completion.VERSION if "completionMarker" in self.plan else None,
             )
         parent = self.parent()
         remote = self.ensure_domain(parent)
         self.ensure_dataset()
+        domain_google_completion.check_available(self)
         urls = {key: self.table(key, table) for key, table in self.plan["tables"].items()}
         assignment = self.assignment()
         # Recheck resource identity after potentially long-running loads and permission propagation.
@@ -477,21 +430,35 @@ def wire_row(fields, row):
 
 
 def _completed_request(store, domain_id, project, location, revision, confirmation, scope_mode,
-                       google_domain_id, owner_name, native_entries, include_projection):
+                       google_domain_id, owner_name, native_entries, include_projection, session):
     """Recover a completed request without regenerating a plan from a newer workspace."""
     from .domain_google_proof import storage_evidence
     from .domain_google_query import _NoPublication, _receipt_for_domain
 
+    staged = None
     with store._transaction() as conn:
         current = store._summary(conn, domain_id)
         domain_home.resolve(current, project, location)
         try:
             receipt = _receipt_for_domain(conn, current, revision, expected_confirmation=confirmation)
         except _NoPublication:
-            if revision is not None:
-                _revision(current, revision)
-            return None
-        storage_evidence(receipt, current)
+            rows = conn.execute("SELECT binding,value FROM google_import_receipts WHERE domain_id=? AND step=?",
+                                (domain_id, "pending-completion/" + confirmation)).fetchall()
+            if not rows:
+                if revision is not None:
+                    _revision(current, revision)
+                return None
+            if len(rows) != 1:
+                raise ValueError("Several Google scopes claim the same staged completion.")
+            staged = json.loads(rows[0][1])
+            receipt = staged["receipt"]
+            if (receipt.get("domain_id") != domain_id or receipt.get("confirmation") != confirmation
+                    or rows[0][0] != (receipt.get("binding") or receipt.get("entry_group"))
+                    or (revision is not None and receipt.get("revision") != revision)):
+                raise ValueError("The staged completion belongs to a different publication.")
+            domain_google_completion.owner(store, conn, staged["source"], receipt)
+            domain_home.resolve(current, *domain_home.receipt_home(receipt))
+        storage_evidence(receipt, {**current, "binding": receipt.get("binding", current["binding"])})
         mode = receipt.get("scope_mode", "data_domain")
         if ((scope_mode is not None and mode != scope_mode)
                 or ("published_projection" in receipt) != include_projection
@@ -513,7 +480,9 @@ def _completed_request(store, domain_id, project, location, revision, confirmati
             if ((proof is not None and proof != _owner_digest(confirmation, owner))
                     or (proof is None and owner is not None)):
                 raise ValueError("The confirmation cannot verify these owner options for the completed request.")
-        return {**receipt, "mode": "previously_published"}
+    if staged:
+        return domain_google_completion.recover(store, staged, session or domain_provider.google_session(receipt["project"]))
+    return {**receipt, "mode": "previously_published"}
 
 
 def import_google(
@@ -535,7 +504,7 @@ def import_google(
         if not isinstance(confirmation, str) or not re.fullmatch(r"[0-9a-f]{64}", confirmation):
             raise ValueError("Enter the full SHA-256 digest for the revision and destination.")
         previous = _completed_request(store, domain_id, project, location, expected_revision, confirmation,
-                                      scope_mode, google_domain_id, owner_name, native_entries, include_published_projection)
+                                      scope_mode, google_domain_id, owner_name, native_entries, include_published_projection, session)
         if previous:
             return previous
     plan, files = google_package(
@@ -560,6 +529,7 @@ def import_google(
             "gates": plan["gates"],
             "resource": plan["resource"],
             "rows": {k: v["rows"] for k, v in plan["tables"].items()},
+            **({"completion_marker": plan["completionMarker"]} if "completionMarker" in plan else {}),
             **({"planned_projection":plan["published_projection"]} if include_published_projection else {}),
         }
     if confirmation != plan["confirmation"]:
@@ -576,6 +546,9 @@ def import_google(
     with store._transaction(write=True) as conn:
         _revision(store._summary(conn, domain_id), plan["sourceDomain"]["revision"])
         domain_home.claim(conn, domain_id, project, location)
+        if "completionMarker" in plan:
+            dataset = plan["resource"].rsplit("/", 1)[1]
+            domain_google_completion.reserve(conn, domain_id, target, dataset, confirmation)
     importer = GoogleImport
     if scope_mode == "entry_group":
         from .domain_google_group import GoogleGroupImport
