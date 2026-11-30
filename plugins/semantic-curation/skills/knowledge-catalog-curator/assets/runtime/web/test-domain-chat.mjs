@@ -174,7 +174,7 @@ try {
   const creationPath = `projects/${project}/locations/${region}/operations/test-audit`;
   let creation = null;
   const snapshotCalls = [];
-  let savedZoneRevision, failBoundUid = true;
+  let savedZoneReceipt, zoneVerificationFault, failBoundUid = true;
   let holdSales = false;
   await page.exposeFunction("callCatalog", async (params) => {
     if (params.name === "list_catalog_projects") {
@@ -197,7 +197,6 @@ try {
         return plan;
       }
       assert.equal(confirmation, preview.confirmation);
-      if (group) savedZoneRevision = preview.revision;
       const receipt = {
         mode:"published", domain_id:options.domain_id, revision:preview.revision, confirmation, resource:preview.resource,
         ...(group ? {scope_mode:"entry_group", project:preview.project, location:preview.location,
@@ -207,11 +206,21 @@ try {
           table_resource:preview.resource + "/tables/editorial_content_v1"}}),
         ...(preview.planned_projection && {published_projection:preview.planned_projection}),
       };
+      if (group) savedZoneReceipt = receipt;
       failBoundUid = false;
       return {content:[], structuredContent:receipt};
     }
     if (projectedGraphPage && params.name === "read_domain_ontology" && params.arguments.view === "graph")
       return projectedGraphPage(params.arguments);
+    if (params.name === "read_google_domain_content" && params.arguments.domain_id === "zones") {
+      assert.deepEqual(params.arguments, {domain_id:"zones", expected_revision:savedZoneReceipt.revision,
+        expected_confirmation:savedZoneReceipt.confirmation, limit:1});
+      if (zoneVerificationFault === "denied") throw Error("Google returned 403 for the selected dataset.");
+      return {content:[], structuredContent:{origin:"verified_bigquery_table", domain_id:"zones",
+        revision:savedZoneReceipt.revision, project:secondProject, location:secondRegion,
+        dataset:zoneVerificationFault === "other" ? "another domain dataset" : savedZoneReceipt.resource,
+        table:"editorial_content_v1", row_sha256:(zoneVerificationFault === "digest" ? "a" : "e").repeat(64), total:2}};
+    }
     if (params.name === "google_mcp_status") {
       return {
         content: [],
@@ -248,8 +257,15 @@ try {
       domain_id:"soporte", expected_revision:support.domain.revision, source:"google",
     });
     const result = cloudReport ? structuredClone(snapshotReport) : await client.callTool(params);
-    if (savedZoneRevision && params.name === "open_domain" && result.structuredContent?.domain.id === "zones")
-      result.structuredContent.domain.google_snapshot_revision = savedZoneRevision;
+    const headers = result.structuredContent?.domains || [result.structuredContent?.domain];
+    for (const d of headers.filter(header => header?.id === "zones")) {
+      const revision = savedZoneReceipt?.revision ?? null;
+      d.storage = {state:revision ? (d.revision === revision ? "at_google_revision" : "local_ahead") : "workspace_only",
+        workspace_revision:d.revision, google_revision:revision, project:d.project, location:d.location,
+        resource:savedZoneReceipt?.resource, editorial_row_sha256:revision ? "e".repeat(64) : null, verification:revision ? {tool:"read_google_domain_content",
+          arguments:{domain_id:d.id, expected_revision:revision, expected_confirmation:savedZoneReceipt.confirmation, limit:1}} : null};
+      if (revision) d.google_snapshot_revision = revision;
+    }
     if (!snapshotReport && params.name === "export_domain_report" && !result.isError && params.arguments.domain_id === "soporte") {
       snapshotReport = structuredClone(result);
       Object.assign(snapshotReport.structuredContent, {source:"google", google_snapshot:{
@@ -258,6 +274,8 @@ try {
     }
     if (snapshotReport && params.name === "open_domain" && result.structuredContent?.domain.id === "soporte") {
       result.structuredContent.domain.google_snapshot_revision = support.domain.revision;
+      // Older hosts expose only the flat receipt revision.
+      delete result.structuredContent.domain.storage;
     }
     if (params.name === "export_domain_ontology" && !result.isError) {
       ontologyExportCalls.push(params.arguments);
@@ -724,6 +742,7 @@ try {
   await app.getByRole("button", { name: "Request domain", exact: true }).click();
   await dialog.getByLabel("ID", { exact: true }).fill("zones");
   await dialog.getByLabel("Name", { exact: true }).fill("Zones");
+  await dialog.getByLabel("Description", {exact:true}).fill("Original domain purpose.");
   const hostingProject = dialog.getByRole("combobox", {name:"Hosting project", exact:true});
   assert.equal(await hostingProject.inputValue(), "");
   await dialog.getByRole("button", { name:"Request", exact:true }).click();
@@ -756,7 +775,49 @@ try {
   await dialog.getByText("Google entry group", {exact:true}).waitFor();
   await dialog.getByRole("button", {name:"Save snapshot"}).click();
   await dialog.waitFor({state:"hidden"});
-  await inspector.getByText("Saved to Google · revision 1", {exact:true}).waitFor();
+  const storage = inspector.getByRole("region", {name:"Domain storage"});
+  await storage.getByText("Workspace matches the Google save", {exact:true}).waitFor();
+  assert.equal(await storage.getByText("Revision 1", {exact:true}).count(), 2);
+  const verifySnapshot = storage.getByRole("button", {name:"Verify in Google"});
+  for (const [fault, feedback] of [["denied", /Could not verify.*403/], ["other", /different snapshot/], ["digest", /different snapshot/],
+                                  [null, /Verified in Google · revision 1 · 2 editorial records/]]) {
+    zoneVerificationFault = fault;
+    await verifySnapshot.click();
+    await storage.getByRole("status").getByText(feedback).waitFor();
+  }
+  const approval = inspector.getByRole("region", {name:"Content approval"});
+  const oldCounts = await approval.locator(".approval-count").allTextContents();
+  async function checkStorageLayout(label) {
+    await page.evaluate(() => window.setCatalogTheme("light"));
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector(".main-pane")).backgroundColor === "rgb(255, 255, 255)");
+    for (const width of [320, 390, 1000]) {
+      await page.setViewportSize({width, height:900});
+      assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      const fits = await storage.evaluate(node => node.scrollWidth <= node.clientWidth + 1);
+      assert.ok(fits, "Storage panel clips at " + width + "px");
+      if (process.env.KC_QA_STORAGE_SCREENSHOT && width !== 390) {
+        await inspector.screenshot({path:process.env.KC_QA_STORAGE_SCREENSHOT + "-" + label + "-" + width + ".png"});
+      }
+    }
+  }
+  await checkStorageLayout("saved");
+  const editedZone = await client.callTool({name:"domain_action", arguments:{domain_id:"zones",
+    action:"update", expected_revision:1, payload:{description:"A locally revised domain purpose."}}});
+  assert.ok(!editedZone.isError);
+  await app.getByRole("button", {name:"Refresh catalog",exact:true}).click();
+  await storage.getByText("Local changes since the Google save", {exact:true}).waitFor();
+  await storage.getByText("Revision 2", {exact:true}).waitFor();
+  await storage.getByText("Revision 1", {exact:true}).waitFor();
+  assert.deepEqual(await approval.locator(".approval-count").allTextContents(), oldCounts);
+  assert.equal(await inspector.getByLabel("Report source").inputValue(), "workspace");
+  await checkStorageLayout("draft");
+  // The assistant can save the current revision elsewhere while the iframe lacks focus.
+  await page.getByRole("button", {name:"Test conversation"}).click();
+  savedZoneReceipt = {...savedZoneReceipt, revision:2, confirmation:"f".repeat(64)};
+  await app.locator("#command").focus();
+  await storage.getByText("Workspace matches the Google save", {exact:true}).waitFor();
+  assert.equal(await storage.getByText("Revision 2", {exact:true}).count(), 2);
+  assert.deepEqual(await approval.locator(".approval-count").allTextContents(), oldCounts);
   assert.equal(snapshotCalls.length, 5);
   await inspector.getByRole("button", { name:"Governance", exact:true }).click();
   await dialog.waitFor({state:"hidden"});

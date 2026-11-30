@@ -5,7 +5,7 @@ description: "Navigate the Knowledge Catalog plugin's native domain workspace an
 
 # Knowledge Catalog Domains
 
-When creating an editorial domain, select its hosting Google Cloud project and location. Use `list_catalog_projects` to see the configured destinations. Pass `project` and `location` to `request_domain` and read them back from the domain header. The directory spans projects, and `list_domains(project=...)` filters it by the stored hosting project. For a cloud save, use the selected domain's verified destination. A completed publication receipt identifies the revision stored in Google.
+When creating an editorial domain, select its hosting Google Cloud project and location. Use `list_catalog_projects` to see the configured destinations. Pass `project` and `location` to `request_domain` and read them back from the domain header. The directory spans projects, and `list_domains(project=...)` filters it by the stored hosting project. For a cloud save, use the selected domain's verified destination. A completed publication receipt identifies the revision stored in Google. Use the **Storage** panel to compare the workspace and last recorded Google revisions. **Verify in Google** checks that exact saved snapshot. Read **Content approval** for the editorial status of the selected revision.
 
 For an authenticated Google read, call `read_google_domain_content(domain_id, expected_revision, status="pending", kind="context")`. Use `status="approved"` for effective approved values. Inspect the Google resource and revision in the response. For an export sourced from that snapshot, use `export_domain_report` with `source="google"`, the same domain ID and revision.
 

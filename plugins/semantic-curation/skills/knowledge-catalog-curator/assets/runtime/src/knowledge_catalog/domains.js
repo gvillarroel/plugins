@@ -222,6 +222,7 @@
   const boundTools = new Set([
     "assign_domain_home",
     "publish_google_snapshot",
+    "read_google_domain_content",
     "domain_action",
     "domain_context",
     "google_mcp_entry",
@@ -284,7 +285,8 @@
       const unchanged = listing.domains.length === model.domains.length &&
         listing.domains.every((d, index) => {
           const previous = model.domains[index];
-          return previous.id === d.id && previous.revision === d.revision && previous.parent_id === d.parent_id;
+          return previous.id === d.id && previous.revision === d.revision && previous.parent_id === d.parent_id &&
+            sameStorage(previous, d);
         });
       if (unchanged) return;
       const active = listing.domains.find((d) => d.id === model.selected);
@@ -292,14 +294,14 @@
         await refresh(listing);
         return;
       }
-      if (active && active.revision !== revision) {
+      if (active && (active.revision !== revision || !sameStorage(current()?.domain, active))) {
         const detail = validDetail(await call("open_domain", { domain_id: active.id }), active.id);
         if (!canApply()) { directoryCheckPending = true; return; }
         model.domains = listing.domains;
         applyDetail(detail, true);
       } else {
         model.domains = listing.domains;
-        if (active && current()) model.detail.domain = active;
+        if (active && current()) model.detail.domain = {...current().domain, ...active};
         renderMap();
         renderComparison();
         renderInspector();
@@ -365,7 +367,11 @@
   function applyDetail(detail, keepPage = false) {
     const checked = validDetail(detail, model.selected);
     const idx = model.domains.findIndex((d) => d.id === checked.domain.id);
-    if (idx >= 0) checked.domain = { ...model.domains[idx], ...checked.domain };
+    if (idx >= 0) {
+      // Receipts describe this exact response. A cached receipt can refer to an older revision or home.
+      const {storage, google_snapshot_revision, ...summary} = model.domains[idx];
+      checked.domain = {...summary, ...checked.domain};
+    }
     model.detail = checked;
     model.loadError = "";
     queueContext(checked.domain);
@@ -797,6 +803,76 @@
       );
     }
   }
+  function sameStorage(previous, incoming) {
+    if (!previous || previous.project !== incoming.project || previous.location !== incoming.location) return false;
+    const a = previous.storage, b = incoming.storage;
+    // Older directory responses omit storage metadata even when open_domain includes a receipt.
+    if (!b) return true;
+    return a?.state === b.state && a?.google_revision === b.google_revision && a?.resource === b.resource &&
+      a?.verification?.arguments?.expected_confirmation === b.verification?.arguments?.expected_confirmation;
+  }
+  function snapshotRevision(domain) {
+    const storage = domain.storage;
+    if (storage && (storage.workspace_revision !== domain.revision ||
+        storage.project !== domain.project || storage.location !== domain.location ||
+        !["at_google_revision", "local_ahead"].includes(storage.state))) return null;
+    const revision = storage ? storage.google_revision : domain.google_snapshot_revision;
+    return Number.isSafeInteger(revision) && revision > 0 && revision <= domain.revision ? revision : null;
+  }
+  function storagePanel(d) {
+    const section = el("section", "storage-summary");
+    section.setAttribute("aria-label", "Domain storage");
+    section.append(el("h3", "", "Storage"));
+    const revision = snapshotRevision(d);
+    const changed = revision && revision < d.revision;
+    let state = d.storage?.state === "workspace_only" ? "Workspace draft" : "Storage details unavailable";
+    if (!d.project) state = "Hosting project unassigned";
+    if (revision) state = changed ? "Local changes since the Google save" : "Workspace matches the Google save";
+    if (d.storage?.state === "unresolved") state = "Google publication receipt needs review";
+    const status = el("p", "storage-state", state);
+    if (changed) status.classList.add("storage-ahead");
+    section.append(status);
+    const facts = el("dl", "storage-versions");
+    facts.append(el("dt", "", "Workspace"), el("dd", "", "Revision " + d.revision),
+      el("dt", "", "Last recorded Google save"), el("dd", "", revision ? "Revision " + revision :
+        (d.storage?.state === "unresolved" ? "Unresolved" : d.storage?.state === "workspace_only" ? "No publication recorded" : "Unavailable")));
+    section.append(facts);
+    if (d.project) section.append(el("p", "details", "Hosting project · " + homeLabel(d)));
+    const actions = el("div", "actions");
+    section.append(actions);
+    if (d.project) actions.append(button("Save to Google", () => saveDomainToGoogle(d), {icon:"cloud"}));
+    else actions.append(button("Assign hosting project", () => assignHome(d), {icon:"cloud"}));
+    const verify = d.storage?.verification;
+    const args = verify?.arguments;
+    if (revision && verify?.tool === "read_google_domain_content" && args?.domain_id === d.id &&
+        args.expected_revision === revision && /^[a-f0-9]{64}$/.test(args.expected_confirmation) &&
+        /^[a-f0-9]{64}$/.test(d.storage.editorial_row_sha256) && d.storage.resource) {
+      const result = el("p", "details");
+      result.setAttribute("role", "status");
+      section.append(result);
+      const check = button("Verify in Google", async () => {
+        check.disabled = true;
+        result.textContent = "Checking the saved revision in Google…";
+        try {
+          const data = await call("read_google_domain_content", {domain_id:d.id, expected_revision:revision,
+            expected_confirmation:args.expected_confirmation, limit:1});
+          if (!section.isConnected) return;
+          if (data.origin !== "verified_bigquery_table" || data.domain_id !== d.id || data.revision !== revision ||
+              data.dataset !== d.storage.resource || data.table !== "editorial_content_v1" ||
+              data.project !== d.project || data.location !== d.location || data.row_sha256 !== d.storage.editorial_row_sha256 ||
+              !Number.isSafeInteger(data.total) || data.total < 0)
+            throw Error("The Google response identifies a different snapshot from this publication receipt.");
+          result.textContent = "Verified in Google · revision " + revision + " · " + counted(data.total, "editorial record") + ".";
+        } catch (err) {
+          if (section.isConnected) result.textContent = "Could not verify this Google save. " + (err.message || String(err));
+        } finally {
+          check.disabled = false;
+        }
+      }, {icon:"cloud"});
+      actions.append(check);
+    }
+    return section;
+  }
   function renderInspector() {
     const box = $("inspector"),
       detail = current();
@@ -828,11 +904,7 @@
     const d = detail.domain, group = el("div", "domain-heading");
     group.append(el("h2", "", d.title), el("span", "chip", statusNames[d.status] || d.status), el("span", "id", d.id));
     box.append(group);
-    if (d.project) {
-      box.append(el("p", "details", "Hosting project · " + homeLabel(d)));
-      if (d.google_snapshot_revision) box.append(el("p", "details", "Saved to Google · revision " + d.google_snapshot_revision));
-      box.append(button("Save to Google", () => saveDomainToGoogle(d), {icon: "cloud"}));
-    } else box.append(button("Assign hosting project", () => assignHome(d), {icon: "cloud"}));
+    box.append(storagePanel(d));
     if (d.description) box.append(el("p", "details", d.description));
     const review = detail.content_review;
     if (review && review.domain_id === d.id && review.revision === d.revision) {
@@ -922,7 +994,7 @@
       nav.prepend(button("Compare features", () => compareFeatures(), { icon: "taxonomy" }));
     box.append(nav);
     const exports = el("div", "actions report-actions");
-    const googleRevision = detail.domain.google_snapshot_revision;
+    const googleRevision = snapshotRevision(d);
     const source = field("report-source", "Report source", {type:"select", value:reportSourceFor(d),
       choices:[["workspace", "Workspace · r" + detail.domain.revision],
                ["google", googleRevision ? "Google Knowledge Catalog · r" + googleRevision : "Google · no registered snapshot"]]});
@@ -3587,14 +3659,15 @@
     return base + editionInfo[filter].suffix + ".pdf";
   }
   function reportSourceFor(d) {
-    return model.reportSource ?? (d.google_snapshot_revision === d.revision ? "google" : "workspace");
+    const revision = snapshotRevision(d);
+    return revision ? (model.reportSource ?? (revision === d.revision ? "google" : "workspace")) : "workspace";
   }
   async function exportDomainReport(received, format = "pdf") {
     const d = current()?.domain;
     if (!d) return message("Select a domain to export its report.", true);
     if (model.busy) return;
     const google = received ? received.source === "google" : reportSourceFor(d) === "google";
-    const revision = google ? (received?.revision ?? d.google_snapshot_revision) : d.revision;
+    const revision = google ? (received?.revision ?? snapshotRevision(d)) : d.revision;
     const sameGoogleSnapshot = file => file.source === "google" && file.google_snapshot?.domain_id === d.id &&
       file.google_snapshot.revision === revision && file.google_snapshot.origin === "verified_bigquery_table";
     if (google && (!Number.isSafeInteger(revision) || revision < 1 || (received && !sameGoogleSnapshot(received))))
