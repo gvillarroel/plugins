@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
 from .gcp import CatalogError
 
@@ -153,19 +154,25 @@ def record(store, source, result, hierarchy=None):
                      (did, target, "pending-completion/" + confirmation))
 
 
+class GoogleReadSession:
+    def __init__(self, session):
+        self.session = session
+
+    def request(self, method, url, **kwargs):
+        endpoint = urlsplit(url)
+        if (method != "GET" or endpoint.scheme != "https"
+                or endpoint.netloc not in {"bigquery.googleapis.com", "dataplex.googleapis.com", "cloudresourcemanager.googleapis.com"}):
+            raise CatalogError("This operation only permits Google metadata and content reads.")
+        return self.session.request(method, url, **kwargs)
+
+
 def recover(store, staged, session):
     """Finish an interrupted local commit only after reading the same completed revision back from Google."""
     from .domain_google_import import google_request
     from .domain_google_restore import restore_google
     from .domains import DomainStore
 
-    class GoogleReads:
-        def request(self, method, url, **kwargs):
-            if method != "GET":
-                raise CatalogError("Publication recovery only permits Google metadata and content reads.")
-            return session.request(method, url, **kwargs)
-
-    reads = GoogleReads()
+    reads = GoogleReadSession(session)
     receipt = staged["receipt"]
     body, pin = _body(receipt)
     if receipt.get("completion") != pin:

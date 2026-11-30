@@ -18,6 +18,7 @@ from pydantic import ConfigDict, StrictBool, StrictInt, validate_call
 from . import __version__
 from . import domain_glossary_support as glossary
 from .domain_google_export import export_google
+from .domain_google_portable import PortableGoogleScope
 from .domain_mentions import register_mentions
 from .domain_prompts import register_domain_prompts
 from .domain_semantics import SemanticChange
@@ -788,6 +789,7 @@ def make_mcp(store, **settings):
         domain_id: str, expected_revision: StrictInt, format: Literal["pdf", "pdf_with_specimens", "glossary_zip"] = "pdf",
         approval_filter: Literal["approved", "pending_changes", "all"] | None = None,
         source: Literal["workspace", "google"] = "workspace", receipt: dict | None = None,
+        portable_scope: PortableGoogleScope | None = None,
     ) -> CallToolResult:
         """Export one domain as a PDF. Read the context, domain map, taxonomy and directed graph first.
 
@@ -799,6 +801,8 @@ def make_mcp(store, **settings):
         Choose glossary_zip without an approval filter for the full evidence archive, including pending entries.
 
         For Google, use the revision returned by read_google_domain_content and set source="google".
+        With a portable receipt, pass its project, location, scope_uid and confirmation in portable_scope
+        to verify Google directly from any profile. Legacy confirmation digests come from the supplied receipt.
         Google reports re-read the catalog scope, its dataset, sources and approval values at export time.
         For a workspace report, use the ID and revision from open_domain. Drafts and published domains can both be exported.
         Download the file from the domain workspace or save it with the local CLI's domains report command.
@@ -806,7 +810,8 @@ def make_mcp(store, **settings):
         from .domain_google_query import domain_report_from_source
 
         data, info = domain_report_from_source(store, domain_id, expected_revision, format=format,
-                                               approval_filter=approval_filter, source=source, receipt=receipt)
+                                               approval_filter=approval_filter, source=source, receipt=receipt,
+                                               portable_scope=portable_scope)
         return CallToolResult(
             content=[TextContent(type="text", text=json.dumps(info, ensure_ascii=False))],
             structuredContent=info,
@@ -817,15 +822,17 @@ def make_mcp(store, **settings):
               annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
     def export_domain_ontology(domain_id: str, topic_id: str, expected_revision: StrictInt,
                                include_documents: StrictBool = False, source: Literal["workspace", "google"] = "workspace",
-                               receipt: dict | None = None) -> CallToolResult:
+                               receipt: dict | None = None, portable_scope: PortableGoogleScope | None = None) -> CallToolResult:
         """Export the topic's RDF and per-source graphs. Select google for a verified snapshot.
 
         Set include_documents=true to include the complete texts pinned by the analysis.
+        A portable receipt and its explicit portable_scope can be used from a fresh profile.
         """
         from .domain_google_query import domain_ontology_from_source
 
         data, info = domain_ontology_from_source(store, domain_id, topic_id, expected_revision,
-                                                 include_documents=include_documents, source=source, receipt=receipt)
+                                                 include_documents=include_documents, source=source, receipt=receipt,
+                                                 portable_scope=portable_scope)
         return CallToolResult(content=[TextContent(type="text", text=json.dumps(info, ensure_ascii=False))],
                               structuredContent=info, _meta={"content_base64": base64.b64encode(data).decode("ascii")})
 

@@ -163,7 +163,7 @@ def _verified_origin(receipt, rows, session, local_revision):
         "domain_id": receipt["domain_id"],
         "revision": receipt["revision"],
         "local_revision": local_revision,
-        "newer_local_revision": local_revision > receipt["revision"],
+        "newer_local_revision": local_revision > receipt["revision"] if local_revision is not None else None,
         "scope_mode": scope_mode,
         "project": project,
         "location": location,
@@ -225,14 +225,24 @@ def read_google_domain_content(store, domain_id, expected_revision=None, receipt
 
 
 @contextmanager
-def _export_store(store, domain_id, expected_revision, source, receipt, session):
+def _export_store(store, domain_id, expected_revision, source, receipt, session, portable_scope=None):
     """Restore the selected revision and keep its verified store alive throughout an export."""
-    if source == "workspace" and receipt is None:
+    if source == "workspace" and receipt is None and portable_scope is None:
         yield store, expected_revision, None
         return
     if source != "google":
         raise ValueError("Select source=google to export using a Google snapshot receipt.")
-    receipt, local_revision = _published_receipt(store, domain_id, expected_revision, receipt)
+    if portable_scope is None:
+        receipt, local_revision = _published_receipt(store, domain_id, expected_revision, receipt)
+    else:
+        from .domain_google_completion import GoogleReadSession
+        from .domain_google_portable import PortableGoogleScope
+        from .domain_provider import google_session
+
+        portable_scope = PortableGoogleScope.model_validate(portable_scope)
+        portable_scope.check(domain_id, expected_revision, receipt)
+        session = GoogleReadSession(session or google_session(portable_scope.project))
+        local_revision = None
     with TemporaryDirectory(prefix="kc-google-report-") as folder:
         scratch = DomainStore(Path(folder) / "snapshot.sqlite3")
         _restore_google(scratch, receipt, session=session)
@@ -243,14 +253,18 @@ def _export_store(store, domain_id, expected_revision, source, receipt, session)
             with scratch._transaction() as conn:
                 rows = content_rows(conn, scratch, scratch._summary(conn, domain_id))
         origin, _ = _verified_origin(receipt, rows, session, local_revision)
+        if portable_scope is not None:
+            origin.update(receipt_source="caller_supplied", scope_uid=portable_scope.scope_uid,
+                          confirmation=portable_scope.confirmation,
+                          confirmation_evidence="google_completion_marker" if receipt.get("completion") else "legacy_receipt_only")
         yield scratch, receipt["revision"], origin
 
 
 def domain_report_from_source(store, domain_id, expected_revision=None, *, format="pdf",
-                              approval_filter=None, source="workspace", receipt=None, session=None):
+                              approval_filter=None, source="workspace", receipt=None, session=None, portable_scope=None):
     from .domain_report import export_report
 
-    with _export_store(store, domain_id, expected_revision, source, receipt, session) as (selected, revision, origin):
+    with _export_store(store, domain_id, expected_revision, source, receipt, session, portable_scope) as (selected, revision, origin):
         if origin is None:
             return export_report(selected, domain_id, revision, format=format, approval_filter=approval_filter)
         data, metadata = export_report(selected, domain_id, revision, format=format, approval_filter=approval_filter,
@@ -260,9 +274,9 @@ def domain_report_from_source(store, domain_id, expected_revision=None, *, forma
 
 
 def domain_ontology_from_source(store, domain_id, topic_id, expected_revision, *, include_documents=False,
-                                source="workspace", receipt=None, session=None):
+                                source="workspace", receipt=None, session=None, portable_scope=None):
     from .domain_ontology_bundle import export_ontology_bundle
 
-    with _export_store(store, domain_id, expected_revision, source, receipt, session) as (selected, revision, origin):
+    with _export_store(store, domain_id, expected_revision, source, receipt, session, portable_scope) as (selected, revision, origin):
         data, info = export_ontology_bundle(selected, domain_id, topic_id, revision, include_documents, google_snapshot=origin)
     return data, {**info, "source": source, **({"google_snapshot": origin} if origin else {})}

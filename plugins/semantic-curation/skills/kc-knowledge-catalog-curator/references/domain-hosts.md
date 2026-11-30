@@ -89,6 +89,30 @@ Compatible hosts can surface **Knowledge Catalog Domains** in a global sidebar o
 
 A new catalog starts empty. Both desktop hosts default to `.knowledge-catalog-curator` under the user's profile. To share a custom catalog, launch both connectors with the same absolute `KC_HOME`.
 
+## Export from a portable Google receipt
+
+In a new profile, give the connector the full JSON publication receipt returned by the domain's publisher.
+Select `export_domain_report` for a PDF or glossary archive. Select `export_domain_ontology` and its
+`topic_id` for the RDF and source ontologies. For either tool, pass `source="google"`, the receipt,
+`domain_id`, `expected_revision`, and a `portable_scope` containing four values from the selected publication.
+
+| Portable scope field | Receipt value |
+| --- | --- |
+| `project`, `location` | The domain's hosting Google project and location |
+| `scope_uid` | `entry_group_uid` for an entry group, or `uid` for a formal DataDomain |
+| `confirmation` | The full 64-character publication confirmation |
+
+The connector needs permission to read the selected project with Resource Manager `projects.get`.
+It uses its Google identity to verify the native scope, dataset, table schemas, row digests
+and editorial history in a temporary catalog. It also checks the native index when included. The
+active workspace can contain a domain with the same name in another project. With a portable scope,
+the result's `local_revision` is null because the export reads only Google. For the current publication
+protocol, Google verifies the confirmation against its completion marker. For older publications,
+`confirmation_evidence="legacy_receipt_only"` identifies the digest supplied by the publisher's receipt.
+
+To retain a local copy in a new directory, use
+`kc --home /path/to/fresh-profile domains restore-google --receipt /path/to/receipt.json`.
+
 ## Remote connectors for ChatGPT and Claude
 
 Configure your OAuth provider for an authorization-code client with PKCE, the connector redirect URIs and the `catalog.workspace` scope. The issuer must publish authorization metadata and HTTPS JWKS and issue RS256 access tokens with `iss`, `sub`, `exp`, `aud`, `scope` and either `client_id` or `azp`. The audience must match the public `/mcp` URL exactly. [ChatGPT authentication](https://developers.openai.com/plugins/build/auth) · [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
