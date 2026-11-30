@@ -133,7 +133,7 @@ def test_reader_starts_with_cited_context_then_maps_and_preserves_direct_graph_l
     pages = [page.extract_text() for page in pdf.pages]
     assert outlines["Domain context"] == 0 and "The city runs a collection centre." in pages[0]
     assert all("Tools <&> · Domain report" in page for page in pages)
-    assert [outlines[t] for t in ("Domain map", "Taxonomy map", "Ontology connections")] == [1, 2, 3]
+    assert [outlines[t] for t in ("Ontology connections", "Domain map", "Taxonomy map")] == [1, 2, 3]
     assert all("Private product label" not in page for page in pages)
     assert all(term not in outlines for term in ("Ontology graph index", "Connected groups in the ontology"))
     assert sum(page.count("Municipal collections") for page in pages) == 1

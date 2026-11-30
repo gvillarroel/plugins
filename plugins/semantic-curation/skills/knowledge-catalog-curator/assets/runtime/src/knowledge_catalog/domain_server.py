@@ -791,7 +791,7 @@ def make_mcp(store, **settings):
         source: Literal["workspace", "google"] = "workspace", receipt: dict | None = None,
         portable_scope: PortableGoogleScope | None = None,
     ) -> CallToolResult:
-        """Export one domain as a PDF. Read the context, domain map, taxonomy and directed graph first.
+        """Export one domain as a PDF. Start with domain context and the directed ontology overview. Follow the maps to definitions and sources.
 
         PDFs default to approved content. Choose pending_changes to review just the affected items with
         additions and removals marked against their last approved text. Choose all for the full current

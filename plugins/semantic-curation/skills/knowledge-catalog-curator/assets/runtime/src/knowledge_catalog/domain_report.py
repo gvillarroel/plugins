@@ -1784,8 +1784,8 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
             if (supported := [c for c in children if (c["id"], parent["id"]) in subtype_ids])
         ]
     populated_atlases = [atlas for atlas in atlases if atlas.panels]
-    # Open the specimen edition's graph section with a reviewed schema or the stored class hierarchy.
-    opening = next((atlas for atlas in populated_atlases if atlas.schema or atlas.catalog), None) if include_specimens else None
+    # Put the reviewed ontology immediately after context in both editions.
+    opening = next((atlas for atlas in populated_atlases if atlas.schema or atlas.catalog), None)
     empty_message = _empty_inventory_message(approval, approval_filter)
     has_context = _domain_context(story, domain, groups, topics, models, sources, record_anchors, approval,
                                   context_state, report_source, empty_message)
@@ -1795,7 +1795,7 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
     if opening or (has_context and (any(groups.values()) or topics)):
         story.append(PageBreak())
     if opening:
-        opening.draw(story, opening.panels[0], opening=True)
+        opening.draw(story, opening.panels[0], opening=True, directories=include_specimens)
         story.append(PageBreak())
     headings = ("Domain", "Category", "Concept")
     if len(topics) == 1:
@@ -1927,7 +1927,7 @@ def build_domain_report(snapshot: dict, *, include_specimens=False, approval_fil
     has_taxonomy = bool(roots or any(t["subtype_branches"] for t in topics))
     if has_taxonomy and not include_specimens:
         _taxonomy_map(story, domain, topics, roots, tax, tax_anchors, technical=False)
-        if populated_atlases:
+        if any(atlas is not opening or len(atlas.panels) > 1 for atlas in populated_atlases):
             story.append(PageBreak())
     drew_atlas_page = False
     for atlas in populated_atlases:
