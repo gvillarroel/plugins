@@ -35,16 +35,45 @@ function unwrap(result) {
 
 function notice(message = "") { statusLine.textContent = message; }
 
+const qualified = /^kc-domain:\/\/projects\/([^/]+)\/locations\/([^/]+)\/(domains|dataDomains)\/([^/]+)$/;
+const legacy = "kc-domain://catalog/";
+
+function matchesDomain(domain, {reference, project, location}, native = domain?.state === "native_domain") {
+  if (!domain?.id || !domain.reference) return false;
+  const sameProject = value => value === domain.project || value === domain.project_number;
+  if ((project && !sameProject(project)) || (location && location !== domain.location)) return false;
+  const actual = qualified.exec(domain.reference);
+  const matchesHome = match => sameProject(match[1]) && match[2] === domain.location && match[4] === domain.id
+    && (match[3] === "dataDomains") === native;
+  if (actual ? !matchesHome(actual) : domain.reference !== legacy + domain.id || native) return false;
+  const wanted = qualified.exec(reference);
+  if (wanted) return !!actual && matchesHome(wanted);
+  if (reference?.startsWith("kc-domain://projects/")) return false;
+  if (reference?.startsWith(legacy)) return reference === legacy + domain.id;
+  return !reference?.startsWith("@") || reference === "@" + domain.id;
+}
+
 function checkScope(data, args) {
-  if (data?.state !== "ready") return;
-  const expected = args.reference?.startsWith("kc-domain://catalog/") ? args.reference.substring("kc-domain://catalog/".length)
-    : args.reference?.startsWith("@") ? args.reference.slice(1) : null;
-  if ((expected && data.domain.id !== expected) || (args.project && data.domain.project !== args.project)
-      || (args.revision != null && data.revision !== args.revision)
+  const error = "The response does not match the selected domain, revision or filters. Reopen the domain.";
+  if (data?.choices || data?.domains) {
+    const reference = data.choices ? args.reference : qualified.test(args.query) ? args.query : undefined;
+    if (!(data.choices || data.domains).every(row => matchesDomain(row, {...args, reference}))) throw Error(error);
+    return;
+  }
+  const native = data?.state === "native_domain";
+  if (!native && data?.state !== "ready") return;
+  if (!matchesDomain(data.domain, args, native)) throw Error(error);
+  if (native) {
+    const parent = `projects/${data.domain.project}/locations/${data.domain.location}/dataDomains/${data.domain.id}`;
+    if (data.binding !== parent || !Array.isArray(data.bindings)
+        || !data.bindings.every(row => row.name?.startsWith(parent + "/bindings/"))) throw Error(error);
+    return;
+  }
+  if ((args.revision != null && data.revision !== args.revision)
       || (args.origin === "google" && data.origin !== "google_snapshot")
       || (args.origin === "workspace" && data.origin !== "editorial_workspace")
       || (args.status && data.filters.status !== args.status) || (args.kind && data.filters.kind !== args.kind))
-    throw Error("The response does not match the selected domain, revision or filters. Reopen the domain.");
+    throw Error(error);
 }
 
 async function request(name, args, focus, fromDirectory) {
@@ -59,7 +88,7 @@ async function request(name, args, focus, fromDirectory) {
     const data = unwrap(await app.callServerTool({name, arguments: args}));
     if (id !== ticket) return;
     checkScope(data, args);
-    if (fromDirectory && data.state === "ready") directoryReturn = {view, input, id:fromDirectory};
+    if (fromDirectory && ["ready", "native_domain"].includes(data.state)) directoryReturn = {view, input, domain:fromDirectory};
     input = args;
     render(data);
     (root.querySelector(focus || "h1") || root.querySelector("h1"))?.focus();
@@ -127,35 +156,70 @@ function chosen(domain, ambiguous) {
   if (ambiguous) for (const k of ["origin", "status", "kind", "revision", "limit"]) {
     if (input[k] != null) args[k] = input[k];
   }
-  return request(read, args, null, domain.id);
+  return request(read, args, null, domain);
+}
+
+function discovery(data) {
+  const incomplete = data.state === "discovery_incomplete" || data.complete === false || !!data.diagnostics?.length;
+  if (!incomplete && !data.native_coverage?.length) return;
+  const section = el("section");
+  if (incomplete) {
+    section.className = "target";
+    section.append(el("h2", "Partial discovery"),
+      el("p", "Some catalog requests were incomplete. Other matching domains may exist."));
+    const list = el("ul");
+    for (const d of data.diagnostics || []) {
+      const row = el("li", [d.project, d.location, d.operation, d.status && "HTTP " + d.status, d.reason].filter(Boolean).join(" · "));
+      if (["PERMISSION_DENIED", "IAM_PERMISSION_DENIED", "ACCESS_DENIED"].includes(d.reason))
+        row.append(el("p", "Check read access for this operation in the indicated scope.", "muted"));
+      list.append(row);
+    }
+    if (list.childElementCount) section.append(list);
+  }
+  if (data.native_coverage?.length) {
+    const regions = el("ul");
+    for (const scope of data.native_coverage) regions.append(el("li",
+      [scope.project, scope.location, scope.directory_complete ? "Listed" : "Incomplete"].join(" · ")));
+    section.append(details("Native domain discovery by region", regions));
+  }
+  root.append(section);
+}
+
+function domainIdentity(domain) {
+  return JSON.stringify([domain.reference, domain.project, domain.location]);
 }
 
 function directory(data) {
-  const ambiguous = data.state === "ambiguous", rows = data.domains ?? data.choices ?? [];
-  root.append(heading(ambiguous ? "Choose a domain" : "Catalog domains",
-    ambiguous ? "Select the ID and hosting project for this read." : input.project));
+  const ambiguous = data.state === "ambiguous", incomplete = data.state === "discovery_incomplete";
+  const rows = data.domains ?? data.choices ?? [];
+  root.append(heading(ambiguous ? "Choose a domain" : incomplete ? "Domain lookup incomplete" : "Catalog domains",
+    ambiguous ? "Select the domain by project, region and resource type." : [input.project, input.location].filter(Boolean).join(" · ")));
   const list = el("ul", null, "rows");
   for (const row of rows) {
     const li = el("li");
     const choose = action(row.title, () => chosen(row, ambiguous));
-    choose.dataset.domain = row.id;
-    choose.setAttribute("aria-label", [row.title, row.id, row.project || "Project unassigned"].join(" · "));
-    li.append(choose, el("p",
-      [row.id, row.project || "Project unassigned", row.location].filter(Boolean).join(" · "), "muted"));
+    choose.dataset.domain = domainIdentity(row);
+    const type = row.state === "native_domain" ? "Native data domain" : qualified.test(row.reference) ? "Editorial publication" : null;
+    const label = [row.id, row.project || "Project unassigned", row.location, type].filter(Boolean).join(" · ");
+    choose.setAttribute("aria-label", row.title + " · " + label);
+    li.append(choose, el("p", label, "muted"));
     list.append(li);
   }
   const section = el("section");
   if (rows.length) section.append(list);
-  else section.append(el("p", "No matching domain. Search by ID or exact title in the conversation.", "muted"));
+  else section.append(el("p", incomplete || data.complete === false ? "No matching domain in the results received."
+    : "No matching domain. Search by ID or exact title in the conversation.", "muted"));
   if (ambiguous && data.total > rows.length)
     section.append(el("p", `Showing ${rows.length} of ${data.total}. Use a domain ID or narrow the search by hosting project.`, "muted"));
   if (data.domains) {
-    const args = {query: input.query || "", ...(input.project && {project: input.project}), limit: data.limit};
+    const args = {query: input.query || "", ...(input.project && {project: input.project}),
+      ...(input.location && {location: input.location}), limit: data.limit};
     section.append(pages(data.total, data.offset, rows.length,
       data.offset > 0 && (() => request(find, {...args, offset: Math.max(0, data.offset-data.limit)})),
       data.next_offset != null && (() => request(find, {...args, offset: data.next_offset}))));
   }
   root.append(section);
+  discovery(data);
 }
 
 function tableLink(bq) {
@@ -224,19 +288,23 @@ function passageControl(record, index) {
     try {
       const result = unwrap(await app.callServerTool({name:"read_catalog_citation",arguments:args}));
       if (scope !== ticket || !area.isConnected) return;
-      if (result.state !== "ready" || result.domain.id !== data.domain.id || result.domain.project !== data.domain.project
+      if (result.state !== "ready" || !matchesDomain(result.domain, {...args, location:data.domain.location}, false)
+          || domainIdentity(result.domain) !== domainIdentity(data.domain)
           || result.revision !== data.revision || result.origin !== data.origin || result.content_key !== args.content_key
           || result.approval_status !== args.status || result.citation_index !== args.citation_index)
         throw Error("The returned citation does not match this record version.");
       const cite = result.citation, passage = result.document_passage;
+      const capture = passage.origin === "google_snapshot" ? "the Google snapshot"
+        : passage.origin === "editorial_workspace" ? "the editorial workspace" : "the captured documents";
       output.replaceChildren();
       if (passage.state === "verified") {
         output.append(el("strong","Verified captured passage"), el("blockquote",passage.excerpt),
-          el("small",[cite.source_title || cite.source_id, cite.locator, "Character " + passage.quote_offset].filter(Boolean).join(" · ")));
+          el("small",[cite.source_title || cite.source_id, cite.locator, "Character " + passage.quote_offset,
+            passage.origin && "Verified in " + capture].filter(Boolean).join(" · ")));
       } else {
         if (cite.quote) output.append(el("blockquote",cite.quote + (cite.quote_truncated ? "…" : "")));
         output.append(el("p", {
-          no_pinned_quotation:"This reference has no pinned quotation.", pinned_version_missing:"The captured version is unavailable in the workspace.",
+          no_pinned_quotation:"This reference has no pinned quotation.", pinned_version_missing:`The cited document version is unavailable in ${capture}.`,
           workspace_revision_changed:"The workspace revision changed.", ambiguous_quotation:"This quotation occurs more than once at the recorded locator.",
           quotation_mismatch:"The captured passage differs from the quotation.", locator_missing:"The capture has no passage at this locator.",
         }[passage.state] || "The passage could not be verified.", "muted"));
@@ -289,18 +357,44 @@ function citations(record) {
   return list;
 }
 
-function ready(data) {
-  const google = data.origin === "google_snapshot";
+function backToDirectory() {
   if (directoryReturn) {
     const back = action("Back to domains", () => {
       const prior = directoryReturn;
       directoryReturn = undefined;
       input = prior.input;
       render(prior.view);
-      [...root.querySelectorAll("[data-domain]")].find(btn => btn.dataset.domain === prior.id)?.focus();
+      [...root.querySelectorAll("[data-domain]")].find(btn => btn.dataset.domain === domainIdentity(prior.domain))?.focus();
     });
     root.append(back);
   }
+}
+
+function nativeDomain(data) {
+  backToDirectory();
+  root.append(heading(data.domain.title, ["Native data domain", data.domain.project, data.domain.location].join(" · ")));
+  const status = el("section", null, "target");
+  status.append(el("h2", "Editorial publication"),
+    el("p", data.editorial_status === "unpublished" ? "No editorial snapshot is published for this domain."
+      : "Google could not confirm whether this domain has a published editorial snapshot."),
+    details("Catalog resource", el("code", data.binding), el("p", data.domain.reference)));
+  const section = el("section");
+  section.append(el("h2", "Resource bindings"));
+  if (data.bindings_complete === false) section.append(el("p", "The binding list is incomplete.", "muted"));
+  const list = el("ul", null, "rows");
+  for (const binding of data.bindings) {
+    const li = el("li");
+    li.append(el("code", binding.resource), details("Binding details", el("code", binding.name), el("p", binding.uid)));
+    list.append(li);
+  }
+  if (list.childElementCount) section.append(list);
+  else section.append(el("p", data.bindings_complete === false ? "No bindings were returned." : "This domain has no resource bindings.", "muted"));
+  root.append(status, section);
+}
+
+function ready(data) {
+  const google = data.origin === "google_snapshot";
+  backToDirectory();
   root.append(heading(data.domain.title, [google ? "Google Knowledge Catalog" : "Local workspace",
     data.domain.project || "Project unassigned", data.domain.location, "Revision " + data.revision].filter(Boolean).join(" · ")));
   if (data.newer_local_revision) root.append(el("p", "Workspace revision " + data.domain.revision + " is newer.", "muted"));
@@ -347,7 +441,8 @@ function render(data) {
   root.replaceChildren();
   root.setAttribute("aria-busy", "false");
   if (data.state === "ready") ready(data);
-  else if (data.domains || data.choices) directory(data);
+  else if (data.state === "native_domain") nativeDomain(data);
+  else if (data.domains || data.choices || data.state === "discovery_incomplete") directory(data);
   else root.append(heading("Catalog response unavailable", "Read the tool response in the conversation."));
 }
 

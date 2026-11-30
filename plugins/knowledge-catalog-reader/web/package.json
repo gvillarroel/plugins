@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild card.js --bundle --minify --format=iife --target=es2022 --legal-comments=inline --outfile=../server/card.bundle.js",
+    "build": "node build.mjs",
     "test": "node --test card.test.mjs"
   },
   "devDependencies": {

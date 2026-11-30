@@ -156,3 +156,107 @@ test("the referenced passage stays bound to the selected row and approval versio
   assert.deepEqual(requests[0].arguments,{reference:domain.reference,project:domain.project,
     content_key:row.content_key,revision:7,origin:"google",status:"pending",citation_index:0});
 });
+
+function hosted(location, native = false, project = domain.project) {
+  return {...domain, project, location, ...(native && {state:"native_domain", revision:null}),
+    reference:`kc-domain://projects/${project}/locations/${location}/${native ? "dataDomains" : "domains"}/research`};
+}
+
+function nativeResult(domain, complete = true) {
+  const binding = `projects/${domain.project}/locations/${domain.location}/dataDomains/${domain.id}`;
+  return {state:"native_domain", backend:"gcloud", domain, binding, uid:"native-identity",
+    editorial_status:complete ? "unpublished" : "unknown", bindings_complete:complete,
+    bindings:[{uid:"binding-identity", name:binding + "/bindings/engineering",
+      resource:"//bigquery.googleapis.com/projects/catalog-west/datasets/engineering"}]};
+}
+
+test("shared IDs resolve by region and resource type and restore focus to the exact selection", async t => {
+  const east = hosted("us-east1"), west = hosted("us-west1"), native = hosted("us-west1", true);
+  const {frame,requests}=await mount(t,{state:"ambiguous",choices:[east, west, native],total:3},
+    {reference:"@research",project:"catalog-east"}, ({arguments:a}) => a.reference === native.reference
+      ? nativeResult(native, false) : {...approved,domain:west});
+  const choice = frame.getByRole("button",{name:/us-west1 · Native data domain/});
+  await choice.click();
+  await frame.getByRole("heading",{name:"Resource bindings"}).waitFor();
+  assert.ok(await frame.getByText("The binding list is incomplete.").isVisible());
+  assert.ok(await frame.getByText(/could not confirm whether/).isVisible());
+  assert.ok(await frame.getByText("//bigquery.googleapis.com/projects/catalog-west/datasets/engineering",{exact:true}).isVisible());
+  assert.equal(await frame.getByLabel("Approval").count(),0);
+  assert.equal(requests[0].arguments.reference,native.reference);
+  await frame.getByRole("button",{name:"Back to domains"}).click();
+  assert.ok(await choice.evaluate(node=>node===document.activeElement));
+  const publication = frame.getByRole("button",{name:/us-west1 · Editorial publication/});
+  await publication.click();
+  await frame.getByLabel("Approval").waitFor();
+  await frame.getByRole("button",{name:"Back to domains"}).click();
+  assert.ok(await publication.evaluate(node=>node===document.activeElement));
+});
+
+test("incoming host results and clicks reject another home, resource kind or binding", async t => {
+  const selected = hosted("us-east1"), elsewhere = hosted("us-west1"), otherProject = hosted("us-east1",false,"catalog-west");
+  const {frame,page}=await mount(t,{...approved,domain:elsewhere},{reference:selected.reference},()=>approved);
+  await frame.getByRole("heading",{name:"Catalog read unavailable"}).waitFor();
+  for (const other of [otherProject, {...selected, reference:elsewhere.reference}, hosted("us-east1",true)]) {
+    await page.evaluate(([args,state])=>window.update(args,state),[{reference:selected.reference},
+      other.state === "native_domain" ? nativeResult(other) : {...approved,domain:other}]);
+    await frame.getByRole("status").getByText(/does not match/).waitFor();
+    assert.equal(await frame.getByLabel("Approval").count(),0);
+  }
+  const native = nativeResult(hosted("us-east1",true));
+  await page.evaluate(([args,state])=>window.update(args,state),[{reference:native.domain.reference},
+    {...native,bindings:[{...native.bindings[0],name:"projects/catalog-west/locations/us-east1/dataDomains/research/bindings/x"}]}]);
+  await frame.getByRole("status").getByText(/does not match/).waitFor();
+  assert.equal(await frame.getByRole("heading",{name:"Resource bindings"}).count(),0);
+  // A numeric scope can resolve to the canonical project ID in the directory.
+  const number = "123456789";
+  await page.evaluate(([args,state])=>window.update(args,state),[{reference:selected.reference.replace("catalog-east", number),project:number},
+    {...approved,domain:{...selected,project_number:number}}]);
+  await frame.getByLabel("Approval").waitFor();
+});
+
+test("a zero-result partial discovery shows the failed operation and regional coverage",async t=>{
+  const scope = {project:"catalog-east",location:"us-east1"};
+  const {frame}=await mount(t,{state:"discovery_incomplete",choices:[],total:0,complete:false,
+    diagnostics:[{...scope,operation:"dataDomains.list",status:403,reason:"PERMISSION_DENIED"}],
+    native_coverage:[{...scope,directory_complete:false}]}, {reference:"Research",...scope},()=>approved);
+  await frame.getByRole("heading",{name:"Partial discovery"}).waitFor();
+  assert.ok(await frame.getByRole("heading",{name:"Domain lookup incomplete"}).isVisible());
+  assert.ok(await frame.getByText("No matching domain in the results received.").isVisible());
+  assert.ok(await frame.getByText(/catalog-east · us-east1 · dataDomains.list · HTTP 403 · PERMISSION_DENIED/).isVisible());
+  assert.ok(await frame.getByText("Check read access for this operation in the indicated scope.").isVisible());
+  await frame.getByText("Native domain discovery by region").click();
+  assert.ok(await frame.getByText("catalog-east · us-east1 · Incomplete").isVisible());
+});
+
+test("directory paging keeps the requested region and rejects mismatched rows",async t=>{
+  const east=hosted("us-east1");
+  const {frame,requests}=await mount(t,{domains:[east],total:2,offset:0,limit:1,next_offset:1,complete:true},
+    {location:"us-east1",project:domain.project},()=>({domains:[hosted("us-west1")],total:2,offset:1,limit:1,next_offset:null}));
+  await frame.getByRole("button",{name:"Next"}).click();
+  await frame.getByRole("status").getByText(/does not match/).waitFor();
+  assert.equal(requests[0].arguments.location,"us-east1");
+  assert.equal(await frame.getByRole("button",{name:/us-west1/}).count(),0);
+});
+
+test("the citation validates the complete home and names the actual document store",async t=>{
+  const selected=hosted("us-east1"), row={...first.records[0],read_citation:{tool:"read_catalog_citation"},source_reference_count:1};
+  const versions = [hosted("us-west1"), hosted("us-east1",false,"catalog-west"), selected, selected];
+  let count=0;
+  const {frame,requests}=await mount(t,{...first,domain:selected,records:[row]}, {reference:selected.reference}, () => {
+    const i=count++;
+    return {state:"ready",domain:versions[i],origin:"google_snapshot",revision:7,content_key:row.content_key,
+      approval_status:"pending",citation_index:0,citation:{...row.source_references[0], quote:"Published quotation"},
+      document_passage:{state:"pinned_version_missing",origin:i === 3 ? "editorial_workspace" : "google_snapshot"}};
+  });
+  await frame.getByText("Field observations",{exact:true}).click();
+  for (let i=0; i<2; i++) {
+    await frame.getByRole("button",{name:"Read cited passage"}).click();
+    await frame.getByText("The returned citation does not match this record version.").waitFor();
+    assert.equal(await frame.getByText("Published quotation",{exact:true}).count(),0);
+  }
+  for (const source of ["the Google snapshot","the editorial workspace"]) {
+    await frame.getByRole("button",{name:"Read cited passage"}).click();
+    await frame.getByText(`The cited document version is unavailable in ${source}.`).waitFor();
+  }
+  assert.ok(requests.every(request=>request.arguments.reference===selected.reference));
+});
