@@ -4,6 +4,7 @@ on:
     paths:
       - 'plugins/knowledge-catalog-reader/**'
       - 'plugins/semantic-curation/plugin.json'
+      - 'plugins/semantic-curation/skills/kc-*/**'
       - 'plugins/semantic-curation/skills/knowledge-catalog-curator/scripts/**'
       - 'plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime/**'
       - '.github/workflows/knowledge-catalog-reader.yml'
@@ -11,6 +12,7 @@ on:
     paths:
       - 'plugins/knowledge-catalog-reader/**'
       - 'plugins/semantic-curation/plugin.json'
+      - 'plugins/semantic-curation/skills/kc-*/**'
       - 'plugins/semantic-curation/skills/knowledge-catalog-curator/scripts/**'
       - 'plugins/semantic-curation/skills/knowledge-catalog-curator/assets/runtime/**'
       - '.github/workflows/knowledge-catalog-reader.yml'
@@ -73,6 +75,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v7
+      - name: Verify editable skills, RDF publication and editorial PDF editions
+        env:
+          SKILLS: plugins/semantic-curation/skills
+        run: |
+          CURATOR="$SKILLS/knowledge-catalog-curator"
+          RUNTIME="$CURATOR/assets/runtime"
+          python3 "$CURATOR/scripts/bundle_skill_copies.py" --check
+          uv run --locked --isolated --python 3.12 --project "$RUNTIME" --extra dev python -m pytest -q \
+            "$SKILLS/kc-extract-ontologies/scripts/test_check_catalog_questions.py" \
+            "$RUNTIME/tests/test_domain_report.py" "$RUNTIME/tests/test_report_approval.py" \
+            "$RUNTIME/tests/test_report_delta_graph.py" "$RUNTIME/tests/test_report_delta_taxonomy.py"
       - name: Package the verified domain runtime
         env:
           CURATOR: plugins/semantic-curation/skills/knowledge-catalog-curator
