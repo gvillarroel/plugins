@@ -5,6 +5,7 @@ from typing import Annotated
 
 from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field
+from reader import NATIVE_URI, SCOPED_URI
 
 
 TOOL = "mention_catalog_domains"
@@ -35,14 +36,38 @@ def register_mentions(mcp, find):
             title = f"{domain['title']} · {domain['id']}"
             if domain.get("project"):
                 title += " · " + domain["project"]
-            links.append({"type": "resource_link", "uri": URI.format(domain_id=domain["id"]),
+            if domain.get("location"):
+                title += " · " + domain["location"]
+            if domain.get("state") == "native_domain":
+                title += " · Google data domain"
+            links.append({"type": "resource_link", "uri": domain["reference"],
                           "name": domain["id"], "title": title, "mimeType": "application/json"})
         return CallToolResult(content=[], structuredContent={"items": links})
 
     @mcp.resource(URI, name="catalog_domain_reference", mime_type="application/json")
     async def reference(domain_id: str) -> dict:
         """Resolve an exact domain ID to its header for use with get_domain_consumption."""
-        page = await find(query=domain_id, limit=1)
-        if not page["domains"] or page["domains"][0]["id"] != domain_id:
+        page = await find(query=domain_id, limit=2)
+        matches = [domain for domain in page["domains"] if domain["id"] == domain_id]
+        if not matches:
             raise ValueError("This catalog has no domain with that ID.")
+        if len(matches) > 1:
+            raise ValueError("This ID occurs in multiple catalog locations. Choose a project-qualified reference.")
+        return matches[0]
+
+    async def resolve_home(template, project, location, domain_id):
+        uri = template.format(project=project, location=location, domain_id=domain_id)
+        page = await find(query=uri, project=project, limit=1)
+        if not page["domains"]:
+            raise ValueError("No visible domain matches this project, location and ID.")
         return page["domains"][0]
+
+    @mcp.resource(SCOPED_URI, name="catalog_domain_home", mime_type="application/json")
+    async def scoped_reference(project: str, location: str, domain_id: str) -> dict:
+        """Resolve an editorial domain in one hosting project and location."""
+        return await resolve_home(SCOPED_URI, project, location, domain_id)
+
+    @mcp.resource(NATIVE_URI, name="google_data_domain", mime_type="application/json")
+    async def native_reference(project: str, location: str, domain_id: str) -> dict:
+        """Resolve a Google data domain with native asset bindings."""
+        return await resolve_home(NATIVE_URI, project, location, domain_id)

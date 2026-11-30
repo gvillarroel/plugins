@@ -10,13 +10,12 @@ Ask “Where can I consume the approved context of `@knowledge-catalog`?” in a
 
 ## Install
 
-Install `uv` on the machine running the reader. On first launch it downloads the locked runtime dependencies and Python 3.12 if needed. For a local catalog, install Semantic Curation 1.37.0 or later and use the same Google credentials and workspace as the curator. For a hosted catalog, set `KC_READER_MCP_URL` to its HTTPS MCP endpoint and supply the operator's access token if required.
+Install `uv` on the machine running the reader. On first launch it downloads the locked runtime dependencies and Python 3.12 if needed. For direct Google reads, use an authenticated `gcloud` installation and set `KC_READER_BACKEND=gcloud` on the reader process. Google IAM determines the projects, entries, records and captured documents you can read. [Configure gcloud and IAM](skills/consume-catalog-domain/references/gcloud.md)
 
 ### Codex and ChatGPT Desktop Work
 
 ```sh
 codex plugin marketplace add gvillarroel/plugins --ref main
-codex plugin add semantic-curation@gvillarroel-plugins
 codex plugin add knowledge-catalog-reader@gvillarroel-plugins
 ```
 
@@ -28,7 +27,6 @@ Hosts with MCP Apps support show an inline card. Choose a domain by its ID and h
 
 ```sh
 claude plugin marketplace add gvillarroel/plugins
-claude plugin install semantic-curation@gvillarroel-plugins
 claude plugin install knowledge-catalog-reader@gvillarroel-plugins
 ```
 
@@ -57,10 +55,12 @@ For a manual installation, add the following member to `mcpServers` in Claude De
 
 ## Choose the upstream catalog
 
-The reader looks for Semantic Curation under the user's Codex and Claude Code plugin caches. On a fresh machine you can also clone the marketplace and point `KC_READER_PLUGIN_ROOT` at the absolute `plugins/semantic-curation` directory. For manual Claude Desktop configuration, use the connector's `env` object to pass these settings to its process.
+Automatic selection uses a configured HTTPS catalog, an installed Semantic Curation workspace, or gcloud, in that order. An explicitly selected connection reports its own configuration and access errors. The gcloud connection discovers published domains directly through Google APIs. The curator connection also exposes local editorial work. For manual Claude Desktop configuration, use the connector's `env` object to pass these settings to its process.
 
 | Setting | Use |
 | --- | --- |
+| `KC_READER_BACKEND` | Set `gcloud` for Google APIs, `catalog` for a hosted or installed curator, or `auto` for automatic selection. |
+| `KC_READER_PROJECTS`, `KC_READER_LOCATIONS` | Optionally select a comma-separated set of Google projects and locations. [Standalone Google setup](skills/consume-catalog-domain/references/gcloud.md) |
 | `KC_HOME` | Absolute path to the curator's workspace for local reads. The default is `~/.knowledge-catalog-curator`. |
 | `KC_READER_PLUGIN_ROOT` | Absolute path to an installed Semantic Curation plugin. Set this to choose a specific installation or when automatic discovery cannot locate it. |
 | `KC_READER_MCP_URL` | HTTPS URL of an existing Knowledge Catalog Domains MCP server. This directs the local reader to that remote catalog. |
@@ -70,7 +70,7 @@ The hosted connection uses the endpoint and operator credential supplied to the 
 
 ## Consume one domain
 
-Use a stable reference such as `knowledge-catalog`, `@knowledge-catalog` or `kc-domain://catalog/knowledge-catalog`. Hosts supporting domain mentions can offer matching domains as you type. Exact titles are also accepted. Supply the hosting project when a title occurs in multiple projects. A client can issue this MCP tool call directly.
+Use a short reference such as `@knowledge-catalog` or the full reference returned by discovery. A direct Google reference includes the hosting project and location, for example `kc-domain://projects/example-project/locations/us-central1/domains/knowledge-catalog`. Hosts supporting domain mentions can offer these references as you type. Exact titles are also accepted. A client can issue this MCP tool call directly.
 
 ```json
 {

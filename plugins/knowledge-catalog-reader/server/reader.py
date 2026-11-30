@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from unicodedata import normalize, combining
 
 from bigquery_target import bigquery_target
@@ -10,6 +11,9 @@ from bigquery_target import bigquery_target
 DOMAIN_ID = re.compile(r"[a-z][a-z0-9-]{0,62}")
 PROJECT = re.compile(r"(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{6,30})")
 URI = "kc-domain://catalog/"
+SCOPED_URI = "kc-domain://projects/{project}/locations/{location}/domains/{domain_id}"
+NATIVE_URI = SCOPED_URI.replace("/domains/", "/dataDomains/")
+SCOPED_REF = re.compile(r"kc-domain://projects/(" + PROJECT.pattern + r")/locations/([a-z][a-z0-9-]{0,62})/(domains|dataDomains)/(" + DOMAIN_ID.pattern + r")")
 KINDS = {"all", "definition", "source", "ontology", "taxonomy", "glossary", "context",
          "evaluation", "operator", "analysis", "concept", "category", "relation"}
 GOOGLE = "read_google_domain_content"
@@ -32,43 +36,115 @@ def _fold(value):
     return "".join(c for c in normalize("NFKD", value.casefold()) if not combining(c))
 
 
-async def _directory(call, project):
+@dataclass
+class Directory:
+    domains: list
+    summary: dict
+    publications: dict | None
+    native: dict
+
+    def unresolved(self, matches):
+        state = "ambiguous" if matches else "discovery_incomplete" if self.summary.get("complete") is False else "not_found"
+        return {"state": state, "choices": matches[:30], "total": len(matches), **self.summary}
+
+    def native_result(self, domain):
+        if domain.get("state") != "native_domain":
+            return None
+        resource = self.native.get((domain["project"], domain["location"], domain["id"]))
+        if resource is None:
+            return None
+        return {"state": "native_domain", "backend": "gcloud", "domain": domain,
+                **{k: resource[k] for k in ("editorial_status", "binding", "uid", "bindings", "bindings_complete",
+                                           "bindings_url") if k in resource}}
+
+    def reader(self, call, domain, revision):
+        if self.publications is None:
+            return call
+        selected = revision if revision is not None else domain["revision"]
+        snapshot = self.publications[(domain["project"], domain["location"], domain["id"])].get(selected)
+        if snapshot is None:
+            raise ValueError(f"Google has no published snapshot of this domain at revision {selected}.")
+
+        async def read(name, args):
+            return await call(name, {**args, "_google_snapshot": snapshot, "expected_revision": selected})
+
+        return read
+
+
+async def _directory(call, project, reference=None, location=None):
+    scoped = SCOPED_REF.fullmatch(reference.strip()) if isinstance(reference, str) else None
+    if scoped:
+        if project is not None and project != scoped[1]:
+            raise ValueError("The project filter conflicts with the domain reference.")
+        if location is not None and location != scoped[2]:
+            raise ValueError("The location filter conflicts with the domain reference.")
+        project = scoped[1]
+        location = scoped[2]
     if project is not None and (not isinstance(project, str) or not PROJECT.fullmatch(project)):
         raise ValueError("Choose a valid GCP project ID or number.")
-    result = await call("list_domains", {"project": project} if project is not None else {})
+    if location is not None and (not isinstance(location, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", location)):
+        raise ValueError("Choose a valid Google Cloud location.")
+    args = {"project": project} if project is not None else {}
+    if location:
+        args["_reader_location"] = location
+    result = await call("list_domains", args)
+    publications = result.get("_google_publications")
     domains = []
     seen = set()
     for domain in result["domains"]:
-        if project is not None and project != domain.get("project"):
+        if location is not None and location != domain.get("location"):
+            continue
+        if project is not None and project not in (domain.get("project"), domain.get("project_number")):
             continue
         domain_id = domain["id"]
-        if not DOMAIN_ID.fullmatch(domain_id) or domain_id in seen:
+        native = domain.get("state") == "native_domain"
+        key = (domain["project"], domain["location"], domain_id, native) if publications is not None else domain_id
+        if not DOMAIN_ID.fullmatch(domain_id) or key in seen:
             raise ValueError("The directory returned an invalid or duplicated domain ID.")
-        seen.add(domain_id)
+        seen.add(key)
+        template = NATIVE_URI if native else SCOPED_URI
+        ref = (template.format(project=key[0], location=key[1], domain_id=domain_id)
+               if publications is not None else URI + domain_id)
         domains.append({**{k: domain[k] for k in ("id", "title", "project", "location", "revision")},
-                        "reference": URI + domain_id})
-    return domains
+                        **{k: domain[k] for k in ("state", "editorial_status", "project_number") if k in domain},
+                        "reference": ref})
+    return Directory(domains, {k: result[k] for k in ("backend", "diagnostics", "complete", "native_coverage") if k in result},
+                     publications, result.get("_native_domains", {}))
 
 
-async def find_domains(call, query="", project=None, limit=30, offset=0):
+async def find_domains(call, query="", project=None, limit=30, offset=0, location=None):
     """Page domain headers and native references, ranking an exact ID first."""
     _paging(limit, offset)
     if not isinstance(query, str) or len(query) > 256:
         raise ValueError("Use a search string of at most 256 characters.")
-    needle = _fold(query.strip().removeprefix(URI).removeprefix("@"))
+    directory = await _directory(call, project, query, location)
+    scoped = SCOPED_REF.fullmatch(query.strip())
+    needle = _fold(scoped[4] if scoped else query.strip().removeprefix(URI).removeprefix("@"))
     matches = []
-    for row in await _directory(call, project):
+    for row in directory.domains:
+        if scoped and not _scoped_match(row, scoped):
+            continue
         domain_id, title = row["id"], _fold(row["title"])
-        if needle in domain_id or needle in title:
+        if needle in domain_id or needle in title or needle.replace(" ", "-") in domain_id:
             matches.append((domain_id != needle, title != needle,
-                            not (domain_id.startswith(needle) or title.startswith(needle)), title, domain_id, row))
-    return {"domains": [m[-1] for m in sorted(matches)[offset:offset + limit]], **_page(len(matches), limit, offset)}
+                            not (domain_id.startswith(needle) or title.startswith(needle)), title, domain_id,
+                            row["project"] or "", row["location"] or "", row["reference"], row))
+    return {"domains": [m[-1] for m in sorted(matches)[offset:offset + limit]], **_page(len(matches), limit, offset),
+            **directory.summary}
+
+
+def _scoped_match(domain, reference):
+    return (domain["location"], domain["id"], domain.get("state") == "native_domain") == (
+        reference[2], reference[4], reference[3] == "dataDomains")
 
 
 def _resolve(reference, directory):
     if not isinstance(reference, str) or not reference.strip() or len(reference) > 256:
         raise ValueError("Provide a domain ID, @ID, catalog reference URI or exact domain title.")
     value = reference.strip()
+    scoped = SCOPED_REF.fullmatch(value)
+    if scoped:
+        return [d for d in directory if _scoped_match(d, scoped)]
     explicit = value.startswith(("@", URI))
     if explicit:
         value = value[len(URI):] if value.startswith(URI) else value[1:]
@@ -79,7 +155,8 @@ def _resolve(reference, directory):
     by_id = [d for d in directory if value == d["id"]]
     if by_id or explicit:
         return by_id
-    return [d for d in directory if _fold(d["title"]) == _fold(value)]
+    by_title = [d for d in directory if _fold(d["title"]) == _fold(value)]
+    return by_title or [d for d in directory if _fold(value).replace(" ", "-") == d["id"]]
 
 
 def _tool(name, args, server="catalog-domains"):
@@ -135,7 +212,7 @@ def _citation(pin, domain_id, local_revision, quote_limit):
     return fields
 
 
-def _source_pins(row, local_revision, item=None, *, quote_limit=QUOTE_PREVIEW):
+def _source_pins(row, local_revision, item=None, *, quote_limit=QUOTE_PREVIEW, direct=False):
     """Only project citation fields from known editorial value layouts."""
     value = row.get("value")
     key = row.get("content_key", row.get("key"))
@@ -172,8 +249,10 @@ def _source_pins(row, local_revision, item=None, *, quote_limit=QUOTE_PREVIEW):
         citation = _citation(pin, row["domain_id"], local_revision, quote_limit)
         if citation is None:
             continue
+        if direct and "workspace_document" in citation:
+            citation["google_document"] = citation.pop("workspace_document")["arguments"]
         identity = tuple(citation.get(k) for k in ("source_id", "sha256", "locator", "quote_sha256"))
-        if not citation.get("workspace_document"):
+        if "workspace_document" not in citation and "google_document" not in citation:
             identity += (citation.get("url"),)
         existing = unique.setdefault(identity, citation)
         for field in ("url", "source_title"):
@@ -248,10 +327,17 @@ async def consumption(call, reference, project=None, revision=None, status="appr
         raise ValueError("Choose auto, google or workspace as the consumption origin.")
     if revision is not None and (type(revision) is not int or revision < 1):
         raise ValueError("Choose a positive integer snapshot revision.")
-    matches = _resolve(reference, await _directory(call, project))
+    directory = await _directory(call, project, reference)
+    matches = _resolve(reference, directory.domains)
     if len(matches) != 1:
-        return {"state": "ambiguous" if matches else "not_found", "choices": matches[:30], "total": len(matches)}
+        return directory.unresolved(matches)
     domain = matches[0]
+    direct = directory.publications is not None
+    if direct and origin == "workspace":
+        raise ValueError("This connection reads Google publications. Use origin='google' or connect an editorial workspace.")
+    if native := directory.native_result(domain):
+        return native
+    call = directory.reader(call, domain, revision)
     domain_id = domain["id"]
     args = {"domain_id": domain_id, "status": status, "kind": kind, "limit": limit, "offset": offset}
     if revision is not None:
@@ -263,7 +349,7 @@ async def consumption(call, reference, project=None, revision=None, status="appr
         except RuntimeError as exc:
             absent = (f"No Google approval snapshot is registered for domain {domain_id}. "
                       "Use domains import-google to synchronize that revision.")
-            if origin != "auto" or revision is not None or str(exc) != absent:
+            if direct or origin != "auto" or revision is not None or str(exc) != absent:
                 raise
             cloud = False
     if not cloud:
@@ -273,14 +359,14 @@ async def consumption(call, reference, project=None, revision=None, status="appr
         page = await call(LOCAL, args)
     page_revision = _checked_page(page, args)
     args["expected_revision"] = page_revision
-    local_revision = page["local_revision"] if cloud else page_revision
+    local_revision = page_revision if direct or not cloud else page["local_revision"]
     targets = _google_targets(page, domain, args) if cloud else {"mcp": _tool(LOCAL, args)}
     items = {} if cloud else await _workspace_items(call, domain, page)
     records = []
     for row_offset, row in enumerate(page["rows"], offset):
         state, category, key = _checked_identity(row, cloud, args, page_revision)
         deleted = row.get("change") == "deleted"
-        pins = [] if deleted else _source_pins({**row, "domain_id": domain_id}, local_revision, items.get(key))
+        pins = [] if deleted else _source_pins({**row, "domain_id": domain_id}, local_revision, items.get(key), direct=direct)
         next_ref = REFERENCE_LIMIT if len(pins) > REFERENCE_LIMIT else None
         record = {"content_key": key, "label": row["label"], "category": category, "approval_status": state,
                   "change": row.get("change"), "source_references": pins[:REFERENCE_LIMIT],
@@ -291,7 +377,10 @@ async def consumption(call, reference, project=None, revision=None, status="appr
             if domain.get("project"):
                 read["project"] = domain["project"]
             record["read_citation"] = _tool("read_catalog_citation", read, server="knowledge-catalog-reader")
-        if next_ref is not None:
+        if next_ref is not None and direct:
+            record["full_reference_source"] = _tool("read_catalog_citation", {**read, "citation_index": next_ref},
+                                                   server="knowledge-catalog-reader")
+        elif next_ref is not None:
             read = ({**args, "status": state, "content_key": key, "include_values": True, "offset": 0, "limit": 1}
                     if cloud else {**args, "offset": row_offset, "limit": 1})
             record["full_reference_source"] = _tool(GOOGLE if cloud else LOCAL, read)
@@ -310,6 +399,14 @@ async def consumption(call, reference, project=None, revision=None, status="appr
             "newer_local_revision": local_revision > page_revision, "filters": {"status": status, "kind": kind},
             "targets": targets, "records": records, **_page(page["total"], limit, offset)}
     result["next_page"] = None
+    if direct:
+        result.update(backend="gcloud", domain=domain)
+        if directory.summary.get("complete") is False:
+            result.update(directory.summary)
+        result.pop("newer_local_revision")
+        targets["mcp"] = _tool("get_domain_consumption", {"reference": domain["reference"], "revision": page_revision,
+                              "status": status, "kind": kind, "limit": limit, "offset": offset, "origin": "google"},
+                              server="knowledge-catalog-reader")
     if result["next_offset"] is not None:
         continuation = {"reference": domain["reference"], "revision": page_revision, "origin": "google" if cloud else "workspace",
                         "kind": kind, "status": status, "limit": limit, "offset": result["next_offset"]}

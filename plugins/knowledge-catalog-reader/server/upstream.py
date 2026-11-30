@@ -31,6 +31,10 @@ class ConfigurationError(RuntimeError):
     """A local operator must configure a compatible upstream."""
 
 
+class LocalCatalogMissing(ConfigurationError):
+    """No local curator installation was selected or discovered."""
+
+
 class UpstreamToolError(RuntimeError):
     """The upstream reported an error for a specific catalog read."""
 
@@ -131,8 +135,6 @@ def _check_bundle(runtime, manifest_digest):
 
 def local_parameters():
     uv = shutil.which("uv")
-    if not uv:
-        raise ConfigurationError("Install uv on the reader host to connect to the local catalog.")
     for plugin in plugin_candidates():
         try:
             metadata = json.loads((plugin / "plugin.json").read_bytes())
@@ -142,6 +144,8 @@ def local_parameters():
                 or version_tuple(metadata.get("version")) < (1, 37, 0)):
             continue
         skill = plugin / SKILL
+        if not uv:
+            raise ConfigurationError("Install uv on the reader host to connect to the local catalog.")
         runtime = skill / "assets/runtime"
         try:
             _check_bundle(runtime, hashlib.sha256((runtime / "bundle.json").read_bytes()).digest())
@@ -157,7 +161,7 @@ def local_parameters():
                   "knowledge_catalog.domain_server", "stdio"],
             env=env,
         )
-    raise ConfigurationError(
+    raise LocalCatalogMissing(
         "Install Semantic Curation 1.37.0 or later, set KC_READER_PLUGIN_ROOT to its plugin directory, "
         "or configure an existing HTTPS catalog with KC_READER_MCP_URL."
     )
@@ -204,9 +208,25 @@ async def call_read(session, name, args):
 
 @asynccontextmanager
 async def connect():
-    """Open one authenticated upstream MCP session."""
-    remote = hosted_settings()
-    local = None if remote else await asyncio.to_thread(local_parameters)
+    """Select one connection for the lifetime of this reader session."""
+    mode = os.environ.get("KC_READER_BACKEND", "auto")
+    if mode not in ("auto", "gcloud", "catalog"):
+        raise ConfigurationError("Choose auto, gcloud or catalog for KC_READER_BACKEND.")
+    remote = hosted_settings() if mode != "gcloud" else None
+    local = None
+    if mode != "gcloud" and remote is None:
+        try:
+            local = await asyncio.to_thread(local_parameters)
+        except LocalCatalogMissing:
+            if mode == "catalog" or os.environ.get("KC_READER_PLUGIN_ROOT"):
+                raise
+    if remote is None and local is None:
+        from google_api import GoogleAPIClient
+        from google_catalog import GoogleCatalog
+
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=10), follow_redirects=False) as http:
+            yield GoogleCatalog(GoogleAPIClient(http))
+        return
     initialized = False
     try:
         async with AsyncExitStack() as stack:
@@ -227,6 +247,8 @@ async def connect():
 
             async def call(name, args):
                 try:
+                    if name == "list_domains" and "_reader_location" in args:
+                        args = {k: v for k, v in args.items() if k != "_reader_location"}
                     return await call_read(session, name, args)
                 except McpError as exc:
                     if remote and (issue := _remote_error(exc, bool(session_id()))):

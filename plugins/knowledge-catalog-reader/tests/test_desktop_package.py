@@ -36,6 +36,8 @@ def test_extracted_desktop_bundle(tmp_path, local_catalog):
                        KC_HOME=str(profile / "catalog workspace"))
     if local_catalog:
         environment["KC_READER_PLUGIN_ROOT"] = str(PLUGIN.parent / "semantic-curation")
+    else:
+        environment["KC_READER_BACKEND"] = "catalog"
 
     params = StdioServerParameters(
         command=launch["command"],

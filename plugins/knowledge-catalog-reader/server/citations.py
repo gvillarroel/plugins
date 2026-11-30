@@ -11,7 +11,7 @@ QUOTE_DISPLAY = 1200
 CONTEXT_CHARS = 120
 
 
-async def _record(call, domain, key, revision, status, cloud):
+async def _record(call, domain, key, revision, status, cloud, direct=False):
     args = {"domain_id": domain["id"], "expected_revision": revision, "status": status, "kind": "all",
             "limit": 1 if cloud else 100, "offset": 0}
     if cloud:
@@ -32,11 +32,12 @@ async def _record(call, domain, key, revision, status, cloud):
                 if cloud:
                     raise ValueError("Google returned a different record than the requested content key.")
                 continue
-            local_revision = page["local_revision"] if cloud else revision
+            local_revision = page["local_revision"] if cloud and not direct else revision
             if row.get("change") == "deleted":
                 return []
             items = {} if cloud else await _workspace_items(call, domain, {"rows": [row]})
-            pins = _source_pins({**row, "domain_id": domain["id"]}, local_revision, items.get(key), quote_limit=None)
+            pins = _source_pins({**row, "domain_id": domain["id"]}, local_revision, items.get(key), quote_limit=None,
+                                direct=direct)
             return pins
         args["offset"] += args["limit"]
         if args["offset"] >= page["total"]:
@@ -64,12 +65,14 @@ def _fragments(page, args, offset, length):
 
 
 async def _document_match(call, pin):
-    route, quote, locator = pin.get("workspace_document"), pin.get("quote"), pin.get("locator")
-    if not route or not quote or not locator:
+    direct = "google_document" in pin
+    args = pin.get("google_document") if direct else (pin.get("workspace_document") or {}).get("arguments")
+    quote, locator = pin.get("quote"), pin.get("locator")
+    if not args or not quote or not locator:
         return {"state": "no_pinned_quotation"}
-    args = route["arguments"]
-    scope = {"origin": "editorial_workspace", "workspace_revision": args["expected_revision"],
-             "source_id": args["source_id"], "sha256": args["sha256"], "locator": locator}
+    scope = ({"origin": "google_snapshot", "revision": args["expected_revision"]} if direct else
+             {"origin": "editorial_workspace", "workspace_revision": args["expected_revision"]})
+    scope.update(source_id=args["source_id"], sha256=args["sha256"], locator=locator)
     offset, length = 0, None
     tail, last_end, match, saw_locator = "", None, None, False
     while True:
@@ -82,6 +85,8 @@ async def _document_match(call, pin):
                 return {**scope, "state": state}
             raise
         length = _fragments(page, args, offset, length)
+        if direct and page.get("document_table"):
+            scope["document_table"] = page["document_table"]
         for part in page["passages"]:
             if part["locator"] != locator:
                 continue
@@ -122,11 +127,15 @@ async def read_citation(call, reference, content_key, citation_index, revision, 
         raise ValueError("Choose a nonnegative citation index and a positive record revision.")
     if status not in ("approved", "pending") or origin not in ("google", "workspace"):
         raise ValueError("Specify the record's approved or pending state and its google or workspace origin.")
-    matches = _resolve(reference, await _directory(call, project))
+    directory = await _directory(call, project, reference)
+    matches = _resolve(reference, directory.domains)
     if len(matches) != 1:
-        return {"state": "ambiguous" if matches else "not_found", "choices": matches[:30], "total": len(matches)}
+        return directory.unresolved(matches)
     domain = matches[0]
-    pins = await _record(call, domain, content_key, revision, status, origin == "google")
+    if native := directory.native_result(domain):
+        return native
+    call = directory.reader(call, domain, revision)
+    pins = await _record(call, domain, content_key, revision, status, origin == "google", directory.publications is not None)
     record = {"domain": domain, "content_key": content_key, "approval_status": status, "revision": revision,
               "origin": "google_snapshot" if origin == "google" else "editorial_workspace"}
     if pins is None:
@@ -134,7 +143,7 @@ async def read_citation(call, reference, content_key, citation_index, revision, 
     if citation_index >= len(pins):
         raise ValueError(f"This record version has {len(pins)} citations. Choose an available zero-based index.")
     pin = pins[citation_index]
-    embedded = {k: v for k, v in pin.items() if k != "workspace_document"}
+    embedded = {k: v for k, v in pin.items() if k not in ("workspace_document", "google_document")}
     quote = embedded.get("quote", "")
     if len(quote) > QUOTE_DISPLAY:
         embedded.update(quote=quote[:QUOTE_DISPLAY], quote_truncated=True)

@@ -28,10 +28,10 @@ def create_server():
 
     @server.tool(title="Find catalog domains", annotations=read, structured_output=True, meta=CARD_META)
     async def find_catalog_domains(query: str = "", project: str | None = None, limit: int = 30,
-                                   offset: int = 0) -> dict[str, Any]:
-        """Find scoped domain references by ID or title, optionally within one hosting project."""
+                                   offset: int = 0, location: str | None = None) -> dict[str, Any]:
+        """Find domain references by ID or title, optionally within a hosting project and location."""
         read_upstream = server.get_context().request_context.lifespan_context
-        return await find_domains(read_upstream, query=query, project=project, limit=limit, offset=offset)
+        return await find_domains(read_upstream, query=query, project=project, limit=limit, offset=offset, location=location)
 
     @server.tool(title="Get domain consumption sources", annotations=read, structured_output=True, meta=CARD_META)
     async def get_domain_consumption(reference: str, project: str | None = None, revision: int | None = None,
