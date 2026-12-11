@@ -112,13 +112,17 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(core.load_json(lock)["operation_id"], "active")
 
     def test_failed_replacement_restores_local_edits(self) -> None:
+        # Exercise a noncanonical parent even when TEMP uses long path names.
+        parent = self.output.parent
+        self.output = parent / ".." / parent.name / self.output.name
         self.download()
+        publication_target = self.output.resolve(strict=True)
         storage = self.output / core.STORAGE_NAME
         storage.write_bytes(b"<p>Review pending</p>")
         original_replace = Path.replace
 
         def fail_publication(source: Path, target: Path) -> Path:
-            if ".download-" in source.name and target == self.output:
+            if ".download-" in source.name and target == publication_target:
                 raise OSError("publication failed")
             return original_replace(source, target)
 
