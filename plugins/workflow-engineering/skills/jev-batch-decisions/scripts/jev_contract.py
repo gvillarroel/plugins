@@ -44,14 +44,23 @@ def strict_json(text):
         return out
     def invalid(_):
         raise ContractError("Non-finite JSON number.")
+    def finite_float(text):
+        value = float(text)
+        require(math.isfinite(value), "Non-finite JSON number.")
+        return value
     try:
-        return json.loads(text, object_pairs_hook=pairs, parse_constant=invalid)
+        return json.loads(text, object_pairs_hook=pairs, parse_constant=invalid, parse_float=finite_float)
     except (UnicodeError, json.JSONDecodeError) as exc:
         raise ContractError("Invalid JSON encoding or syntax.") from exc
 
 
 def number(value, low=0, high=1):
-    return type(value) in (int, float) and math.isfinite(value) and low <= value <= high
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value) and low <= value <= high
+    except OverflowError:
+        return False
 
 
 def keys(value, allowed, required=()):
@@ -106,7 +115,8 @@ def job_valid(raw):
     require(isinstance(job["reducers"], dict), "Reducers must be an object.")
     supported = {"choice": {"histogram"}, "score": {"max", "mean"}, "noul": {"any", "all"}}
     for name, op in job["reducers"].items():
-        require(name in job["questions"] and op in supported[job["questions"][name]["type"]], "Reducer does not match its question type.")
+        require(name in job["questions"] and isinstance(op, str) and op in supported[job["questions"][name]["type"]],
+                "Reducer does not match its question type.")
     if "reduce" in job:
         spec = job["reduce"]
         keys(spec, ("questions", "context", "fan_in", "max_levels"), ("questions", "context"))
@@ -138,7 +148,8 @@ def response_valid(body, questions, model):
         require(isinstance(p, dict) and set(p) == expected and all(number(v) for v in p.values()), "Invalid probability distribution keys or values.")
         require(abs(sum(p.values()) - 1) <= 0.011, "Probabilities do not sum to one.")
         if q["type"] == "choice":
-            require(a.get("choice") in p and p[a["choice"]] >= max(p.values()) - 1e-6, "Choice is not a highest-probability option.")
+            require(isinstance(a.get("choice"), str) and a["choice"] in p and p[a["choice"]] >= max(p.values()) - 1e-6,
+                    "Choice is not a highest-probability option.")
         else:
             require(number(a.get("score"), 0, len(expected)-1), "Invalid score.")
             require(abs(a["score"] - sum(int(k)*v for k, v in p.items())) <= 0.06, "Score disagrees with its distribution.")

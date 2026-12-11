@@ -47,7 +47,7 @@ for (const denied of [false, true]) test(denied ? "denied pane has a text fallba
   expect(answer.text).toContain("/task-view open");
 });
 
-for (const surface of ["terminal", "desktop"]) for (const columns of [32, 80]) test(`${surface} ${columns}: native selection, close and reopen`, async ($, on) => {
+for (const surface of ["terminal", "desktop", "vscode"]) for (const columns of [32, 80]) test(`${surface} ${columns}: native selection, close and reopen`, async ($, on) => {
   let closes = 0;
   on("ui.open", () => ({ value: { isPlaced: true } }));
   on("ui.close", ($, event) => { expect(event.id).toBe("task-view"); closes++; return { value: undefined }; });

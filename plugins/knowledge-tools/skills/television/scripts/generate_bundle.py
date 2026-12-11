@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import tomllib
@@ -195,8 +196,8 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def _load_spec(path: Path) -> dict[str, Any]:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except ValueError as exc:
         raise SpecError(f"invalid JSON in {path}: {exc}") from exc
     if not isinstance(payload, dict):
         raise SpecError("the bundle specification root must be an object")
@@ -251,7 +252,7 @@ def _validate_root(spec: Mapping[str, Any]) -> tuple[str, str, list[dict[str, An
     if not CHANNEL_NAME_RE.fullmatch(bundle):
         raise SpecError("bundle must use letters, digits, dots, underscores, or hyphens")
     channel_schema = spec.get("channelSchema", "stable-0.14")
-    if channel_schema not in {"stable-0.14", "current"}:
+    if channel_schema not in ("stable-0.14", "current"):
         raise SpecError("channelSchema must be stable-0.14 or current")
     channels = spec.get("channels")
     if not isinstance(channels, list) or not 1 <= len(channels) <= 3:
@@ -260,12 +261,36 @@ def _validate_root(spec: Mapping[str, Any]) -> tuple[str, str, list[dict[str, An
         raise SpecError("every channels item must be an object")
     typed_channels = list(channels)
     names = [_require_string(channel.get("name"), f"channels[{index}].name") for index, channel in enumerate(typed_channels)]
-    if len(set(names)) != len(names):
-        raise SpecError("channel names must be unique")
+    if len({name.casefold() for name in names}) != len(names):
+        raise SpecError("channel names must be unique on case-insensitive filesystems")
     for name in names:
         if not CHANNEL_NAME_RE.fullmatch(name):
             raise SpecError(f"invalid channel name: {name}")
     return bundle, str(channel_schema), typed_channels
+
+
+def _validate_source(source: dict[str, Any], path: str, channel_schema: str) -> None:
+    command = source.get("command")
+    if isinstance(command, str):
+        _require_string(command, f"{path}.command")
+    elif _is_array_of_tables(command):
+        if channel_schema != "current":
+            raise SpecError(f"{path}.command uses named commands, which require channelSchema=current")
+        names: set[str] = set()
+        for index, entry in enumerate(command):
+            location = f"{path}.command[{index}]"
+            name = _require_string(entry.get("name"), f"{location}.name")
+            _require_string(entry.get("run"), f"{location}.run")
+            if name in names:
+                raise SpecError(f"{location}.name must be unique")
+            names.add(name)
+    elif isinstance(command, list) and command:
+        for index, item in enumerate(command):
+            _require_string(item, f"{path}.command[{index}]")
+    else:
+        raise SpecError(f"{path}.command requires a command or non-empty command list")
+    if source.get("ansi") is True and "display" in source:
+        raise SpecError(f"{path}.display cannot be combined with ansi=true")
 
 
 def _preview_from_preset(
@@ -304,7 +329,7 @@ def _normalize_channel(
     channel_schema: str,
 ) -> tuple[dict[str, Any], set[str]]:
     channel_path = f"channels[{index}]"
-    channel = _resolve_platform(dict(raw_channel), platform, channel_path)
+    channel = raw_channel
     allowed = {
         "name",
         "description",
@@ -324,13 +349,7 @@ def _normalize_channel(
 
     name = _require_string(channel["name"], f"{channel_path}.name")
     source = _require_mapping(channel.get("source"), f"{channel_path}.source")
-    if "command" not in source or source["command"] in (None, "", []):
-        raise SpecError(f"{channel_path}.source.command is required")
-    if _is_array_of_tables(source["command"]) and channel_schema != "current":
-        raise SpecError(
-            f"{channel_path}.source.command uses named commands, which require "
-            "channelSchema=current; stable-0.14 accepts a string array"
-        )
+    _validate_source(source, f"{channel_path}.source", channel_schema)
 
     requirements_value = channel.get("requirements", [])
     if not isinstance(requirements_value, list) or not all(
@@ -352,9 +371,6 @@ def _normalize_channel(
     description = channel.get("description")
     if description is not None:
         metadata["description"] = _require_string(description, f"{channel_path}.description")
-    if requirements:
-        metadata["requirements"] = sorted(requirements)
-
     document: dict[str, Any] = {}
     if "watch" in channel:
         watch = channel["watch"]
@@ -387,10 +403,11 @@ def _normalize_channel(
         command = _require_string(
             enter_mapping.get("command"), f"{channel_path}.enter.command"
         )
-        association_context = command
-        if "env" in enter_mapping:
-            association_context += json.dumps(enter_mapping["env"], sort_keys=True)
-        if not TEMPLATE_RE.search(association_context):
+        env = _require_mapping(enter_mapping.get("env", {}), f"{channel_path}.enter.env")
+        if not all(isinstance(value, str) for value in env.values()):
+            raise SpecError(f"{channel_path}.enter.env must contain string values")
+        # Inspect values directly. JSON object braces are not row templates.
+        if not any(TEMPLATE_RE.search(value) for value in (command, *env.values())):
             raise SpecError(
                 f"{channel_path}.enter must propagate a selected-row template in command or env"
             )
@@ -404,7 +421,7 @@ def _normalize_channel(
         if action_id in actions:
             raise SpecError(f"{channel_path} action {action_id!r} conflicts with enter")
         mode = enter_mapping.get("mode", "fork")
-        if mode not in {"fork", "execute"}:
+        if mode not in ("fork", "execute"):
             raise SpecError(f"{channel_path}.enter.mode must be fork or execute")
         action: dict[str, Any] = {
             "description": str(
@@ -418,8 +435,14 @@ def _normalize_channel(
                 action[optional] = enter_mapping[optional]
         keybindings["enter"] = f"actions:{action_id}"
         actions[action_id] = action
+        requirements.add("tv")
 
+    if requirements:
+        metadata["requirements"] = sorted(requirements)
     if keybindings:
+        for binding in keybindings.values():
+            if isinstance(binding, str) and binding.startswith("actions:") and binding[8:] not in actions:
+                raise SpecError(f"{channel_path}.keybindings refers to missing {binding}")
         document["keybindings"] = keybindings
     if actions:
         for action_name, action in actions.items():
@@ -440,6 +463,8 @@ def _toml_value(value: Any, path: str) -> str:
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, float) and not math.isfinite(value):
+            raise SpecError(f"{path} must be a finite number")
         return str(value).lower()
     if isinstance(value, list):
         if any(isinstance(item, (dict, list)) for item in value):
@@ -506,7 +531,8 @@ def _render_toml(document: Mapping[str, Any]) -> str:
     return rendered
 
 
-def _macos_installer(has_config: bool) -> str:
+def _macos_installer(has_config: bool, filenames: Sequence[str]) -> str:
+    copy_cables = "\n".join(f'cp "$script_dir/cable/{name}" "$cable_dir/"' for name in filenames)
     config_copy = """
 if [ "${INSTALL_TELEVISION_CONFIG:-0}" = "1" ]; then
   cp "$script_dir/config.toml" "$config_dir/config.toml"
@@ -518,15 +544,19 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 config_dir="${{TELEVISION_CONFIG:-${{XDG_CONFIG_HOME:-$HOME/.config}}/television}}"
 cable_dir="$config_dir/cable"
 mkdir -p "$cable_dir"
-cp "$script_dir"/cable/*.toml "$cable_dir/"
+{copy_cables}
 {config_copy}tv list-channels
 """
 
 
-def _windows_installer(has_config: bool) -> str:
+def _windows_installer(has_config: bool, filenames: Sequence[str]) -> str:
+    copy_cables = "\n".join(
+        f"Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'cable\\{name}') -Destination $CableDir -Force"
+        for name in filenames
+    )
     config_copy = """
 if ($InstallConfig) {
-    Copy-Item -Force (Join-Path $PSScriptRoot 'config.toml') (Join-Path $ConfigDir 'config.toml')
+    Copy-Item -Force -LiteralPath (Join-Path $PSScriptRoot 'config.toml') -Destination (Join-Path $ConfigDir 'config.toml')
 }
 """ if has_config else ""
     return f"""param([switch]$InstallConfig)
@@ -540,7 +570,7 @@ if ($env:TELEVISION_CONFIG) {{
 }}
 $CableDir = Join-Path $ConfigDir 'cable'
 New-Item -ItemType Directory -Force -Path $CableDir | Out-Null
-Get-ChildItem (Join-Path $PSScriptRoot 'cable\\*.toml') | Copy-Item -Destination $CableDir -Force
+{copy_cables}
 {config_copy}tv list-channels
 """
 
@@ -569,16 +599,26 @@ def _requirements_payload(required_by: Mapping[str, set[str]]) -> dict[str, Any]
 
 
 def _build_bundle(spec: Mapping[str, Any], platforms: tuple[str, ...]) -> dict[str, Any]:
-    bundle, channel_schema, raw_channels = _validate_root(spec)
-    names = [str(channel["name"]) for channel in raw_channels]
+    if not platforms:
+        raise SpecError("at least one target platform is required")
+    identity = None
     rendered_platforms: dict[str, Any] = {}
     required_by: dict[str, set[str]] = {}
     for platform in platforms:
-        config = spec.get("config")
+        resolved = _require_mapping(_resolve_platform(spec, platform, "bundle"), "bundle")
+        bundle, channel_schema, raw_channels = _validate_root(resolved)
+        if identity is not None and (bundle, channel_schema) != identity:
+            raise SpecError("bundle and channelSchema must agree across platforms")
+        identity = (bundle, channel_schema)
+        names = [channel["name"] for channel in raw_channels]
+        if platform == "windows":
+            for name in names:
+                if re.fullmatch(r"con|prn|aux|nul|com[1-9]|lpt[1-9]", name.split(".")[0], re.I):
+                    raise SpecError(f"reserved Windows cable filename: {name}.toml")
+        config = resolved.get("config")
         config_text = None
         if config is not None:
-            resolved_config = _resolve_platform(config, platform, "config")
-            config_text = _render_toml(_require_mapping(resolved_config, "config"))
+            config_text = _render_toml(_require_mapping(config, "config"))
         channels: dict[str, str] = {}
         for index, raw_channel in enumerate(raw_channels):
             normalized, requirements = _normalize_channel(
@@ -591,9 +631,9 @@ def _build_bundle(spec: Mapping[str, Any], platforms: tuple[str, ...]) -> dict[s
         rendered_platforms[platform] = {
             "config": config_text,
             "channels": channels,
-            "installer": _macos_installer(config_text is not None)
+            "installer": _macos_installer(config_text is not None, sorted(channels))
             if platform == "macos"
-            else _windows_installer(config_text is not None),
+            else _windows_installer(config_text is not None, sorted(channels)),
         }
     return {
         "bundle": bundle,

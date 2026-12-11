@@ -4,8 +4,10 @@ Use when building a local OpenAI plugin, checking an archive, or diagnosing a
 catalog entry that has no tools. Snapshot: October 25, 2026. These are package
 contracts and bounded runtime observations, not frontend paint guarantees.
 
-For skill roots, native overlays, source types, and lifecycle hooks across
-clients, see [plugin capabilities by harness](plugin-capabilities.md).
+Check [OpenAI delivery and manifest precedence](providers.md#openai) and
+[plugin capabilities by harness](plugin-capabilities.md). In a portable
+package an inline `extensions.com.openai` object replaces the entire
+`.codex-plugin/plugin.json` overlay. Test the effective installed copy.
 
 ## Contents
 
@@ -61,8 +63,10 @@ allowance. A spoofed host or unknown path remains untrusted.
 Bundle server dependencies and the UI when practical; keep editable sources
 and locked development dependencies available separately. Extract the actual
 archive to a fresh folder with no `node_modules`, then start the declared entry
-with its real working directory and substitutions. Require initialize, tool
-discovery and an exact useful result from that copy. Exclude caches, secrets,
+with its real working directory and substitutions. Check [MCP versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning).
+For MCP 2026-07-28 or later send the version per request and inspect
+`server/discover`. For 2025-11-25 or earlier complete `initialize`. Require
+tool discovery and a useful result from that copy. Exclude caches, secrets,
 personal settings and build-only dependency trees from runtime archives.
 
 A source directory working beside `node_modules` does not prove a portable
@@ -88,8 +92,9 @@ test the unchanged archive; do not distort the runtime to satisfy the grep.
 
 Identify the exact executable that loads the plugin. In a task-local home,
 test catalog discovery, installation, MCP startup and a real tool call as
-separate layers. Use `codex plugin list --available --json` before installation;
-plain installed-only listing can legitimately omit an available entry.
+separate layers. Use `codex plugin list --available --json` when supported by
+that build. An installed-only list can omit an available entry. Verify local
+ChatGPT Desktop installation in the application itself.
 
 Observed with the same generated portable package and isolated homes:
 
@@ -107,7 +112,7 @@ or silently change the original package to make the test appear to pass.
 
 Current documented packaging and local marketplace procedures are in
 [OpenAI packaging](https://developers.openai.com/plugins/build/plugins).
-For backend checks, initialize the actual app-server, start an ephemeral
+For Codex backend checks, initialize the actual app-server, start an ephemeral
 synthetic thread, inspect `mcpServerStatus/list`, then call
 `mcpServer/tool/call` for the discovered server. Do not start a model turn merely
 to test discovery. Host cache/network activity is separate from inference and

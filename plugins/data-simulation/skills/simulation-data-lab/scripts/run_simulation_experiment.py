@@ -315,7 +315,10 @@ def require_exact_keys(
 def require_finite_number(value: Any, label: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise SimulationError(f"{label} must be a finite number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError as error:
+        raise SimulationError(f"{label} is outside the finite floating-point range") from error
     if not math.isfinite(number):
         raise SimulationError(f"{label} must be finite")
     return number
@@ -1030,15 +1033,21 @@ def build_plan_manifest(spec: dict[str, Any], spec_raw: bytes, files: dict[str, 
 def read_csv(path: Path, columns: Iterable[str], label: str) -> list[dict[str, str]]:
     try:
         with path.open("r", encoding="utf-8", newline="") as handle:
-            reader = csv.DictReader(handle)
+            reader = csv.DictReader(handle, strict=True)
             expected = list(columns)
             if reader.fieldnames != expected:
                 raise SimulationError(
                     f"{label} columns differ; expected {expected}, found {reader.fieldnames}"
                 )
-            rows = list(reader)
-            if any(None in row for row in rows):
-                raise SimulationError(f"{label} contains cells beyond its declared columns")
+            rows = []
+            for row in reader:
+                if None in row:
+                    raise SimulationError(f"{label} contains cells beyond its declared columns at line {reader.line_num}")
+                if None in row.values():
+                    raise SimulationError(f"{label} is missing cells at line {reader.line_num}")
+                rows.append(row)
+    except csv.Error as error:
+        raise SimulationError(f"{label} contains malformed CSV: {error}") from error
     except UnicodeDecodeError as error:
         raise SimulationError(f"{label} must be UTF-8") from error
     except OSError as error:

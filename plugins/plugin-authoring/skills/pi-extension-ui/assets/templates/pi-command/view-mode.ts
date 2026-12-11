@@ -17,8 +17,11 @@ export default function (pi: ExtensionAPI) {
         : "Use /view-mode compact or /view-mode detailed.";
       if (valid) mode = next;
       if (ctx.hasUI) ctx.ui.notify(message, valid ? "info" : "warning");
-      else pi.sendMessage({ customType: "view-mode", content: message, display: true },
-        { triggerTurn: false });
+      else {
+        if (ctx.mode === "print") process.stderr.write(message + "\n");
+        pi.sendMessage({ customType: "view-mode", content: message, display: true },
+          { triggerTurn: false });
+      }
     },
   });
 }

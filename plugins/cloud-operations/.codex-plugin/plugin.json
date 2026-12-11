@@ -1,6 +1,6 @@
 {
   "name": "cloud-operations",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "Work with GCS user access, Google Cloud SKU pricing and evaluation datasets for GCP Radar.",
   "author": {
     "name": "Gerardo Villarroel"

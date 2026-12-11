@@ -1,7 +1,8 @@
 # Create a native Claude Code plugin
 
-Use this route for an executable Mod in Claude Code or Claude Desktop's Code
-tab. Ordinary Desktop Chat uses MCP Apps instead. Tested build: Claude Code
+Use this route for an executable Mod in the terminal, Desktop Code tab or
+VS Code extension. Check [frontend requirements](claude-host-limits.md) first.
+Ordinary Desktop Chat uses MCP Apps. Tested build: Claude Code
 2.1.302, Windows, October 25, 2026. Native engine acceptance is separate from
 terminal/Desktop painting, account enablement and keyboard usability.
 
@@ -85,7 +86,10 @@ cost. [Native creation contract](https://code.claude.com/docs/en/plugins/mods/cr
 - `$.ui.open()` resolves to the placement itself, so read
   `placement.isPlaced`, not `placement.value.isPlaced`. A test stub answers
   with `{ value: { isPlaced: true } }`; the wrapper belongs to the stub.
-- Import the native test kit from `claude-code/testing`. Every `*.test.ts`
+- For previews, match `event.surface` against the [element matrix](https://code.claude.com/docs/en/plugins/mods/interface).
+  `Svg` works on Desktop Code and VS Code. `Raster` is terminal-only. Use
+  `Image` in terminal or Desktop Code 2.1.337+ and keep a text fallback.
+- Import the native test kit from `claude-code/testing`. Every `*.test.ts` or `*.test.tsx`
   file needs a `test()` and a real hooks module. Register all `on` stubs before
   the first `$` call. `session.start` is not automatic: stub its floor with
   `{ cwd }` and `command.register` with `{ value: undefined }`, then fire it.
@@ -108,8 +112,8 @@ claude plugin test <plugin-dir>
 ```
 
 Check registration and authentic command event input independently, each
-filter's values, invalid input, denied/unplaced fallback, supported terminal
-and Desktop trees, cancellation, reopen, and unrelated-pane pass-through.
+filter's values, invalid input, denied/unplaced fallback, supported `terminal`,
+`desktop` and `vscode` trees, cancellation, reopen and unrelated-pane pass-through.
 The native test engine needs no sign-in or model request. A static manifest
 pass and mutually consistent self-tests alone do not prove a real command.
 Where available, an explicit headless native command can verify its receipt:
@@ -121,7 +125,7 @@ claude -p "/task-view open" --plugin-dir <plugin-dir> --output-format json --no-
 Only run the known registered direct command; do not send a model prompt to
 simulate it. Inspect the actual receipt before claiming zero inference. A
 signed-out/account/trust gate is separate from the command's native-engine
-logic. Loading/painting in an interactive terminal or Desktop Code remains a
+logic. Loading/painting in a terminal, Desktop Code or VS Code remains a
 separate check; do not report focus, placement, contrast or accessibility as
 passed from engine tests. [Native limits](claude-host-limits.md),
 [interaction review](interaction-quality.md).

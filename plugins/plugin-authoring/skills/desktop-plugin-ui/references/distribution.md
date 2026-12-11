@@ -17,11 +17,11 @@ local Desktop route for local-only servers, or deploy an authorized reachable
 remote endpoint. Account/workspace controls may restrict installation or UI.
 [Remote connector requirements](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
 
-Do not conflate a plugin's bundled local MCP configuration with the Desktop
-local-server mechanism. Current plugin help says plugin local MCP servers,
-hooks, and subagents run in Cowork/Claude Code rather than Chat; skill and
-command behavior differs. Identify the exact package and route before diagnosing.
-[Claude plugin behavior](https://support.claude.com/en/articles/13837440-use-plugins-in-claude).
+The [Claude platform matrix](https://claude.com/docs/plugins/platform-support)
+distinguishes a bundled local server from a separate Desktop extension.
+Ordinary Chat skips bundled local servers. Cowork can launch them in local
+sessions. Hooks and agents can also load in the unified experience. See
+[the Anthropic routes](providers.md#anthropic) before choosing an installer.
 
 ## claude-ui-extension-settings
 
@@ -65,9 +65,10 @@ Desktop-specific browser transport when current SDK host detection applies.
 
 Use MCP Apps metadata, tool schemas, and the shared bridge for portable UI.
 Keep host-specific domains, CSP, auth, install paths, and optional features in
-small adapters. ChatGPT documents shared methods first and optional
-`window.openai` extensions for capabilities beyond the standard. Those methods
-do not establish a Claude API. Reachable HTTPS is a common ChatGPT deployment
+small adapters. See [OpenAI's extension contract](providers.md#openai) before
+using `window.openai`. Claude also documents a [global entry point](https://claude.com/docs/connectors/building/mcp-apps/entry-points)
+using `_meta["openai/ui"].entrypoints` on eligible remote connections. Verify
+that feature separately on each host. Reachable HTTPS is a common ChatGPT deployment
 route; a local stdio success does not prove its remote route or asset URLs.
 [OpenAI MCP UI documentation](https://developers.openai.com/plugins/build/chatgpt-ui).
 

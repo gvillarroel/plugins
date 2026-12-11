@@ -31,20 +31,20 @@ Centers content with max-width:
 </Container>
 ```
 
-### Grid (v2)
+### Grid in Material UI v7
 Responsive grid layout:
 
 ```typescript
-import Grid from '@mui/material/Grid2';
+import Grid from '@mui/material/Grid';
 
 <Grid container spacing={2}>
-  <Grid xs={12} sm={6} md={4}>
+  <Grid size={{ xs: 12, sm: 6, md: 4 }}>
     <Card>Item 1</Card>
   </Grid>
-  <Grid xs={12} sm={6} md={4}>
+  <Grid size={{ xs: 12, sm: 6, md: 4 }}>
     <Card>Item 2</Card>
   </Grid>
-  <Grid xs={12} sm={6} md={4}>
+  <Grid size={{ xs: 12, sm: 6, md: 4 }}>
     <Card>Item 3</Card>
   </Grid>
 </Grid>

@@ -112,6 +112,22 @@ class InputContractTests(unittest.TestCase):
         with self.assertRaises(qi.ContractError):
             qi.build(data)
 
+    def test_deep_taxonomy_is_independent_of_input_order_and_recursion_limit(self):
+        data = fixture()
+        depth = sys.getrecursionlimit() + 50
+        chain = [{"id": f"c{i}", "label": f"node{i}", "aliases": [],
+                  "parents": [f"c{i + 1}"] if i + 1 < depth else ["machine-part"]}
+                 for i in range(depth)]
+        data["concepts"].extend(chain)
+        data["concepts"][1]["parents"] = ["c0"]
+        for order in (data["concepts"], data["concepts"][::-1]):
+            index = qi.build({**data, "concepts": order})
+            hits = qi.search(index, "List mechanical parts", top_k=2)["hits"]
+            self.assertEqual({hit["passage_id"] for hit in hits}, {"spindle", "bearing"})
+        chain[-1]["parents"] = ["c0"]
+        with self.assertRaisesRegex(qi.ContractError, "Taxonomy cycle"):
+            qi.build(data)
+
     def test_diamond_taxonomy_accepted(self):
         data = fixture()
         data["concepts"].append({"id": "intermediate", "label": "intermediate", "aliases": [], "parents": ["machine-part"]})

@@ -126,6 +126,9 @@ def test_permission_and_document_substitution_do_not_look_like_missing_evidence(
 
 @pytest.mark.parametrize("paragraphs,state", [
     ([("target", "Birds migrate"), ("target", "Birds migrate")], "ambiguous_quotation"),
+    ([("target", "Different passage"), ("target", "Birds migrate")], "ambiguous_quotation"),
+    ([("target", "Birds migrate"), ("other", "x" * 16000), ("target", "Another sense")],
+     "ambiguous_quotation"),
     ([("target", "Birds migrate and Birds migrate")], "ambiguous_quotation"),
     ([("elsewhere", "Birds migrate")], "locator_missing"),
     ([("target", "A different quotation")], "quotation_mismatch"),
@@ -153,3 +156,53 @@ def test_registered_url_without_quote_remains_a_reference():
     assert result["document_passage"] == {"state": "no_pinned_quotation"}
     assert result["citation"]["url"] == "https://docs.example/wiki"
     assert [name for name,_ in cat.calls] == ["list_domains","read_google_domain_content"]
+
+
+@pytest.mark.parametrize("origin", ["workspace", "google"])
+@pytest.mark.parametrize("prefix_size", [1, 14])
+def test_default_routes_prefer_a_pinned_quote_without_renumbering_references(origin, prefix_size):
+    cat = Catalog()
+    cat.pins[:0] = [{"source_id": f"source-{i}", "url": f"https://example.test/book/{i}"}
+                    for i in range(prefix_size)]
+    cat.pins.insert(prefix_size, {"source_id": "manual", "sha256": cat.sha})
+    page = asyncio.run(consumption(cat, "@alpha", origin=origin))
+    record, = page["records"]
+    assert record["source_references"][0]["url"] == "https://example.test/book/0"
+    args = record["read_citation"]["arguments"]
+    assert args["citation_index"] == record["read_document"]["arguments"]["citation_index"] == prefix_size + 1
+    assert asyncio.run(read_citation(cat, **args))["document_passage"]["state"] == "verified"
+    first = asyncio.run(read_citation(cat, **{**args, "citation_index": 0}))
+    assert first["document_passage"]["state"] == "no_pinned_quotation"
+
+
+@pytest.mark.parametrize("tamper", ["context", "later_page", "omission", "origin"])
+def test_paged_citation_rejects_changed_capture_even_when_quotation_and_header_match(tamper):
+    cat = Catalog([("target", "Birds migrate in autumn."), ("other", "z" * 17000)])
+
+    def alter(page):
+        if "document" not in page:
+            return page
+        if tamper == "origin":
+            page["origin"] = "google_snapshot"
+        elif tamper == "context":
+            part = page["passages"][0]
+            part["text"] = part["text"].replace("autumn", "summer")
+        elif page["next_offset"] is None:
+            if tamper == "omission":
+                page["passages"] = []
+            else:
+                part = page["passages"][0]
+                part["text"] = "a" + part["text"][1:]
+        return page
+
+    cat.transform = alter
+    with pytest.raises(ValueError, match="SHA-256|omitted text|originate"):
+        read(cat)
+
+
+@pytest.mark.parametrize("first_size", [15998, 15999, 16000])
+def test_citation_hash_preserves_split_paragraph_separator_and_unicode_offsets(first_size):
+    cat = Catalog([("intro", "ñ" * first_size), ("target", "Birds migrate 🌱 in autumn.")])
+    result = read(cat)["document_passage"]
+    assert result["state"] == "verified" and result["quote_offset"] == first_size + 2
+    assert result["excerpt"] == cat.paragraphs[1][1]

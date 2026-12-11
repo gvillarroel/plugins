@@ -1,9 +1,20 @@
 ---
 name: desktop-plugin-ui
-description: Build and verify cross-host plugins. Choose the native UI and chat route, audit the skills users discover, test an installed MCP view, or diagnose a plugin that works only on its author's computer. Use a dedicated host skill for a single-host implementation.
+description: Build and verify assistant plugins. Compare provider documentation, manifests, tools, UI and distribution for Anthropic, OpenAI, Google, Copilot, Pi, OpenCode and other Agent Plugins clients. Diagnose missing skills or MCP views after installation.
 ---
 
-# Assistant Plugin UI Comparison
+# Build plugins for the intended client
+
+Start with [provider contracts and official references](references/providers.md).
+Identify the app, version, execution location and distribution route. A model
+provider alone does not determine the plugin format. For "Claude on Copilot",
+use the Copilot loader. For an OpenAI-compatible model in Pi, use Pi's API.
+For a single host, use its dedicated guide where available. Start each
+specialist with its own `references/provider.md`.
+
+For exact primary URLs, run `python scripts/check_sources.py --list-sources --provider openai`
+from this directory. Use `--help` for provider keys. The lookup is offline.
+Reopen the relevant source when a feature, release or policy may have changed.
 
 When creating or shipping a plugin, start with the user action and the host
 that must show its result. Use the [release workflow](references/release-verification.md)
@@ -11,9 +22,9 @@ for the public skill inventory, packaged MCP view, clean installation and
 conversation-to-view checks. Both bundled checkers can run against another
 plugin's installed directory.
 
-For packaging, marketplace sources, or missing plugin components, start with
-[plugin capabilities by harness](references/plugin-capabilities.md). Match
-the executing build and manifest format before choosing a package layout.
+For packaging, marketplace sources, or missing plugin components, compare the
+[versioned loader tests](references/plugin-capabilities.md) against the
+selected provider's current contract.
 
 For UI design, start with the pending human decision. Read
 [micro-decisions.md](references/micro-decisions.md) for the default agent UI:
@@ -37,28 +48,28 @@ bundle is independently usable; none requires this comparison bundle.
 
 | Target | Optional dedicated skill | Correct mechanism |
 | --- | --- | --- |
-| Claude Desktop ordinary Chat | `desktop-chat-plugin-ui` | Connected MCP server, MCP Apps iframe, optional MCPB installer. |
+| Claude Chat and Cowork | `desktop-chat-plugin-ui` | Account plugin, remote connector or separate Desktop Chat local server. Check the session before bundling local tools. |
 | Claude Code terminal / Desktop Code / Claude VS Code | `code-native-plugin-ui` | Native command, Mod tree, and frontend-specific controls. |
 | Pi Coding Agent | `pi-extension-ui` | TypeScript commands, native dialogs, widgets, mode-aware TUI/RPC. |
 | Codex CLI / desktop / app-server | `codex-plugin-ui` | Executing-loader-specific plugins, MCP, negotiated forms, frontend rendering. |
 | ChatGPT Desktop | `chatgpt-desktop-plugin-ui` | Local-thread desktop-only plugin or remote MCP Apps connection. |
-| Google Cloud Gemini Enterprise | `gemini-enterprise-ui` | Host-supported A2UI catalogs over A2A, hosted agent, admin registration. |
-| GitHub Copilot | This comparison skill | Select the actual CLI extension or VS Code webview/MCP App route. |
-| OpenCode | This comparison skill | Match the V1 or V2 plugin API and use the native skill sources. |
+| Google Cloud Gemini Enterprise | `gemini-enterprise-ui` | Separate web plugins, skills, custom MCP data stores and hosted A2UI agents. |
+| Antigravity and legacy Gemini CLI | [Google](references/providers.md#google) | Pick the native manifest, migration and validation path. |
+| GitHub Copilot | [Copilot](references/copilot-limits.md) | Distinguish CLI plugins and extensions, Copilot app, VS Code webviews and MCP Apps. |
+| Microsoft 365 Copilot | [Microsoft](references/providers.md#microsoft) | Package actions with their declarative agent. |
+| OpenCode | [OpenCode](references/opencode.md) | Match V1 or V2, server, TUI and GUI APIs and skill sources. |
+| Cursor / Grok, Kiro, Perplexity and more | [Other clients](references/other-clients.md) | Check native overrides, delivery format, transports and activation. |
 
 ## Compare only the relevant surfaces
 
-Read [assistant-surface-matrix.md](references/assistant-surface-matrix.md) first.
+Consult [assistant-surface-matrix.md](references/assistant-surface-matrix.md) for measured UI behavior.
 Use explicit product/session context; a model/provider name does not identify
 the harness or renderer. Keep Desktop Chat and Code, local/remote execution,
 terminal/RPC/JSON, stock host and owned frontend as separate surfaces.
 
 When a dedicated skill is unavailable, this bundle remains self-contained:
-read only the matching historical host reference from the matrix and recheck
-current primary sources. The retained authoring references, helpers, palettes,
-and templates support compatibility and historical reproducibility. Do not
-load all host catalogs for a small comparison. Gemini's compact route is
-contained directly in the matrix and linked official documentation.
+use the matching provider section and the relevant historical host reference
+from the matrix. Load only the references needed for the requested decision.
 
 For shared architecture, read [efficient-delivery.md](references/efficient-delivery.md).
 Define domain data, actions, authority, draft/commit transitions, and recovery

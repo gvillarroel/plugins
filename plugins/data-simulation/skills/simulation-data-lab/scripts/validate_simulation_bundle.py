@@ -15,7 +15,9 @@ import math
 import statistics
 import sys
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from datetime import datetime
+from itertools import islice, product
 from pathlib import Path
 from typing import Any
 
@@ -253,6 +255,8 @@ def validate_manifest(
         record = require_object(raw_record, label)
         require_exact_keys(record, {"path", "sha256"}, label, {"rows"})
         relative, path = safe_bundle_path(root, record["path"], f"{label}.path")
+        if relative != record["path"]:
+            raise SimulationError(f"{label}.path must use its canonical form: {relative}")
         if relative in records:
             raise SimulationError(f"duplicate execution manifest file path: {relative}")
         if not path.is_file():
@@ -327,12 +331,11 @@ def validate_outcomes(
     spec: dict[str, Any],
     runs: list[dict[str, str]],
     ok_ids: set[str],
-) -> list[dict[str, Any]]:
+) -> list[dict[str, str]]:
     rows = read_csv(root / "data/outcomes.csv", OUTCOME_COLUMNS, "data/outcomes.csv")
     run_map = {row["run_id"]: row for row in runs}
     units = {item["name"]: item["unit"] for item in spec["outcomes"]}
     observed: set[tuple[str, str]] = set()
-    normalized: list[dict[str, Any]] = []
     common_keys = tuple(key for key in RUN_PLAN_COLUMNS if key != "seed")
     for index, row in enumerate(rows, start=2):
         run_id = row["run_id"]
@@ -354,13 +357,15 @@ def validate_outcomes(
         if key in observed:
             raise SimulationError(f"data/outcomes.csv duplicates {run_id}/{outcome_name}")
         observed.add(key)
-        normalized.append({**row, "value": parse_csv_number(row["value"], f"data/outcomes.csv row {index} value")})
-    expected = {(run_id, outcome) for run_id in ok_ids for outcome in units}
-    missing = sorted(expected - observed)
+        # Keep the original round-trip string for analysis. Parse it here to
+        # reject nonfinite or malformed values before computing any statistic.
+        parse_csv_number(row["value"], f"data/outcomes.csv row {index} value")
+    expected = product(sorted(ok_ids), sorted(units))
+    missing = list(islice((pair for pair in expected if pair not in observed), 10))
     if missing:
-        formatted = ", ".join(f"{run}/{outcome}" for run, outcome in missing[:10])
+        formatted = ", ".join(f"{run}/{outcome}" for run, outcome in missing)
         raise SimulationError(f"successful runs are missing outcomes: {formatted}")
-    return normalized
+    return rows
 
 
 def validate_observations(
@@ -541,18 +546,14 @@ def validate_dictionary_and_queries(root: Path, spec: dict[str, Any]) -> None:
             raise SimulationError(f"analysis/explore.sql does not expose {relative}")
 
 
-def validate_file_records(root: Path, manifest: dict[str, Any]) -> dict[str, int]:
-    row_counts: dict[str, int] = {}
+def validate_file_records(manifest: dict[str, Any], row_counts: dict[str, int]) -> None:
     records = {record["path"]: record for record in manifest["files"]}
-    for relative, columns in CORE_FILE_COLUMNS.items():
-        rows = read_csv(root / relative, columns, relative)
-        if records[relative].get("rows") != len(rows):
+    for relative in CORE_FILE_COLUMNS:
+        if records[relative].get("rows") != row_counts[relative]:
             raise SimulationError(f"execution manifest row count mismatch: {relative}")
-        row_counts[relative] = len(rows)
     for relative in NON_TABLE_FILES:
         if "rows" in records[relative]:
             raise SimulationError(f"execution manifest must not assign row counts to {relative}")
-    return row_counts
 
 
 def audit_number(value: float, analyzer: str = "mean-difference-v2") -> float:
@@ -842,8 +843,12 @@ def audit_hypothesis_result(
         **{value: "primary" for value in analysis["primaryDesignPointIds"]},
         **{value: "challenge" for value in analysis["challengeDesignPointIds"]},
     }
+    by_point: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in outcomes:
+        if row["outcome_name"] == hypothesis["outcome"]:
+            by_point[row["design_point_id"]].append(row)
     points = [
-        audit_point_result(spec, hypothesis, design_id, roles[design_id], outcomes, seeds_by_run, analyzer)
+        audit_point_result(spec, hypothesis, design_id, roles[design_id], by_point[design_id], seeds_by_run, analyzer)
         for design_id in sorted(roles)
     ]
     challenging = sorted(
@@ -960,8 +965,18 @@ def validate_hypothesis_results(
     return sha256_bytes(raw), statuses
 
 
-def command_validate(args: argparse.Namespace) -> int:
-    root = args.root.resolve()
+@dataclass
+class Execution:
+    spec: dict[str, Any]
+    spec_raw: bytes
+    manifest: dict[str, Any]
+    runs: list[dict[str, str]]
+    outcomes: list[dict[str, str]]
+    row_counts: dict[str, int]
+
+
+def validate_execution(root: Path) -> Execution:
+    """Check the execution inputs before either analyzing or auditing a bundle."""
     if not root.is_dir():
         raise SimulationError("bundle root must be an existing directory")
     spec, spec_raw, plan_rows = verify_plan(root)
@@ -975,7 +990,23 @@ def command_validate(args: argparse.Namespace) -> int:
     diagnostic_count = validate_diagnostics(root, run_map, status_by_id)
     summary_count = validate_summary(root, spec, outcomes, ok_ids)
     validate_dictionary_and_queries(root, spec)
-    row_counts = validate_file_records(root, manifest)
+    row_counts = {
+        "data/runs.csv": len(rows),
+        "data/outcomes.csv": len(outcomes),
+        "data/observations.csv": observation_count,
+        "data/events.csv": event_count,
+        "data/diagnostics.csv": diagnostic_count,
+        "analysis/summary.csv": summary_count,
+    }
+    validate_file_records(manifest, row_counts)
+    return Execution(spec, spec_raw, manifest, rows, outcomes, row_counts)
+
+
+def command_validate(args: argparse.Namespace) -> int:
+    root = args.root.resolve()
+    execution = validate_execution(root)
+    spec, manifest = execution.spec, execution.manifest
+    row_counts = execution.row_counts
     complete = manifest["status"] == "complete"
     if not complete:
         if not args.allow_incomplete:
@@ -986,7 +1017,7 @@ def command_validate(args: argparse.Namespace) -> int:
         hypothesis_statuses: Counter[str] = Counter()
     else:
         hypothesis_digest, hypothesis_statuses = validate_hypothesis_results(
-            root, spec, rows, outcomes
+            root, spec, execution.runs, execution.outcomes
         )
 
     report = {
@@ -996,13 +1027,13 @@ def command_validate(args: argparse.Namespace) -> int:
         "releaseEligible": complete,
         "experimentId": spec["experimentId"],
         "executionStatus": manifest["status"],
-        "runCounts": manifest_counts,
+        "runCounts": manifest["runCounts"],
         "rowCounts": {
             **row_counts,
-            "validatedObservations": observation_count,
-            "validatedEvents": event_count,
-            "validatedDiagnostics": diagnostic_count,
-            "recomputedSummaries": summary_count,
+            "validatedObservations": row_counts["data/observations.csv"],
+            "validatedEvents": row_counts["data/events.csv"],
+            "validatedDiagnostics": row_counts["data/diagnostics.csv"],
+            "recomputedSummaries": row_counts["analysis/summary.csv"],
         },
         "hypothesisStatuses": dict(sorted(hypothesis_statuses.items())),
         "modelReview": variable_review_summary(spec),
@@ -1010,7 +1041,7 @@ def command_validate(args: argparse.Namespace) -> int:
             [] if complete else [item["hypothesisId"] for item in spec["hypotheses"]]
         ),
         "digests": {
-            "experiment": sha256_bytes(spec_raw),
+            "experiment": sha256_bytes(execution.spec_raw),
             "planManifest": sha256_file(root / "design/plan-manifest.json"),
             "executionManifest": sha256_file(root / "execution-manifest.json"),
             "hypothesisResults": hypothesis_digest,

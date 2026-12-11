@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pi Durable Agent Evolution"
+  short_description: "Test agent changes against failures and measured usage"
+  default_prompt: "Use $pi-durable-evolution to reproduce an observed failure and compare a cheaper, verifiable correction."

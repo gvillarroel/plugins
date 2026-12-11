@@ -531,7 +531,7 @@ function MyComponent() {
       sx={{
         color: theme.palette.primary.main,
         padding: theme.spacing(2),
-        borderRadius: theme.shape.borderRadius
+        borderRadius: 1
       }}
     />
   );

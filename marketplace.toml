@@ -6,4 +6,5 @@ description = "Skills and tools for knowledge engineering, evaluation, media pro
 [clients]
 # The contract skill calls a tool supplied by the native Copilot extension.
 agent-foundry = ["copilot"]
+ui-touch-test = ["codex"]
 knowledge-catalog-reader = ["codex", "claude"]

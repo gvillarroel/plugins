@@ -43,8 +43,8 @@ def native(payload, unknown=False):
 
 class Tests(unittest.TestCase):
     def setUp(self):
-        # Stay within the caller's permitted workspace, including on Windows.
-        self.temp = tempfile.TemporaryDirectory(prefix="jev-test-", dir=Path.cwd())
+        # Running unittest from scripts/ must not place outputs inside the skill.
+        self.temp = tempfile.TemporaryDirectory(prefix="jev-test-")
         self.root = Path(self.temp.name)
         self.job = dict(version=1, questions={
             "flag": dict(type="noul", instructions="Is the feature enabled?"),
@@ -80,7 +80,9 @@ class Tests(unittest.TestCase):
         payload = dict(model="typesafe/jev-1.13", questions=self.job["questions"])
         mutations = [lambda b: b["answers"].pop("flag"),
                      lambda b: b["answers"]["flag"].update(noul=float("nan")),
+                     lambda b: b["answers"]["flag"].update(noul=10**600),
                      lambda b: b["answers"]["route"].update(choice="missing"),
+                     lambda b: b["answers"]["route"].update(choice=[]),
                      lambda b: b["answers"]["route"].update(probabilities={"a": 0.2, "unknown": 0.2}),
                      lambda b: b["answers"]["impact"].update(score=2),
                      lambda b: b["answers"]["impact"].update(legend={"0": "bad"}),
@@ -94,13 +96,14 @@ class Tests(unittest.TestCase):
                     response_valid(body, payload["questions"], payload["model"])
 
     def test_strict_json_duplicate_and_nonfinite(self):
-        for text in ('{"x":1,"x":2}', '{"x":NaN}', '{"x":Infinity}'):
+        for text in ('{"x":1,"x":2}', '{"x":NaN}', '{"x":Infinity}', '{"x":1e999}', '{"x":-1e999}'):
             with self.assertRaises(ContractError):
                 strict_json(text)
 
     def test_invalid_job_contracts(self):
         for patch_value in ({"limits": {"batch_item": 2}}, {"review": {"noul_low": 0.9, "noul_high": 0.1}},
-                            {"reducers": {"route": "mean"}}, {"model": "random/chat"}, {"version": True}):
+                            {"reducers": {"route": "mean"}}, {"reducers": {"route": []}},
+                            {"model": "random/chat"}, {"version": True}):
             with self.assertRaises(ContractError):
                 job_valid(self.job | patch_value)
 
@@ -270,6 +273,29 @@ class Tests(unittest.TestCase):
         self.assertEqual(final["review_leaf_count"], 5)
         self.assertTrue(final["decisions"]["flag"]["needs_review"])
         self.assertEqual(report["metrics"]["accepted_calls"], 9)
+
+    def test_impossible_reduction_fails_before_map_requests(self):
+        for levels, cap, message in [(2, 20, "max_levels"), (3, 8, "3 map and 6 reduce")]:
+            job = copy.deepcopy(self.job)
+            job["reduce"] = dict(context="Any flag.", questions={"flag": job["questions"]["flag"]},
+                                 fan_in=2, max_levels=levels)
+            job["limits"]["max_requests"] = cap
+            with self.subTest(levels=levels), self.assertRaisesRegex(ContractError, message):
+                self.run_job(job=job, name=f"reject-{levels}")
+            self.assertFalse(self.calls)
+
+    def test_exact_reduction_budget_includes_singleton_groups(self):
+        for units, minimum in [(5, 6), (1, 1)]:
+            self.input.write_text('{"text":"flag"}\n' * units, encoding="utf-8")
+            job = copy.deepcopy(self.job)
+            job["reduce"] = dict(context="Any flag.", questions={"flag": job["questions"]["flag"]}, fan_in=2)
+            job["limits"]["max_requests"] = (units + 1) // 2 + minimum
+            name = f"exact-{units}"
+            with self.subTest(units=units):
+                result = self.run_job(job=job, name=name)
+                self.assertEqual(result["metrics"]["accepted_calls"], job["limits"]["max_requests"])
+                plan = json.loads((self.root / name / "plan.json").read_bytes())
+                self.assertEqual(plan["reduce_call_lower_bound"], minimum)
 
     def test_output_lock_and_source_protection(self):
         out = self.root / "out"

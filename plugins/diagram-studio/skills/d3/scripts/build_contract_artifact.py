@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from html import escape
 import json
+import math
 from pathlib import Path
 import re
 import sys
@@ -132,78 +133,90 @@ def base_html(args: argparse.Namespace, description: str, attributes: dict[str, 
 """, args.colorset)
 
 
-def bar_script(args: argparse.Namespace, palette: dict[str, str]) -> str:
-    items = []
-    for label, display in args.item:
-        try:
-            numeric = float(display)
-        except ValueError as error:
-            raise ValueError(f"Bar value must be numeric: {label}={display}") from error
-        items.append({"label": label, "value": numeric, "display": display})
-    if not items:
-        raise ValueError("Bar artifacts require at least one --item LABEL=VALUE")
-    spec = {
-        "svgId": args.svg_id, "items": items, "unit": args.unit,
-        "markClass": args.mark_class, "width": args.width, "height": args.height,
-        "palette": palette,
-    }
-    return """
-(()=>{const spec=__SPEC__,svg=d3.select(`#${CSS.escape(spec.svgId)}`),m={top:72,right:42,bottom:68,left:58};
-const x=d3.scaleBand().domain(spec.items.map(d=>d.label)).range([m.left,spec.width-m.right]).padding(.28);
-const y=d3.scaleLinear().domain([0,d3.max(spec.items,d=>d.value)]).nice().range([spec.height-m.bottom,m.top]);
-svg.append("text").attr("class","contract-title").attr("x",m.left).attr("y",36).text(spec.unit);
-const g=svg.append("g").selectAll("g.bar-item").data(spec.items).join("g").attr("class","bar-item");
-const bars=g.append("rect").attr("class",spec.markClass).attr("tabindex",0).attr("x",d=>x(d.label))
-.attr("y",spec.height-m.bottom).attr("width",x.bandwidth()).attr("height",0).attr("fill",spec.palette.primary);
-g.append("text").attr("x",d=>x(d.label)+x.bandwidth()/2).attr("y",spec.height-m.bottom+28).attr("text-anchor","middle").text(d=>d.label);
-g.append("text").attr("x",d=>x(d.label)+x.bandwidth()/2).attr("y",d=>y(d.value)-10).attr("text-anchor","middle").attr("font-weight",700).text(d=>d.display);
-bars.on("focus",function(){d3.select(this).classed("is-focus",true)}).on("blur",function(){d3.select(this).classed("is-focus",false)});
-bars.transition().duration(420).delay((d,i)=>i*55).attr("y",d=>y(d.value)).attr("height",d=>spec.height-m.bottom-y(d.value));})();
-""".replace("__SPEC__", json_script(spec))
-
-
 def numeric_items(args: argparse.Namespace, form: str) -> list[dict[str, object]]:
-    items: list[dict[str, object]] = []
+    items = []
+    labels = set()
     for label, display in args.item:
+        if not label.strip() or label in labels:
+            raise ValueError(f"{form} categories must be nonempty and unique: {label!r}")
+        labels.add(label)
         try:
             numeric = float(display)
         except ValueError as error:
             raise ValueError(f"{form} value must be numeric: {label}={display}") from error
+        if not math.isfinite(numeric):
+            raise ValueError(f"{form} value must be finite: {label}={display}")
         items.append({"label": label, "value": numeric, "display": display})
     if not items:
         raise ValueError(f"{form} artifacts require at least one --item LABEL=VALUE")
     return items
 
 
+def value_domain(items):
+    """Include zero, with a non-degenerate domain for all-zero inputs."""
+    values = [0, *(item["value"] for item in items)]
+    low, high = min(values), max(values)
+    return [low, high] if low != high else [0, 1]
+
+
+def bar_script(args: argparse.Namespace, palette: dict[str, str]) -> str:
+    items = numeric_items(args, "Bar")
+    spec = {
+        "svgId": args.svg_id, "items": items, "unit": args.unit, "domain": value_domain(items),
+        "markClass": args.mark_class, "width": args.width, "height": args.height,
+        "palette": palette,
+    }
+    return """
+(()=>{const spec=__SPEC__,svg=d3.select(`#${CSS.escape(spec.svgId)}`),m={top:72,right:42,bottom:68,left:58};
+const x=d3.scaleBand().domain(spec.items.map(d=>d.label)).range([m.left,spec.width-m.right]).padding(.28);
+const y=d3.scaleLinear().domain(spec.domain).nice().range([spec.height-m.bottom,m.top]);
+const zero=y(0);
+svg.append("text").attr("class","contract-title").attr("x",m.left).attr("y",36).text(spec.unit);
+svg.append("line").attr("class","zero-baseline").attr("stroke",spec.palette.line)
+.attr("x1",m.left).attr("x2",spec.width-m.right).attr("y1",zero).attr("y2",zero);
+const g=svg.append("g").selectAll("g.bar-item").data(spec.items).join("g").attr("class","bar-item");
+const bars=g.append("rect").attr("class",spec.markClass).attr("tabindex",0).attr("x",d=>x(d.label))
+.attr("y",zero).attr("width",x.bandwidth()).attr("height",0).attr("fill",spec.palette.primary)
+.attr("role","img").attr("aria-label",d=>d.label+": "+d.display+" "+spec.unit);
+g.append("text").attr("x",d=>x(d.label)+x.bandwidth()/2).attr("y",spec.height-m.bottom+(spec.domain[0]<0?48:28)).attr("text-anchor","middle").text(d=>d.label);
+g.append("text").attr("x",d=>x(d.label)+x.bandwidth()/2).attr("y",d=>y(d.value)+(d.value<0?22:-10)).attr("text-anchor","middle").attr("font-weight",700).text(d=>d.display);
+bars.on("focus",function(){d3.select(this).classed("is-focus",true)}).on("blur",function(){d3.select(this).classed("is-focus",false)});
+bars.transition().duration(420).delay((d,i)=>i*55).attr("y",d=>Math.min(zero,y(d.value))).attr("height",d=>Math.abs(zero-y(d.value)));})();
+""".replace("__SPEC__", json_script(spec))
+
+
 def lollipop_script(args: argparse.Namespace, palette: dict[str, str]) -> str:
     items = numeric_items(args, "Lollipop")
     spec = {
-        "svgId": args.svg_id, "items": items, "unit": args.unit,
+        "svgId": args.svg_id, "items": items, "unit": args.unit, "domain": value_domain(items),
         "stemClass": args.stem_class, "dotClass": args.dot_class,
         "width": args.width, "height": args.height, "palette": palette,
     }
     return """
 (()=>{const spec=__SPEC__,svg=d3.select(`#${CSS.escape(spec.svgId)}`),m={top:88,right:76,bottom:52,left:132};
-const x=d3.scaleLinear().domain([0,d3.max(spec.items,d=>d.value)]).nice().range([m.left,spec.width-m.right]);
+const x=d3.scaleLinear().domain(spec.domain).nice().range([m.left+(spec.domain[0]<0?60:0),spec.width-m.right]);
+const zero=x(0),offset=d=>d.value<0?-16:16;
 const y=d3.scaleBand().domain(spec.items.map(d=>d.label)).range([m.top,spec.height-m.bottom]).padding(.34);
 svg.append("text").attr("class","contract-title").attr("x",m.left).attr("y",38).text(spec.unit);
-svg.append("text").attr("x",m.left).attr("y",64).attr("font-size",14).attr("fill",spec.palette.muted).text(`0 – ${d3.max(spec.items,d=>d.value)} ${spec.unit}`);
+svg.append("text").attr("x",m.left).attr("y",64).attr("font-size",14).attr("fill",spec.palette.muted).text(`${spec.domain[0]} to ${Math.max(0,d3.max(spec.items,d=>d.value))} ${spec.unit}`);
+svg.append("line").attr("class","zero-baseline").attr("stroke",spec.palette.line)
+.attr("x1",zero).attr("x2",zero).attr("y1",m.top).attr("y2",spec.height-m.bottom);
 const rows=svg.append("g").selectAll("g.lollipop-item").data(spec.items).join("g").attr("class","lollipop-item");
 rows.append("text").attr("x",m.left-14).attr("y",d=>y(d.label)+y.bandwidth()/2+5).attr("text-anchor","end").text(d=>d.label);
-const stems=rows.append("line").attr("class",spec.stemClass).attr("x1",m.left).attr("x2",m.left)
+const stems=rows.append("line").attr("class",spec.stemClass).attr("x1",zero).attr("x2",zero)
 .attr("y1",d=>y(d.label)+y.bandwidth()/2).attr("y2",d=>y(d.label)+y.bandwidth()/2)
 .attr("stroke",spec.palette.primary).attr("stroke-width",5).attr("stroke-linecap","round");
 const dots=rows.append("circle").attr("class",spec.dotClass).attr("tabindex",0).attr("role","img")
 .attr("aria-label",d=>`${d.label}: ${d.display} ${spec.unit}`).attr("data-value",d=>d.display)
-.attr("cx",m.left).attr("cy",d=>y(d.label)+y.bandwidth()/2).attr("r",9)
+.attr("cx",zero).attr("cy",d=>y(d.label)+y.bandwidth()/2).attr("r",9)
 .attr("fill",spec.palette.primary).attr("stroke",spec.palette.surface).attr("stroke-width",3);
-const values=rows.append("text").attr("class","value-label").attr("x",m.left+16)
+const values=rows.append("text").attr("class","value-label").attr("x",d=>zero+offset(d)).attr("text-anchor",d=>d.value<0?"end":"start")
 .attr("y",d=>y(d.label)+y.bandwidth()/2+5).attr("font-weight",700).text(d=>d.display);
 dots.on("focus",function(event,d){d3.select(this).classed("is-focus",true).attr("r",13);values.filter(v=>v===d).attr("font-size",18)})
 .on("blur",function(event,d){d3.select(this).classed("is-focus",false).attr("r",9);values.filter(v=>v===d).attr("font-size",null)});
 stems.transition().duration(420).delay((d,i)=>i*55).ease(d3.easeCubicOut).attr("x2",d=>x(d.value));
 dots.transition().duration(420).delay((d,i)=>i*55).ease(d3.easeCubicOut).attr("cx",d=>x(d.value));
-values.transition().duration(420).delay((d,i)=>i*55).ease(d3.easeCubicOut).attr("x",d=>x(d.value)+16);})();
+values.transition().duration(420).delay((d,i)=>i*55).ease(d3.easeCubicOut).attr("x",d=>x(d.value)+offset(d));})();
 """.replace("__SPEC__", json_script(spec))
 
 
@@ -290,6 +303,8 @@ def flow_script(args: argparse.Namespace, palette: dict[str, str]) -> str:
             numeric = float(display)
         except ValueError as error:
             raise ValueError(f"Flow link value must be numeric: {source}->{target}={display}") from error
+        if not math.isfinite(numeric):
+            raise ValueError(f"Flow link value must be finite: {source}->{target}={display}")
         links.append({"source": source, "target": target, "value": numeric, "display": display})
     paint_contract = json.loads((Path(__file__).resolve().parents[1] / "assets/palettes/colorsets.json").read_text(encoding="utf-8"))["colorsets"][args.colorset]
     node_styles = [category_style(index, paint_contract, palette["surface"]) for index in range(len(node_labels))]

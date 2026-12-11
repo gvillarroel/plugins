@@ -30,6 +30,8 @@ Check for valid prior results before creating work. Give each identical in-fligh
 
 Dispatch unresolved work when its dependencies are satisfied. Validate each terminal result's coverage, format, evidence and scope. Retry a failed task within budget with specific feedback. Reuse valid maps. Check idempotency before retrying work with side effects. If the budget runs out, keep the results and report the uncovered units.
 
+For exhaustive, disjoint assignments, run the [local coverage check](references/contracts.md#check-exhaustive-coverage) before reduction. It can detect pairs missing from the plan itself.
+
 ## Reduce while preserving provenance
 
 - Group results by question or topic. If they do not fit together, reduce them in a tree. Each level must reduce the number or volume of items. Choose fan-in to fit the actual budget.

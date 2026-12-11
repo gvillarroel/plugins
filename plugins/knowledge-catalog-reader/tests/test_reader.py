@@ -139,6 +139,30 @@ def test_directory_pagination_and_id_priority():
     assert asyncio.run(find_domains(listing, "@alpha", offset=1))["domains"][0]["id"] == "aaa"
 
 
+def test_natural_language_discovery_prefers_exact_id_alias_and_requires_every_word():
+    async def listing(name, args):
+        assert name == "list_domains"
+        return {"domains": [
+            {**ALPHA, "id": "cambio-climatico", "title": "Calentamiento"},
+            {**ALPHA, "id": "clima", "title": "Cambio climático local"},
+            {**ALPHA, "id": "riesgo-climatico", "title": "Cambio y adaptación"},
+            {**ALPHA, "id": "cambio", "title": "Cambios locales"},
+            {**BETA, "id": "cambio-climatico", "title": "Región diferente"},
+        ]}
+
+    def search(query, offset=0):
+        page = asyncio.run(find_domains(listing, query, project=ALPHA["project"], limit=2, offset=offset))
+        assert all(row["project"] == ALPHA["project"] for row in page["domains"])
+        return [row["id"] for row in page["domains"]]
+
+    assert search("Cambio  CLIMÁTICO") == ["cambio-climatico", "clima"]
+    assert search("Cambio  CLIMÁTICO", offset=2) == ["riesgo-climatico"]
+    assert search("adaptacion cambio") == ["riesgo-climatico"]
+    assert not search("@adaptacion cambio")
+    assert not search("adaptacion salud")
+    assert consume(listing, "adaptacion cambio", project=ALPHA["project"])["state"] == "not_found"
+
+
 @pytest.mark.parametrize("ref", ["alpha", "@alpha", "kc-domain://catalog/alpha"])
 def test_cloud_latest_pins_mcp_catalog_table_and_document(ref):
     catalog = Catalog(cloud(book()))
@@ -183,8 +207,21 @@ def test_effective_approved_and_pending_versions_keep_their_own_references():
     assert result["records"][0]["source_references"] and result["records"][1]["source_references"] == []
 
 
+def test_duplicate_record_versions_are_not_counted_as_distinct_results():
+    for catalog, origin in [(Catalog(cloud(book(), book())), "google"),
+                            (Catalog(None, [local("approved"), local("approved")]), "workspace")]:
+        with pytest.raises(ValueError, match="duplicate record version"):
+            consume(catalog, origin=origin, status="all")
+
+
+@pytest.mark.parametrize("invalid", [{"offset": False}, {"limit": 25.0}, {"rows": {}}])
+def test_malformed_empty_page_cannot_appear_as_a_valid_inventory(invalid):
+    with pytest.raises(ValueError, match="inconsistent record page"):
+        consume(Catalog({**cloud(), **invalid}))
+
+
 @pytest.mark.parametrize("edit", [
-    {"domain_id": "other"}, {"revision": 9}, {"approval_status": "pending"},
+    {"domain_id": "other"}, {"revision": 9}, {"revision": 8.0}, {"approval_status": "pending"},
     {"category": "context"}, {"catalog_entry": GROUP.replace("alpha-project","foreign-project") + "/entries/row"},
     {"value": [{**SOURCE, "domain_id": "beta"}, []]},
 ])

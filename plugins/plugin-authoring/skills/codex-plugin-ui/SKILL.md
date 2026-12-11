@@ -1,9 +1,13 @@
 ---
 name: codex-plugin-ui
-description: Creates, packages, and validates Codex plugins and MCP interactions for the CLI, desktop, app-server, or IDE surface. Use for plugin UI authoring, elicitation, loader diagnosis, or a custom app-server frontend, with separate checks for transport and actual rendering.
+description: Creates and validates Codex desktop and CLI plugins, direct MCP integrations for the IDE, and custom app-server clients. Use for UI authoring, elicitation, loader diagnosis, or separate checks of transport and rendering.
 ---
 
 # Codex Plugin UI
+
+Read [OpenAI capabilities and sources](references/provider.md) first. Select
+the plugin loader, direct MCP connection or owned app-server client for the
+target frontend. Check the executing build before choosing an interaction.
 
 Start with the pending human decision. Read
 [micro-decisions.md](references/micro-decisions.md) for the default agent UI:

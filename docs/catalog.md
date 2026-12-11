@@ -226,6 +226,7 @@ Build expert skills and knowledge bundles, extract ontologies and review methodo
 - [build-classical-knowledge-skill](../plugins/knowledge-authoring/skills/build-classical-knowledge-skill/SKILL.md)
 - [build-semantic-okf-knowledge-skill](../plugins/knowledge-authoring/skills/build-semantic-okf-knowledge-skill/SKILL.md)
 - [build-specialized-skill](../plugins/knowledge-authoring/skills/build-specialized-skill/SKILL.md)
+- [compare-harbor-knowledge-reports](../plugins/knowledge-authoring/skills/compare-harbor-knowledge-reports/SKILL.md)
 - [extract-ontologies](../plugins/knowledge-authoring/skills/extract-ontologies/SKILL.md)
 - [harbor-author-evaluation-datasets](../plugins/knowledge-authoring/skills/harbor-author-evaluation-datasets/SKILL.md)
 - [open-knowledge-format](../plugins/knowledge-authoring/skills/open-knowledge-format/SKILL.md)
@@ -388,7 +389,7 @@ Build Material UI components and themes.
 
 ## plugin-authoring
 
-Build, package and verify native assistant plugins, MCP Apps and chat-controlled views across desktop and terminal clients.
+Build, package and verify assistant plugins and MCP Apps using official provider references for desktop, web, IDE and terminal clients.
 
 | Client | Install command |
 | --- | --- |
@@ -585,6 +586,18 @@ Prepare, critique and market print-on-demand products with artwork, photoshoots 
 - [product-design-critic](../plugins/store-studio/skills/product-design-critic/SKILL.md)
 - [rapid-image-prototype](../plugins/store-studio/skills/rapid-image-prototype/SKILL.md)
 
+## ui-touch-test
+
+Abre una tarjeta interactiva para probar los toques en ChatGPT.
+
+| Client | Install command |
+| --- | --- |
+| Codex | `codex plugin add ui-touch-test@gvillarroel-plugins` |
+
+**Skills**
+
+- [prueba-tactil](../plugins/ui-touch-test/skills/prueba-tactil/SKILL.md)
+
 ## video-production
 
 Plan and produce mixed-media videos with motion graphics, screen recordings, audio and delivery through Google Vids.
@@ -643,6 +656,7 @@ Author ZX and Pi workflows, durable agent applications, repository reviewers and
 
 - [jev-batch-decisions](../plugins/workflow-engineering/skills/jev-batch-decisions/SKILL.md)
 - [pi-durable](../plugins/workflow-engineering/skills/pi-durable/SKILL.md)
+- [pi-durable-evolution](../plugins/workflow-engineering/skills/pi-durable-evolution/SKILL.md)
 - [pi-mentor](../plugins/workflow-engineering/skills/pi-mentor/SKILL.md)
 - [repository-reviewer-creator](../plugins/workflow-engineering/skills/repository-reviewer-creator/SKILL.md)
 - [zx-workflow-author](../plugins/workflow-engineering/skills/zx-workflow-author/SKILL.md)

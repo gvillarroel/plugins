@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from graphlib import CycleError, TopologicalSorter
 import hashlib
 import json
 import math
@@ -34,9 +35,14 @@ def words(text: str) -> list[str]:
     return [word for word in tokens(text) if word not in STOP]
 
 
+def _phrase_length(phrase: str, normalized_query: str) -> int:
+    """Match complete adjacent tokens in a query padded with a space at each end."""
+    parts = tokens(phrase)
+    return len(parts) if parts and " " + " ".join(parts) + " " in normalized_query else 0
+
+
 def phrase_in(phrase: str, query: str) -> bool:
-    needle, haystack = tokens(phrase), tokens(query)
-    return bool(needle) and any(haystack[i:i + len(needle)] == needle for i in range(len(haystack) - len(needle) + 1))
+    return bool(_phrase_length(phrase, " " + " ".join(tokens(query)) + " "))
 
 
 def require(condition: bool, message: str) -> None:
@@ -91,20 +97,11 @@ def validate_input(data: object) -> dict:
     for row in concepts.values():
         parents = strings(row["parents"], "concepts.parents")
         require(all(parent in concepts for parent in parents), f"Unknown parent for concept {row['id']}.")
-    visited, active = set(), set()
-
-    def visit(key: str) -> None:
-        require(key not in active, f"Taxonomy cycle at {key}.")
-        if key in visited:
-            return
-        active.add(key)
-        for parent in concepts[key]["parents"]:
-            visit(parent)
-        active.remove(key)
-        visited.add(key)
-
-    for key in concepts:
-        visit(key)
+    # Detect cycles iteratively, even when a child appears thousands of rows before its root.
+    try:
+        TopologicalSorter({key: row["parents"] for key, row in concepts.items()}).prepare()
+    except CycleError as exc:
+        raise ContractError(f"Taxonomy cycle at {exc.args[1][0]}.") from exc
     annotations = checked_rows(data, "annotations", {"passage_id", "concept_ids"}, "passage_id")
     for row in annotations.values():
         require(row["passage_id"] in passages, "Annotation references an unknown passage.")
@@ -151,10 +148,11 @@ def bm25(texts: dict[str, str], query: str) -> dict[str, float]:
     lengths = {key: sum(count.values()) for key, count in counts.items()}
     average = sum(lengths.values()) / len(counts) or 1.0
     frequencies = Counter(word for count in counts.values() for word in count)
+    query_terms = sorted(set(words(query)))
     result = {}
     for key, count in counts.items():
         score = 0.0
-        for word in sorted(set(words(query))):
+        for word in query_terms:
             frequency = count[word]
             if not frequency:
                 continue
@@ -179,20 +177,38 @@ def search(index: dict, query: str, mode: str = "guided", top_k: int = 5, family
     predicates = {row["id"]: row for row in data["predicates"]}
     annotations = {row["passage_id"]: set(row["concept_ids"]) for row in data["annotations"]}
     families = {row["id"]: row for row in data["families"]}
+    normalized_query = " " + " ".join(tokens(query)) + " "
+
+    def mentioned(row: dict) -> bool:
+        return any(_phrase_length(term, normalized_query) for term in [row["label"], *row["aliases"]])
+
     if family is not None:
         require(family in families, f"Unknown family: {family}.")
     else:
-        routing = [(sum(len(tokens(cue)) for cue in row["cues"] if phrase_in(cue, query)), key) for key, row in families.items()]
+        routing = [(sum(_phrase_length(cue, normalized_query) for cue in row["cues"]), key)
+                   for key, row in families.items()]
         routing.sort(key=lambda pair: (-pair[0], pair[1]))
         family = routing[0][1] if routing and routing[0][0] > 0 else None
     kind = families[family]["kind"] if family else "lookup"
-    matched = {key for key, row in concepts.items() if any(phrase_in(term, query) for term in [row["label"], *row["aliases"]])}
-    matched_predicates = {key for key, row in predicates.items() if any(phrase_in(term, query) for term in [row["label"], *row["aliases"]])}
+    matched = {key for key, row in concepts.items() if mentioned(row)}
     ancestor_cache = {}
 
     def ancestors(key: str) -> set[str]:
         if key not in ancestor_cache:
-            ancestor_cache[key] = {parent for direct in concepts[key]["parents"] for parent in ({direct} | ancestors(direct))}
+            # Cache only requested closures. Materializing every intermediate set
+            # for a single leaf would use quadratic space in a long chain.
+            found = set()
+            pending = list(concepts[key]["parents"])
+            while pending:
+                parent = pending.pop()
+                if parent in found:
+                    continue
+                found.add(parent)
+                if parent in ancestor_cache:
+                    found.update(ancestor_cache[parent])
+                else:
+                    pending.extend(concepts[parent]["parents"])
+            ancestor_cache[key] = found
         return ancestor_cache[key]
 
     raw = {key: row["text"] for key, row in passages.items()}
@@ -217,6 +233,7 @@ def search(index: dict, query: str, mode: str = "guided", top_k: int = 5, family
             if direct or (kind == "taxonomy" and broader):
                 scores[key] = scores.get(key, 0) + 0.04 * len(direct) + (0.04 * len(broader) if kind == "taxonomy" else 0)
         if kind == "relation":
+            matched_predicates = {key for key, row in predicates.items() if mentioned(row)}
             eligible_relations = [row for row in data["relations"] if row["predicate"] in matched_predicates and matched & {row["subject"], row["object"]}]
             eligible_relations.sort(key=lambda row: (-len(matched & {row["subject"], row["object"]}), -sum(scores.get(key, 0) for key in row["evidence"]), row["id"]))
             if not eligible_relations:

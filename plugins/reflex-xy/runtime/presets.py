@@ -34,7 +34,7 @@ def expand(request):
     if unknown:
         raise ValueError(f"Unknown preset fields: {', '.join(sorted(unknown))}")
     supplied = request.get("data")
-    if supplied is not None and not isinstance(supplied, dict):
+    if "data" in request and not isinstance(supplied, dict):
         raise ValueError("Preset data must be an object of documented columns")
     d = supplied or {}
     used = set()
@@ -45,6 +45,9 @@ def expand(request):
             missing = set(defaults) - set(d)
             if missing:
                 raise ValueError(f"Preset {name} requires data columns: {', '.join(sorted(defaults))}")
+            for key in defaults:
+                if not isinstance(d[key], list) or not d[key]:
+                    raise ValueError(f"Preset {name} requires a nonempty array for {key}")
         return [d.get(k, v) for k, v in defaults.items()]
 
     result = {"version": 1, "title": request.get("title", name.replace("-", " ").title()),
@@ -149,6 +152,8 @@ def expand(request):
         nodes, links = columns({"nodes": ["Input", "Lab", "Field", "Output", "Loss"],
                                "links": [["Input", "Lab", 12], ["Input", "Field", 8],
                                          ["Lab", "Output", 10], ["Field", "Output", 8], ["Lab", "Loss", 2]]})
+        if not all(isinstance(node, str) and node.strip() for node in nodes) or len(set(nodes)) != len(nodes):
+            raise ValueError("Sankey nodes must be unique nonempty labels")
         result["factory"] = "sankey_chart"
         result["args"] = [links]
         o.update(nodes=nodes, colors=[f"$series:{i%2}" for i in range(len(nodes))], link_opacity=1,

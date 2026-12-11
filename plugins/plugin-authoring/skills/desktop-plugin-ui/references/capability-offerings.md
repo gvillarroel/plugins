@@ -45,12 +45,12 @@ GPT or Codex model inside a Copilot session does not change its harness.
 | Context or a follow-up action | Feature-detect the component host's bridge; do not copy ChatGPT-only extension APIs into another client. | VS Code MCP Apps document context attachments and a drafted follow-up message, rather than automatic submission. |
 | Selection and edit state | Synthetic server state, version increments and stale-edit rejection passed; process restart durability was not tested. | Webview JSON state survived content replacement. A disposed/new panel did not inherit it; serializers and server storage require separate tests. |
 | Progress and recovery | The tested direct-call route returned the final result without progress events. Do not promise streamed progress from that observation. | Expose truthful status and recovery through supported controls; callback acceptance is not a progress renderer. |
-| Canvas or shared artifact | A custom frontend or supported component may provide a canvas; no stock canvas-placement result is claimed here. | Preview canvases require the documented desktop local Copilot Agent Host and a canvas extension. A `canvases:true` flag is not visible canvas acceptance. |
+| Canvas or shared artifact | A custom frontend or supported component may provide a canvas; no stock canvas-placement result is claimed here. | Check [Copilot session and extension location](copilot-limits.md#documented-host-restrictions). The Agents window also supports remote Agent Hosts with the required proxy setting. A `canvases:true` flag does not establish paint. |
 | Theme and English UI | Bind authored paint to exact tokens and keep host chrome separate. Check all visible/accessible states. | Actual webviews received dark-theme variables and `lang=en`; host variables are mapped paint, not exact ColorSet pixels. |
 
 The [VS Code MCP guide](https://code.visualstudio.com/api/extension-guides/ai/mcp)
 defines its inline/messaging/device limits. The separate
-[webview API](https://code.visualstudio.com/api/extension-guides/webview) and
+[webview API](https://code.visualstudio.com/api/extension-guides/webview.md) and
 [agent-harness guide](https://code.visualstudio.com/docs/agents/run/agent-harnesses)
 cover extension panels and preview canvas exclusions. Do not transfer those
 contracts between surfaces.
@@ -90,7 +90,7 @@ checks and eight ordinary VS Code extension-host cases, with zero model
 prompts. The SDK guard observes zero provider requests. Callback behavior is
 not a terminal painter; the extension-test runtime returned no Copilot metadata,
 so its webview pass is not signed-in Copilot Chat acceptance. See the
-[SDK source](https://github.com/github/copilot-sdk) and
+[SDK source](https://github.com/microsoft/copilot-sdk) and
 [CLI extension tutorial](https://docs.github.com/en/copilot/tutorials/create-an-extension).
 SDK MCP Apps require the appropriate opt-in, runtime gate and an actual supplied
 renderer; a flag alone is not a UI. Copilot app canvases also have their own

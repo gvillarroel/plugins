@@ -154,6 +154,12 @@ do not encode missing numeric values as `-999`, `NA`, or `NaN`.
 
 ## Machine-readable hypothesis analysis
 
+Keep the bundled scripts together. The analyzer calls the validator's
+execution checks before writing results. It verifies the plan, recorded file
+hashes, table contents, diagnostics and summaries without importing the model.
+If a check fails, restore the original bundle or rerun in a fresh directory.
+Run the final validator after analysis to independently recompute the claims.
+
 Do not encode the authoritative decision only in prose. Each identifiable v1
 hypothesis uses a structured mean-difference analysis:
 

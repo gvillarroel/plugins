@@ -22,6 +22,18 @@ uv run --script tools/catalog.py
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference) | `.github/plugin/marketplace.json` | `plugin.json` |
 | Pi | Individual package directories in a local clone | The conventional `skills/` directory or an explicit `pi.skills` entry in `package.json` |
 
+## Shared resources
+
+For the shared Slidev scaffold, edit the templates and helpers in `plugins/presentation-studio/skills/slidev-animejs`. From the repository root, run `python tools/sync_slidev.py --write` to refresh the copies in `slidev-echarts`. Run `python tools/sync_slidev.py` to check for drift. The tool reports destination-only files in the shared template directories for review. Each skill keeps its own capture script.
+
+For Plugin Authoring, update the [provider guide](../plugins/plugin-authoring/skills/desktop-plugin-ui/references/providers.md)
+and the matching standalone guide together. Each second-level heading in the
+provider and additional client guides supplies a lookup key. Preserve separate
+dated runtime checks. Verify primary URLs, redirects and restrictions against
+the named client before changing the review date. Run `python -m unittest test_check_sources`
+from `plugins/plugin-authoring/skills/desktop-plugin-ui/scripts` to check
+source coverage and offline lookup.
+
 ## Provenance
 
 The [import inventory](provenance.json) records 169 skill copies with 160 distinct names. The first import brought in 161 copies from 11 repositories owned by `gvillarroel`. Four personal plugins supplied eight more.

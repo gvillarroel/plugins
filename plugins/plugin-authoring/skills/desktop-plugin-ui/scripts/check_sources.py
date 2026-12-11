@@ -14,17 +14,24 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 BUNDLE = Path(__file__).resolve().parents[1]
-URL = re.compile(r"https?://[^\s<>\"'`\[\]]+")
+URL = re.compile(r"https?://[^\s<>\"'`\[\]|]+", re.IGNORECASE)
 # Exact hosts identify source ownership; they do not approve arbitrary paths.
 # A citation must still equal an entry in the bundle or an explicit --allow-url.
 PRIMARY_HOSTS = {
     "docs.cloud.google.com": "google",
     "cloud.google.com": "google",
+    "aistudio.google.com": "google",
+    "antigravity.google": "google",
+    "geminicli.com": "google",
+    "a2ui.org": "a2ui",
+    "a2a-protocol.org": "a2a",
+    "agentskills.io": "agentskills",
     "agent-plugins.org": "agent-plugins",
     "modelcontextprotocol.io": "modelcontextprotocol",
     "apps.extensions.modelcontextprotocol.io": "modelcontextprotocol",
     "claude.com": "claude",
     "code.claude.com": "claude",
+    "platform.claude.com": "claude",
     "support.claude.com": "claude",
     "anthropic.com": "anthropic",
     "www.anthropic.com": "anthropic",
@@ -43,6 +50,18 @@ PRIMARY_HOSTS = {
     "learn.microsoft.com": "microsoft",
     "support.microsoft.com": "microsoft",
     "www.microsoft.com": "microsoft",
+    "docs.pi.dev": "pi",
+    "pi.dev": "pi",
+    "opencode.ai": "opencode",
+    "cursor.com": "cursor",
+    "docs.grok.com": "grok",
+    "kiro.dev": "kiro",
+    "www.perplexity.ai": "perplexity",
+    "docs.devin.ai": "devin",
+    "docs.openhands.dev": "openhands",
+    "docs.openclaw.ai": "openclaw",
+    "hermesagent.com": "hermes",
+    "commandcode.ai": "commandcode",
     "excalidraw.com": "excalidraw",
     "docs.excalidraw.com": "excalidraw",
     "mcp.excalidraw.com": "excalidraw",
@@ -60,8 +79,28 @@ GITHUB_OWNERS = {
     "excalidraw": "excalidraw",
     "earendil-works": "pi",
 }
+GITHUB_PROJECTS = {
+    "anomalyco/opencode": "opencode",
+    "nanocoai/nanoclaw": "nanoclaw",
+}
 CLAIMED_HOST_LABELS = {
     "google": "google",
+    "antigravity": "google",
+    "geminicli": "google",
+    "a2ui": "a2ui",
+    "a2a": "a2a",
+    "agentskills": "agentskills",
+    "opencode": "opencode",
+    "cursor": "cursor",
+    "grok": "grok",
+    "kiro": "kiro",
+    "perplexity": "perplexity",
+    "devin": "devin",
+    "openhands": "openhands",
+    "openclaw": "openclaw",
+    "hermesagent": "hermes",
+    "nanoclaw": "nanoclaw",
+    "commandcode": "commandcode",
     "modelcontextprotocol": "modelcontextprotocol",
     "claude": "claude",
     "anthropic": "anthropic",
@@ -101,12 +140,13 @@ def primary_family(url: str) -> str | None:
     """Recognize primary ownership without trusting lookalike or decorated hosts."""
     try:
         parsed = urlsplit(url)
-        if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port is not None:
-            return None
         hostname = (parsed.hostname or "").lower()
+        if (parsed.scheme != "https" or parsed.netloc.lower() != hostname
+                or any(char.isspace() for char in url) or "\\" in url):
+            return None
         if hostname in {"github.com", "raw.githubusercontent.com"}:
-            owner = parsed.path.strip("/").split("/")[0].lower()
-            return GITHUB_OWNERS.get(owner)
+            parts = parsed.path[1:].lower().split("/")
+            return GITHUB_OWNERS.get(parts[0]) or GITHUB_PROJECTS.get("/".join(parts[:2]))
         return PRIMARY_HOSTS.get(hostname)
     except ValueError:
         return None
@@ -124,11 +164,17 @@ def source_family(url: str) -> str | None:
         owner = parsed.path.strip("/").split("/")[0].lower()
         if family := GITHUB_OWNERS.get(owner):
             return family
+        for project, family in GITHUB_PROJECTS.items():
+            project_owner = project.split("/")[0]
+            if owner == project_owner or owner.startswith((project_owner + "-", project_owner + ".")):
+                return family
         # Decorated owner names claim an existing source family but cannot
         # establish primary ownership or become explicitly allowed sources.
         return next((family for known, family in GITHUB_OWNERS.items()
                      if owner.startswith((known + "-", known + "."))), None)
     labels = re.split(r"[^a-z0-9]+", parsed.netloc.lower())
+    if "pi" in labels and "dev" in labels:
+        return "pi"
     # Inspect this distinctive two-token standard name without trusting a
     # lookalike or treating generic "agent" / "plugins" labels as ownership.
     if any(labels[index:index + 2] == ["agent", "plugins"] for index in range(len(labels) - 1)):
@@ -145,13 +191,37 @@ def catalog() -> set[str]:
     return {url for path in paths for url in extract_urls(path.read_text(encoding="utf-8")) if primary_family(url)}
 
 
+def provider_sources() -> dict[str, set[str]]:
+    """Use the reviewed sections as the index, including cross-provider protocols."""
+    sources = {}
+    for name in ("providers.md", "other-clients.md"):
+        guide = (BUNDLE / "references" / name).read_text(encoding="utf-8")
+        sections = re.split(r"^## (.+)$", guide, flags=re.MULTILINE)
+        for heading, body in zip(sections[1::2], sections[2::2]):
+            key = "-".join(heading.lower().split())
+            sources[key] = {url for url in extract_urls(body) if primary_family(url)}
+    for key, name in (("opencode", "opencode.md"), ("github", "copilot-limits.md")):
+        guide = (BUNDLE / "references" / name).read_text(encoding="utf-8")
+        sources[key].update(url for url in extract_urls(guide) if primary_family(url))
+    sources["cursor"] = sources["grok"]
+    return sources
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    providers = provider_sources()
     parser.add_argument("reports", type=Path, nargs="*", help="Generated Markdown or JSON reports to inspect; files are never changed.")
     parser.add_argument("--list-sources", action="store_true", help="Print the exact bundled primary-source URLs.")
+    parser.add_argument("--provider", type=str.lower, choices=sorted(providers),
+                        help="List the recommended URLs from one provider guide. Report checks always use the full catalog.")
     parser.add_argument("--fail-on-findings", action="store_true", help="Exit 1 on findings for CI; default prints diagnostic JSON and exits 0.")
     parser.add_argument("--allow-url", action="append", default=[], help="An additional primary URL independently fetched and verified for this task.")
     args = parser.parse_args()
+    if args.provider:
+        if args.reports or args.allow_url:
+            parser.error("--provider only lists recommended sources and cannot be combined with reports or --allow-url")
+        print(json.dumps({"provider": args.provider, "sources": sorted(providers[args.provider])}, indent=2))
+        return 0
     for url in args.allow_url:
         if not primary_family(url):
             parser.error("--allow-url must be an HTTPS URL on a recognized exact primary host or GitHub owner")

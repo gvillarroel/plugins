@@ -14,6 +14,7 @@ import math
 from pathlib import Path
 import re
 import sys
+import tempfile
 from typing import Any
 import xml.etree.ElementTree as ET
 
@@ -22,7 +23,13 @@ SVG_NS = "http://www.w3.org/2000/svg"
 PATTERN_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 HEX_COLOR_RE = re.compile(r"^#[0-9a-f]{6}$")
 NUMBER_RE = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
-FORBIDDEN_TEXT = re.compile(r"\b(?:nan|inf|-inf)\b", re.IGNORECASE)
+FORBIDDEN_TEXT = re.compile(r"nan|inf", re.IGNORECASE)
+URL_START = re.compile(r"\burl\s*\(", re.IGNORECASE)
+URL_RE = re.compile(r"""\burl\s*\(\s*(["']?)#([^\s'"()]+)\1\s*\)""", re.IGNORECASE)
+GEOMETRY_ATTRIBUTES = {
+    "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry",
+    "width", "height", "points", "transform", "stroke-width", "patternTransform",
+}
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_COLORSET_CONTRACT = SKILL_ROOT / "assets" / "palettes" / "colorsets.json"
 COLOR_ATTRIBUTES = {
@@ -53,12 +60,13 @@ def sha256_path(path: Path) -> str:
 
 def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.tmp")
-    temporary.write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    temporary.replace(path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+    try:
+        temporary.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def load_colorset(name: str) -> tuple[set[str], str]:
@@ -81,8 +89,11 @@ def load_colorset(name: str) -> tuple[set[str], str]:
 
 
 def parse_view_box(value: str) -> tuple[float, float, float, float]:
-    numbers = [float(item) for item in NUMBER_RE.findall(value)]
-    if len(numbers) != 4 or not all(math.isfinite(item) for item in numbers):
+    items = re.split(r"\s*,\s*|\s+", value.strip())
+    if len(items) != 4 or not all(NUMBER_RE.fullmatch(item) for item in items):
+        raise ValidationError("Root viewBox must contain four finite numbers")
+    numbers = [float(item) for item in items]
+    if not all(math.isfinite(item) for item in numbers):
         raise ValidationError("Root viewBox must contain four finite numbers")
     if numbers[2] <= 0 or numbers[3] <= 0:
         raise ValidationError("Root viewBox width and height must be positive")
@@ -103,8 +114,6 @@ def inspect_svg(path: Path) -> dict[str, Any]:
         raw = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ValidationError(f"Cannot read SVG as UTF-8: {exc}") from exc
-    if FORBIDDEN_TEXT.search(raw):
-        raise ValidationError("SVG contains NaN or Infinity")
     try:
         root = ET.fromstring(raw)
     except ET.ParseError as exc:
@@ -142,24 +151,45 @@ def inspect_svg(path: Path) -> dict[str, Any]:
 
     counts: dict[str, int] = {}
     paths: list[ET.Element] = []
-    external_references: list[str] = []
+    ids: set[str] = set()
+    references: set[str] = set()
     visible_color_tokens: set[str] = set()
     invalid_color_values: set[str] = set()
     for element in root.iter():
         name = local_name(element.tag)
         counts[name] = counts.get(name, 0) + 1
+        element_id = element.get("id")
+        if element_id:
+            if element_id in ids:
+                raise ValidationError(f"Duplicate SVG id: {element_id}")
+            ids.add(element_id)
         if name == "path":
             paths.append(element)
         for attribute, value in element.attrib.items():
             attribute_name = local_name(attribute)
-            if attribute_name == "href" and not value.startswith("#"):
-                external_references.append(value)
+            if attribute_name.lower().startswith("on"):
+                raise ValidationError("SVG event handlers are not supported")
+            if attribute_name == "style":
+                raise ValidationError("Use SVG presentation attributes instead of inline CSS")
+            if attribute_name == "href":
+                if not value.startswith("#"):
+                    raise ValidationError("SVG contains an external href")
+                references.add(value[1:])
+            if attribute_name in GEOMETRY_ATTRIBUTES or attribute_name == "d":
+                if FORBIDDEN_TEXT.search(value) or any(
+                    not math.isfinite(float(token.group())) for token in NUMBER_RE.finditer(value)
+                ):
+                    raise ValidationError(f"Non-finite SVG geometry in {attribute_name}")
+            if URL_START.search(value):
+                if URL_START.search(URL_RE.sub("", value)):
+                    raise ValidationError("SVG contains an external or invalid URL reference")
+                references.update(match.group(2) for match in URL_RE.finditer(value))
             if attribute_name in COLOR_ATTRIBUTES:
                 normalized = value.strip().lower()
                 if HEX_COLOR_RE.fullmatch(normalized):
                     visible_color_tokens.add(normalized)
                 elif normalized not in {"none", "currentcolor", "inherit"} and not (
-                    normalized.startswith("url(") and normalized.endswith(")")
+                    URL_RE.fullmatch(normalized)
                 ):
                     invalid_color_values.add(value)
     if not paths:
@@ -168,10 +198,10 @@ def inspect_svg(path: Path) -> dict[str, Any]:
         raise ValidationError("SVG must not wrap or embed the original raster image")
     if counts.get("script", 0) or counts.get("foreignObject", 0):
         raise ValidationError("SVG must not contain scripts or foreignObject content")
-    if external_references:
-        raise ValidationError(
-            f"SVG contains external references: {external_references[:3]}"
-        )
+    if counts.get("style", 0):
+        raise ValidationError("Use SVG presentation attributes instead of stylesheets")
+    if missing := references - ids:
+        raise ValidationError(f"SVG references missing IDs: {sorted(missing)[:3]}")
 
     command_count = 0
     path_bytes = 0
@@ -180,9 +210,7 @@ def inspect_svg(path: Path) -> dict[str, Any]:
         data = element.get("d", "").strip()
         if not data or not re.match(r"^[Mm]\s*[-+\d.]", data):
             raise ValidationError("Every path must have valid path data beginning with M")
-        if FORBIDDEN_TEXT.search(data):
-            raise ValidationError("Path data contains NaN or Infinity")
-        command_count += len(re.findall(r"[A-Za-z]", data))
+        command_count += len(re.findall(r"[MmZzLlHhVvCcSsQqTtAa]", data))
         path_bytes += len(data.encode("utf-8"))
         fill = element.get("fill")
         if fill:
@@ -195,6 +223,10 @@ def inspect_svg(path: Path) -> dict[str, Any]:
         metadata = json.loads(metadata_text)
     except json.JSONDecodeError as exc:
         raise ValidationError(f"SVG metadata is not valid JSON: {exc}") from exc
+    if not isinstance(metadata, dict) or not all(
+        isinstance(metadata.get(key), dict) for key in ("pipeline", "source")
+    ):
+        raise ValidationError("SVG metadata must include pipeline and source objects")
     if metadata.get("pattern_id") != pattern_id:
         raise ValidationError("Metadata pattern_id does not match root data-pattern-id")
     if metadata.get("pipeline", {}).get("mode") != mode:
@@ -258,7 +290,7 @@ def inspect_svg(path: Path) -> dict[str, Any]:
         "use_element_count": counts.get("use", 0),
         "image_element_count": counts.get("image", 0),
         "script_element_count": counts.get("script", 0),
-        "external_reference_count": len(external_references),
+        "external_reference_count": 0,
         "source_sha256": source_sha256,
         "rights_basis": metadata.get("source", {}).get("basis", ""),
         "license": metadata.get("source", {}).get("license", ""),
@@ -310,8 +342,13 @@ def validate_against_args(
             report = json.loads(args.report.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ValidationError(f"Cannot read vectorization report: {exc}") from exc
+        if not isinstance(report, dict):
+            raise ValidationError("Vectorization report must be a JSON object")
         comparisons = {
+            "input_sha256": result["source_sha256"],
             "output_sha256": result["sha256"],
+            "composition_sha256": result["composition_sha256"],
+            "palette_contract_sha256": result["palette_contract_sha256"],
             "pattern_id": result["pattern_id"],
             "mode": result["mode"],
             "tile": result["tile"],
@@ -362,7 +399,10 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     result = validate_against_args(inspect_svg(args.svg.resolve()), args)
     if args.output_report:
-        write_json_atomic(args.output_report.resolve(), result)
+        target = args.output_report.resolve()
+        if target in {args.svg.resolve(), args.report.resolve() if args.report else None, DEFAULT_COLORSET_CONTRACT.resolve()}:
+            raise ValidationError("Validation report must not overwrite the SVG, source report or palette")
+        write_json_atomic(target, result)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0
 

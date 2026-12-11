@@ -1,0 +1,4 @@
+interface:
+  display_name: "Compare Harbor Knowledge Reports"
+  short_description: "Compare finalized Harbor knowledge evaluations"
+  default_prompt: "Use $compare-harbor-knowledge-reports to compare the finalized Harbor reports from this knowledge skill study."

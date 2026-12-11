@@ -2,25 +2,8 @@
 
 import hashlib
 
-from citations import DOCUMENT_PAGE, _fragments, select_citation
+from citations import DOCUMENT_PAGE, _document_page, select_citation
 from reader import _publication_args, _tool
-
-
-def _page_text(passages, start, end, length):
-    # Captures join their ordered paragraphs with two newlines before hashing.
-    pieces, ranges, cursor = [], [], start
-    for part in passages:
-        offset, text = part["offset"], part["text"]
-        gap = offset - cursor
-        if gap > 2 or (ranges and gap != 2) or (not cursor and gap) or not part["locator"]:
-            raise ValueError("The document page has an invalid paragraph boundary.")
-        pieces.extend(("\n" * gap, text))
-        ranges.append({"locator": part["locator"], "offset": offset, "length": len(text)})
-        cursor = offset + len(text)
-    if end - cursor > 2 or end == length and cursor != length:
-        raise ValueError("The document page omitted text within its requested range.")
-    pieces.append("\n" * (end - cursor))
-    return "".join(pieces), ranges
 
 
 async def read_record_document(call, reference, content_key, citation_index, revision, status, origin,
@@ -60,15 +43,8 @@ async def read_record_document(call, reference, content_key, citation_index, rev
             raise
         return {**record, "state": state, "document": doc}
 
-    if (direct and page.get("origin") != "google_snapshot"
-            or not direct and page.get("origin") not in (None, "editorial_workspace")):
-        raise ValueError("The document page did not originate in the selected Google snapshot or editorial workspace.")
-    length = _fragments(page, args, offset, None, limit=limit)
-    if offset > length:
-        raise ValueError(f"The character offset is past the end of this {length}-character document.")
-    end = min(offset + limit, length)
-    text, ranges = _page_text(page["passages"], offset, end, length)
-    if offset == 0 and end == length and hashlib.sha256(text.encode("utf-8")).hexdigest() != sha:
+    length, text, ranges = _document_page(page, args, offset, None, limit=limit, direct=direct)
+    if offset == 0 and len(text) == length and hashlib.sha256(text.encode("utf-8")).hexdigest() != sha:
         raise ValueError("The captured document text differs from the citation's SHA-256.")
     header = page["document"]
     doc.update({k: header[k] for k in ("title", "url", "fetched_at", "language", "passage_count") if k in header})

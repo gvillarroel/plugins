@@ -50,10 +50,13 @@ class ReportError(ValueError):
 
 
 def canonical_json(value: Any) -> bytes:
-    return (
-        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        + "\n"
-    ).encode("utf-8")
+    try:
+        return (
+            json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            + "\n"
+        ).encode("utf-8")
+    except ValueError as error:
+        raise ReportError("result contains invalid text or non-finite numbers") from error
 
 
 def sha256_bytes(value: bytes) -> str:
@@ -103,7 +106,7 @@ def require_number(
     if integer:
         if not numeric.is_integer():
             raise ReportError(f"{label} must be an integer")
-        return int(numeric)
+        return int(value)
     return numeric
 
 
@@ -151,7 +154,11 @@ def read_report(path: Path, input_index: int) -> dict[str, Any]:
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ReportError(f"invalid UTF-8 JSON report {source}: {error}") from error
     report = require_object(value, f"report[{input_index}]")
-    if report.get("schemaVersion") != 1 or report.get("source") != "harbor":
+    if (
+        type(report.get("schemaVersion")) is not int
+        or report["schemaVersion"] != 1
+        or report.get("source") != "harbor"
+    ):
         raise ReportError(
             f"report[{input_index}] must be a schemaVersion 1 Harbor final-report.json"
         )
@@ -167,6 +174,9 @@ def read_report(path: Path, input_index: int) -> dict[str, Any]:
     comparison = require_object(
         report.get("comparison", {}), f"report[{input_index}].comparison"
     )
+    for field in ("fairnessBasis", "warning"):
+        if comparison.get(field) not in (None, ""):
+            require_text(comparison[field], f"report[{input_index}].comparison.{field}")
     source_tag = f"input-{input_index + 1}"
     return {
         "index": input_index,
@@ -179,6 +189,7 @@ def read_report(path: Path, input_index: int) -> dict[str, Any]:
         "fairnessBasis": comparison.get("fairnessBasis"),
         "comparisonEnabled": comparison.get("enabled") is True,
         "comparisonWarning": comparison.get("warning"),
+        "passThreshold": optional_number(report.get("passThreshold"), f"report[{input_index}].passThreshold"),
         "jobs": jobs,
     }
 
@@ -210,46 +221,95 @@ def normalize_metric_summary(
     return {"count": count, "total": float(total), "average": float(average)}
 
 
-def trial_metric(
-    trials: list[Any], field: str, label: str
-) -> dict[str, Any] | None:
-    values: list[float] = []
+def check_trial_outcomes(
+    trials: list[Any], summary: dict[str, Any], threshold: float | None, label: str
+) -> None:
+    """Reconcile supplied outcomes without requiring private details in compact reports."""
+    seen: set[str] = set()
+    passed = errors = observed = 0
+    for index, raw_trial in enumerate(trials):
+        location = f"{label}.trials[{index}]"
+        trial = require_object(raw_trial, location)
+        if "id" in trial:
+            identity = require_text(trial["id"], f"{location}.id")
+            if identity in seen:
+                raise ReportError(f"{location} duplicate trial identity")
+            seen.add(identity)
+        if "passed" not in trial:
+            continue
+        if not isinstance(trial["passed"], bool):
+            raise ReportError(f"{location}.passed must be a boolean")
+        errored = trial.get("error") is not None
+        if errored and trial["passed"]:
+            raise ReportError(f"{location} errored trial cannot pass")
+        if not errored and threshold is not None and trial.get("reward") is not None:
+            reward = require_number(trial["reward"], f"{location}.reward")
+            if (trial["passed"] and reward < threshold) or (
+                not trial["passed"] and "error" in trial and reward >= threshold
+            ):
+                raise ReportError(f"{location} outcome disagrees with passThreshold")
+        observed += 1
+        passed += trial["passed"]
+        errors += errored
+    if observed and observed == len(trials):
+        if passed != summary["passedTrials"]:
+            raise ReportError(f"{label} passedTrials disagrees with trial outcomes")
+        if all("error" in trial for trial in trials) and errors != summary["erroredTrials"]:
+            raise ReportError(f"{label} erroredTrials disagrees with trial outcomes")
+
+
+def trial_token_metrics(
+    trials: list[Any], label: str, total_tokens: dict[str, Any] | None
+) -> dict[str, dict[str, Any] | None]:
+    """Validate individual token balances before combining partial observations."""
+    aliases = {
+        "input": ("input",),
+        "cache": ("cachedInput", "cache"),
+        "output": ("output",),
+        "reasoning": ("reasoning", "reasoningTokens"),
+        "total": ("total",),
+    }
+    sums: Counter[str] = Counter()
+    counts: Counter[str] = Counter()
     for index, raw_trial in enumerate(trials):
         trial = require_object(raw_trial, f"{label}.trials[{index}]")
         tokens = trial.get("tokens")
         if tokens is None:
             continue
-        token_map = require_object(tokens, f"{label}.trials[{index}].tokens")
-        aliases = {
-            "cache": ("cachedInput", "cache"),
-            "reasoning": ("reasoning", "reasoningTokens"),
-        }.get(field, (field,))
-        present = [alias for alias in aliases if token_map.get(alias) is not None]
-        alias_values = [
-            float(
-                require_number(
-                    token_map[alias],
-                    f"{label}.trials[{index}].tokens.{alias}",
-                    minimum=0,
-                )
-            )
-            for alias in present
-        ]
-        if len(set(alias_values)) > 1:
+        location = f"{label}.trials[{index}].tokens"
+        token_map = require_object(tokens, location)
+        row: dict[str, int] = {}
+        for field, names in aliases.items():
+            for name in names:
+                if token_map.get(name) is None:
+                    continue
+                value = int(require_number(token_map[name], f"{location}.{name}", minimum=0, integer=True))
+                if field in row and row[field] != value:
+                    raise ReportError(f"{location} has conflicting aliases for {field}")
+                row[field] = value
+        if "input" in row and row.get("cache", 0) > row["input"]:
+            raise ReportError(f"{location} cached input exceeds total input tokens")
+        if "input" in row and "output" in row:
+            derived = row["input"] + row["output"]
+            if "total" in row and row["total"] != derived:
+                raise ReportError(f"{location} total tokens must equal input plus output")
+            row["total"] = derived
+        sums.update(row)
+        counts.update(row.keys())
+    if trials and total_tokens and counts["total"] == total_tokens["count"] == len(trials):
+        if total_tokens["total"] != sums["total"]:
             raise ReportError(
-                f"{label}.trials[{index}].tokens has conflicting aliases for {field}"
+                f"{label} total tokens must equal input plus output; cache is already included in input"
             )
-        if alias_values:
-            values.append(alias_values[0])
-    if not values:
-        return None
-    total_trials = len(trials)
     return {
-        "total": sum(values),
-        "average": sum(values) / len(values),
-        "observedTrials": len(values),
-        "totalTrials": total_trials,
-        "complete": len(values) == total_trials,
+        field: {
+            "total": sums[field],
+            "average": sums[field] / counts[field],
+            "observedTrials": counts[field],
+            "totalTrials": len(trials),
+            "complete": counts[field] == len(trials),
+        } if counts[field] else None
+        for field in ("input", "cache", "output", "reasoning")
     }
 
 
@@ -355,41 +415,15 @@ def normalize_job(source: dict[str, Any], raw_job: Any, job_index: int) -> dict[
     trials = require_list(job.get("trials", []), f"{label}.trials")
     if trials and len(trials) != completed:
         raise ReportError(f"{label}.trials must match completedTrials when present")
-    token_metrics = {
-        field: trial_metric(trials, field, label)
-        for field in ("input", "cache", "output", "reasoning")
-    }
-    if (
-        token_metrics["input"]
-        and token_metrics["cache"]
-        and token_metrics["input"]["complete"]
-        and token_metrics["cache"]["complete"]
-        and token_metrics["cache"]["total"]
-        > token_metrics["input"]["total"] + 1e-9
-    ):
-        raise ReportError(f"{label} cached input exceeds total input tokens")
-    if (
-        total_tokens
-        and token_metrics["input"]
-        and token_metrics["output"]
-        and total_tokens["count"] == completed
-        and token_metrics["input"]["complete"]
-        and token_metrics["output"]["complete"]
-    ):
-        derived_total = (
-            token_metrics["input"]["total"] + token_metrics["output"]["total"]
-        )
-        if not math.isclose(
-            total_tokens["total"], derived_total, rel_tol=1e-6, abs_tol=1e-6
-        ):
-            raise ReportError(
-                f"{label} total tokens must equal input plus output; cache is already included in input"
-            )
+    check_trial_outcomes(trials, summary, source.get("passThreshold"), label)
+    token_metrics = trial_token_metrics(trials, label, total_tokens)
 
     wall_seconds = parse_wall_seconds(job.get("startedAt"), job.get("finishedAt"), label)
     complete = job.get("complete")
     if not isinstance(complete, bool):
         raise ReportError(f"{label}.complete must be a boolean")
+    if complete and requested != completed:
+        raise ReportError(f"{label} marked complete with missing requested trials")
     job_identity = str(job.get("jobId") or original_label)
     run_id = hashlib.sha256(
         f"{source['sha256']}\0{job_identity}\0{original_label}".encode()
@@ -538,13 +572,19 @@ def build_report(
     baseline_selector: str | None,
     generated_at: str | None,
 ) -> dict[str, Any]:
-    runs = [
-        normalize_job(source, raw_job, index)
-        for source in sources
-        for index, raw_job in enumerate(source["jobs"])
-    ]
-    if len(runs) > MAX_RUNS:
+    if sum(len(source["jobs"]) for source in sources) > MAX_RUNS:
         raise ReportError(f"at most {MAX_RUNS} runs can be rendered in one report")
+    runs = []
+    seen_jobs: set[str] = set()
+    for source in sources:
+        for index, raw_job in enumerate(source["jobs"]):
+            run = normalize_job(source, raw_job, index)
+            if raw_job.get("jobId") is not None:
+                identity = require_text(raw_job["jobId"], f"report[{source['index']}].jobs[{index}].jobId")
+                if identity in seen_jobs:
+                    raise ReportError("input reports contain duplicate job identities")
+                seen_jobs.add(identity)
+            runs.append(run)
     run_ids = [run["runId"] for run in runs]
     if len(run_ids) != len(set(run_ids)):
         raise ReportError("input reports contain duplicate run identities")
@@ -896,9 +936,9 @@ def render_quality_svg(report: dict[str, Any]) -> str:
     runs = report["runs"]
     width = 1480
     row_height = 54
-    height = max(620, 290 + len(runs) * row_height)
     panel_y = 196
     panel_h = len(runs) * row_height + 100
+    height = max(620, panel_y + panel_h + 68)
     left_x, right_x, panel_w = 48, 752, 680
     body = [
         svg_header(
@@ -913,12 +953,15 @@ def render_quality_svg(report: dict[str, Any]) -> str:
     ]
     reward_values = [run["averageReward"] for run in runs if run["averageReward"] is not None]
     reward_ceiling = nice_max(max([abs(value) for value in reward_values] or [1.0]))
+    signed_rewards = any(value < 0 for value in reward_values)
+    reward_origin = 0.5 if signed_rewards else 0.0
     for panel_x, maximum, percentage in ((left_x, 1.0, True), (right_x, reward_ceiling, False)):
         bar_x = panel_x + 190
         bar_w = panel_w - 320
         for tick in range(5):
             x = bar_x + bar_w * tick / 4
-            label = f"{tick * 25}%" if percentage else compact(maximum * tick / 4)
+            position = (tick / 4 - reward_origin) / (1 - reward_origin)
+            label = f"{tick * 25}%" if percentage else compact(maximum * position)
             body.append(f'<line x1="{x:.1f}" y1="{panel_y + 60}" x2="{x:.1f}" y2="{panel_y + panel_h - 30}" class="grid"/>')
             body.append(f'<text x="{x:.1f}" y="{panel_y + panel_h - 12}" text-anchor="middle" class="small">{esc(label)}</text>')
     for index, run in enumerate(runs):
@@ -933,10 +976,13 @@ def render_quality_svg(report: dict[str, Any]) -> str:
         body.append(f'<rect x="{left_x + 190}" y="{y}" width="{pass_width:.1f}" height="24" rx="12" fill="{color}"/>')
         body.append(f'<text x="{left_x + panel_w - 24}" y="{y + 18}" text-anchor="end" class="value">{format_percent(run["passRate"])}</text>')
         reward = run["averageReward"]
-        reward_width = (panel_w - 320) * max(0, reward or 0) / reward_ceiling
         body.append(f'<rect x="{right_x + 190}" y="{y}" width="{panel_w - 320}" height="24" rx="12" fill="#e7e7e7"/>')
+        zero_x = right_x + 190 + (panel_w - 320) * reward_origin
         if reward is not None:
-            body.append(f'<rect x="{right_x + 190}" y="{y}" width="{reward_width:.1f}" height="24" rx="12" fill="{color}"/>')
+            span = (reward / reward_ceiling) * (panel_w - 320) * (1 - reward_origin)
+            body.append(f'<rect x="{zero_x + min(0, span):.1f}" y="{y}" width="{abs(span):.1f}" height="24" rx="12" fill="{color}"/>')
+        if signed_rewards:
+            body.append(f'<line x1="{zero_x:.1f}" y1="{y - 3}" x2="{zero_x:.1f}" y2="{y + 27}" stroke="#4f4f4f"/>')
         reward_label = summary_coverage(
             reward,
             run["rewardObservedTrials"],
@@ -962,9 +1008,9 @@ def render_resource_svg(report: dict[str, Any]) -> str:
     runs = report["runs"]
     width = 1640
     row_height = 86
-    height = max(680, 302 + len(runs) * row_height)
     panel_y = 196
     panel_h = len(runs) * row_height + 128
+    height = max(680, panel_y + panel_h + 64)
     body = [
         svg_header(
             report,
@@ -1093,7 +1139,7 @@ def pareto_runs(points: list[tuple[dict[str, Any], float, float]]) -> set[str]:
 def render_efficiency_svg(report: dict[str, Any]) -> str:
     runs = report["runs"]
     width = 1540
-    height = max(860, 300 + len(runs) * 52)
+    height = max(860, 360 + len(runs) * 52)
     chart_x, chart_y, chart_w, chart_h = 104, 250, 910, 490
     points = [
         (run, run["costPerTrialUsd"], run["passRate"])

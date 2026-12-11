@@ -39,7 +39,7 @@ export function register(on) {
     return { text: `The native pane is unavailable.\n${rows(requestedFilter)}\n${HELP}` };
   });
   on("ui.render", { component: "Pane" }, ($, event, next) => {
-    if (event.requestId !== "task-view" || !["terminal", "desktop"].includes(event.surface)) return next(event);
+    if (event.requestId !== "task-view" || !["terminal", "desktop", "vscode"].includes(event.surface)) return next(event);
     const { Box, Text, Select, Button } = $.ui.resolve(event);
     return Box({ flexDirection: "column", children: [
       Text({ children: "Task view — read-only" }),

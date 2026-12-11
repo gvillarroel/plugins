@@ -11,6 +11,7 @@ function normalized(value) {
 }
 function tokens(value) {
     return [...new Set(normalized(value).split(/[^a-z0-9+#.-]+/u)
+            .map((token) => token.replace(/\.+$/u, ""))
             .filter((token) => token.length > 1 && !stopWords.has(token)))];
 }
 async function mapWithConcurrency(values, maximumConcurrency, operation, signal) {

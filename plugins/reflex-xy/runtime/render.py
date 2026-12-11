@@ -43,6 +43,8 @@ TOP_KEYS = {"version", "title", "colorset", "factory", "args", "data", "marks", 
 BLOCKED_KEYS = {"render", "src", "href", "url", "path", "output_dir", "custom_css", "module", "script",
                 "__class__", "__dict__", "__globals__", "__builtins__"}
 LIMITED_OPTIONS = {"bins": 128, "gridsize": 128, "sectors": 64, "levels": 32, "iterations": 32, "cols": 6}
+PAINT_OPTIONS = {"color", "colors", "colormap", "palette", "stroke", "fill", "style", "styles", "background"}
+PAINT_SUFFIXES = ("_color", "_colors", "_stroke", "_fill", "_style", "_background")
 
 
 class SpecError(ValueError):
@@ -156,26 +158,40 @@ def normalize(request):
     return spec
 
 
-def resolve(value, helper, palette):
+def palette_tokens(helper, palette):
     colors = helper.categorical_colors(palette)
     roles = helper.load_palette(palette)["roles"]
     ink = colors[0] if palette == "colorset1" else colors[1]
-    tokens = {"$ink": ink, "$primary": roles["primary"], "$muted": roles["muted"],
-              "$dark": roles["inkDark"], "$soft": helper.sequential_colors(palette)[0],
-              "$on-ink": helper.text_on(ink), "$series": colors, "$ramp": helper.sequential_colors(palette)}
+    ramp = helper.sequential_colors(palette)
+    return {"$ink": ink, "$primary": roles["primary"], "$muted": roles["muted"],
+            "$dark": roles["inkDark"], "$soft": ramp[0], "$on-ink": helper.text_on(ink),
+            "$series": colors, "$ramp": ramp}
+
+
+def resolve(value, tokens):
     if isinstance(value, str) and value.startswith("$"):
         if value in tokens:
-            return tokens[value]
+            return deepcopy(tokens[value])
         if re.fullmatch(r"\$series:\d+", value):
             index = int(value.split(":")[1])
+            colors = tokens["$series"]
             if index < len(colors):
                 return colors[index]
         raise SpecError(f"Unknown palette token: {value}")
     if isinstance(value, list):
-        return [resolve(v, helper, palette) for v in value]
+        return [resolve(v, tokens) for v in value]
     if isinstance(value, dict):
-        return {k: resolve(v, helper, palette) for k, v in value.items()}
+        return {k: resolve(v, tokens) for k, v in value.items()}
     return value
+
+
+def resolve_options(options, tokens):
+    # XY 0.0.8 passes data and labels positionally or by name. Only paint
+    # options interpret palette references, never dollar amounts or series IDs.
+    if not isinstance(options, dict):
+        raise SpecError("Options and component kwargs must be objects")
+    return {key: resolve(value, tokens) if key in PAINT_OPTIONS or key.endswith(PAINT_SUFFIXES) else value
+            for key, value in options.items()}
 
 
 def checked_kwargs(function, kwargs):
@@ -202,6 +218,7 @@ def checked_kwargs(function, kwargs):
 def build_chart(spec, helper):
     import xy
     palette = spec["colorset"]
+    tokens = palette_tokens(helper, palette)
     theme_obj = helper.theme(palette)
     expressions = []
     children = []
@@ -214,17 +231,17 @@ def build_chart(spec, helper):
         kind = descriptor.get("kind")
         if kind not in allowed:
             raise SpecError(f"Unsupported component kind: {kind}")
-        args = resolve(descriptor.get("args", []), helper, palette)
-        kwargs = resolve(descriptor.get("kwargs", {}), helper, palette)
-        if not isinstance(args, list) or not isinstance(kwargs, dict):
+        args = descriptor.get("args", [])
+        kwargs = resolve_options(descriptor.get("kwargs", {}), tokens)
+        if not isinstance(args, list):
             raise SpecError("Component args must be a list and kwargs an object")
         fn = getattr(xy, kind)
         params = inspect.signature(fn).parameters
         if kind in MARKS:
             if "color" in params and "color" not in kwargs and "colors" not in kwargs:
-                kwargs["color"] = resolve("$ink", helper, palette)
+                kwargs["color"] = tokens["$ink"]
             if "colormap" in params:
-                kwargs.setdefault("colormap", helper.sequential_colors(palette))
+                kwargs.setdefault("colormap", tokens["$ramp"].copy())
             if "opacity" in params:
                 kwargs.setdefault("opacity", 1)
             if "density" in params and kind == "scatter":
@@ -255,7 +272,7 @@ def build_chart(spec, helper):
         if kind == "theme":
             if set(descriptor)-{"kind", "args", "kwargs"} or descriptor.get("args", []) != []:
                 raise SpecError("A theme component accepts kind, optional empty args and kwargs only")
-            kwargs = resolve(descriptor.get("kwargs", {}), helper, palette)
+            kwargs = resolve(descriptor.get("kwargs", {}), tokens)
             if not isinstance(kwargs, dict):
                 raise SpecError("Theme kwargs must be an object")
             checked_kwargs(xy.theme, kwargs)
@@ -270,7 +287,8 @@ def build_chart(spec, helper):
             if kind not in component_kinds:
                 children.append(getattr(xy, kind)(label=label))
                 expressions.append(f"xy.{kind}(label={label!r})")
-    if "legend" not in component_kinds:
+    # Pie and donut exports rely on XY's native legend for slice names and values.
+    if "legend" not in component_kinds and spec["factory"] != "pie_chart":
         children.append(xy.legend(show=False)); expressions.append("xy.legend(show=False)")
     if spec["description"]:
         # A native title avoids relying on unsupported subtitle/callback APIs.
@@ -278,7 +296,7 @@ def build_chart(spec, helper):
     else:
         title = spec["title"]
     width, height = dimensions(spec)
-    options = resolve(spec["options"], helper, palette)
+    options = resolve_options(spec["options"], tokens)
     if any(k in options for k in {"title", "width", "height", "data"}):
         raise SpecError("Put title, width, height and data in their top-level fields")
     if spec["factory"] == "facet_chart":
@@ -288,8 +306,8 @@ def build_chart(spec, helper):
             raise SpecError("A facet request supports at most 24 groups")
     options.update(title=title, width=width if spec["factory"] == "facet_chart" else "100%", height=height)
     options.setdefault("padding", [48, 28, 60, 64])
-    if spec["factory"] == "pie_chart" and spec["args"]:
-        options.setdefault("colors", [resolve(f"$series:{i}", helper, palette) for i in range(len(spec["args"][0]))])
+    if spec["factory"] == "pie_chart" and spec["args"] and "colors" not in options:
+        options["colors"] = [resolve(f"$series:{i}", tokens) for i in range(len(spec["args"][0]))]
     if is_fixed:
         options.setdefault("navigation", False)
     if "data" in spec:
@@ -298,11 +316,11 @@ def build_chart(spec, helper):
         theme_obj = helper.theme(palette, annotation_text="#ffffff")
         nodes = options.get("nodes", [])
         if nodes:
-            colors = helper.categorical_colors(palette)
+            colors = tokens["$series"]
             options.setdefault("colors", [colors[i % 2] for i in range(len(nodes))])
     children.append(theme_obj)
     expressions.append(f"xy.theme(style={theme_obj.style!r}, palette={theme_obj.palette!r})")
-    args = resolve(spec["args"], helper, palette)
+    args = spec["args"]
     factory = getattr(xy, spec["factory"])
     try:
         chart = factory(*args, *children, **options)

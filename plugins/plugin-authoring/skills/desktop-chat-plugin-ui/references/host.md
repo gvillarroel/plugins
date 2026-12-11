@@ -1,11 +1,10 @@
 # Claude Desktop Chat routes
 
-Source review: November 11, 2026. Recheck the requested build before deployment.
-Ordinary Chat can render an MCP App supplied by a connected MCP server. The
-Desktop Code tab uses a different plugin runtime. A plugin package's local MCP
-server and a Desktop local-server connector have distinct loading routes.
-[MCP App quickstart](https://claude.com/docs/connectors/building/mcp-apps/getting-started),
-[plugin surface support](https://support.claude.com/en/articles/13837440-use-plugins-in-claude).
+Consult the [provider guide](provider.md) before selecting a package.
+Ordinary Chat can render an MCP App supplied by a connected MCP server.
+Chat ignores a local server bundled in an account plugin. Configure it
+separately in Desktop. Check [account installation and synchronization](https://support.claude.com/en/articles/13837440-use-plugins-in-claude)
+separately from Desktop extension installation.
 
 ## Local and remote transport
 
@@ -18,12 +17,13 @@ The installer settings form is separate from the runtime App.
 [Local extensions](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop),
 [MCPB manifest](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md).
 
-A remote connector must be reachable from Anthropic infrastructure; localhost
+A remote connector must be reachable from Anthropic infrastructure. Localhost
 or VPN success on the user's machine does not establish this. Keep remote
-deployment within the requested scope. For the documented remote `ui.domain`,
-hash the exact full configured URL with SHA-256, take the first 32 hexadecimal
+deployment within the requested scope. If a stable sandbox origin is needed
+for the App's own OAuth flow, set the remote resource's `_meta.ui.domain`.
+Hash the exact full configured URL with SHA-256, take the first 32 hexadecimal
 characters, and append `.claudemcpcontent.com`. A trailing slash changes the
-value. Omit this URL-derived field for local stdio; there is no URL to hash.
+value. Omit this field for local stdio because there is no URL to hash.
 [Troubleshooting](https://claude.com/docs/connectors/building/mcp-apps/troubleshooting#ui-domain-validation-fails).
 
 ## Test a fresh Desktop installation
@@ -49,9 +49,13 @@ value. Omit this URL-derived field for local stdio; there is no URL to hash.
 
 ## Placement and acceptance
 
-Current documentation includes inline UI, side-panel/fullscreen flows, and app
-entry points. Confirm the exact metadata and negotiated capabilities before
-using a placement; do not infer arbitrary sidebar or host DOM insertion.
+For a global entry point, use an eligible custom or Verified remote connector
+in the unified experience. On the model-visible opening tool, keep
+`_meta.ui.resourceUri` and set `_meta["openai/ui"].entrypoints` to
+`[{ "type": "global" }]`. Claude documents this specific shared key.
+Accept `{}`, render a useful initial state without writes, refresh the connector's
+tools list and test launching from Artifacts. Keep a normal tool launch for
+other accounts, Community listings and local stdio.
 [Display modes](https://claude.com/docs/connectors/building/mcp-apps/display-modes),
 [entry points](https://claude.com/docs/connectors/building/mcp-apps/entry-points).
 

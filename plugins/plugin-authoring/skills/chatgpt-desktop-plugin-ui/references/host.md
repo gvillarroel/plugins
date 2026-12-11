@@ -1,8 +1,8 @@
 # ChatGPT Desktop local and remote routes
 
-Source review: November 11, 2026. Use current official docs and feature
-negotiation for the actual Desktop build/thread. ChatGPT implements the MCP
-Apps bridge; components run in an iframe. New components should use the shared
+See the [current source review](provider.md) for delivery and UI contracts.
+Check capabilities in the actual Desktop build and thread. ChatGPT implements
+the MCP Apps bridge. Components run in an iframe. Use the shared
 resource metadata and `ui/*` methods first.
 [UI architecture](https://developers.openai.com/plugins/build/chatgpt-ui).
 
@@ -22,7 +22,7 @@ that gate does not prove local development is unavailable.
    archive, extract it to a persistent folder and check that each catalog source
    resolves from the root containing `.agents/plugins/marketplace.json`.
    Register that root with `codex plugin marketplace add ./.` when needed.
-2. In **Work → Plugins → Plugins Directory**, refresh the available sources.
+2. In Work, open **Plugins** and refresh the available sources.
    If the running client has cached the previous directory, fully reopen it. Then
    select the intended source and explicitly install the plugin. Confirm its
    identity and version, especially when two sources use the same plugin name.
@@ -36,8 +36,9 @@ that gate does not prove local development is unavailable.
    advertised launch location in the target Desktop build and record what appears.
    [Plugin extensions](https://developers.openai.com/plugins/build/extensions).
 4. For chat-controlled views, expose scoped inspect and navigate actions from
-   the mounted document using the supported host bridge. Feature-detect optional
-   `document.modelContext.registerTool`. Ask in the conversation to switch a
+   an expanded MCP App using [WebMCP](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#webmcp).
+   Feature-detect `document.modelContext.registerTool` and keep direct actions
+   available through the MCP Apps bridge. Ask in the conversation to switch a
    project or filter a view, then inspect the visible selection and content.
    With two views open, verify the other view retains its own selection.
 
@@ -53,9 +54,9 @@ fresh conversation when the host caches it.
 
 ## Optional UI and security boundaries
 
-Use shared MCP Apps fields before compatibility aliases. Feature-detect
-`window.openai` methods for files, host modals, widget state, and other optional
-capabilities; keep eligibility-dependent workflows conditional. Distinguish
+Use shared MCP Apps fields and the OpenAI MCP Extensions specification first.
+Feature-detect legacy `window.openai` methods only for capabilities outside
+both contracts. Keep eligibility-dependent workflows conditional. Distinguish
 ephemeral component state, model context, widget persistence, and durable data.
 Result `_meta` is component-only data, not an authorization mechanism.
 

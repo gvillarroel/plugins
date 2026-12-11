@@ -33,9 +33,19 @@ keys to the Cloud Billing API. The raw directory must be new or empty so one
 snapshot cannot silently overwrite another.
 
 To convert a previously downloaded complete snapshot, use `--raw-dir` instead
-of `--download-dir`. The exporter verifies the manifest, pagination flag, and
-SHA-256 digest of every JSONL collection before writing. It writes atomically
-and refuses to replace existing output unless `--overwrite` is explicit.
+of `--download-dir`. For USD the raw manifest must list `services.jsonl`,
+`skus.jsonl` and `prices-usd.jsonl` exactly once each. Other currencies use the
+corresponding lowercase suffix. The exporter verifies the pagination flag and
+each source SHA-256 digest. It rejects conflicting currencies, duplicate tier
+starts, missing tier prices and nonpositive unit quantities.
+
+The exporter stages and checks both files before replacing either destination.
+If the manifest rename fails, the exporter restores the previous data file
+or removes the new one. If restoration also fails, the error includes the
+path of the retained backup. After a process interruption between renames,
+verify the Parquet digest against the manifest before using the files. Use
+`--overwrite` to replace existing outputs. Output paths must be distinct from
+one another and from the raw inputs.
 
 ## Storage contract
 
@@ -67,6 +77,12 @@ Use `rate` for the marginal tier, `cost` for a progressive estimate, `count`
 for catalog filters, and `compare` or `cheapest` only for compatible explicit
 SKU IDs. Run `--help` on the selected command for exact arguments. The helper
 returns JSON and uses decimal arithmetic for final values.
+
+Both SQLite and Parquet accept an omitted model when exactly one model exists
+or the SKU has a single default. Otherwise pass `--model` with the model ID.
+The Parquet helper checks snapshot identity, currency, timestamp, API version
+and pagination across all rows. Check the file digest separately against the
+manifest before using a transferred snapshot.
 
 ## Query directly with DuckDB
 

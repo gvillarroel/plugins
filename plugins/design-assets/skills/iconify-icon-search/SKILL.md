@@ -45,11 +45,12 @@ selection without another confirmation. A request for a complete icon set also
 authorizes selecting a coherent reviewed family and exporting the requested icons.
 
 ```sh
-uv run --script <skill-dir>/scripts/iconify.py download --manifest options.json --option 2 --color "#334155" --size 24 --output chosen-icon.svg
+uv run --script <skill-dir>/scripts/iconify.py download --manifest options.json --option 2 --color "#9e1b32" --size 24 --output chosen-icon.svg
 uv run --script <skill-dir>/scripts/iconify.py download --id lucide:house --output house.svg
 ```
 
-Defaults are `currentColor` and 24px height, preserving aspect ratio. The helper
+Defaults are `#333e48` and 24px height, preserving aspect ratio. Use
+`--color currentColor` for a mark that inherits its enclosing text color. The helper
 refreshes the chosen name/alias, retrieves its SVG and collection metadata, checks
 SVG structure and records source, author, collection license, export settings and
 SHA-256 in `<output>.json`. Existing files and receipts are protected.

@@ -9,25 +9,25 @@
       "name": "agent-utilities",
       "source": "./plugins/agent-utilities",
       "description": "Discover plugins, coordinate multi-source research and refactor complex methods.",
-      "version": "1.0.3"
+      "version": "1.0.5"
     },
     {
       "name": "cloud-operations",
       "source": "./plugins/cloud-operations",
       "description": "Work with GCS user access, Google Cloud SKU pricing and evaluation datasets for GCP Radar.",
-      "version": "1.0.0"
+      "version": "1.1.1"
     },
     {
       "name": "confluence-publishing",
       "source": "./plugins/confluence-publishing",
       "description": "Prepare Markdown for Confluence and round-trip pages with their attachments and formatting.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "data-simulation",
       "source": "./plugins/data-simulation",
       "description": "Plan, generate and evaluate synthetic tabular datasets, build simulations and test their quality and privacy.",
-      "version": "1.0.0"
+      "version": "1.1.1"
     },
     {
       "name": "delivery-planning",
@@ -39,13 +39,13 @@
       "name": "design-assets",
       "source": "./plugins/design-assets",
       "description": "Find licensed visual assets, stock footage, textures, icons and technical logos for creative projects.",
-      "version": "1.0.0"
+      "version": "1.1.2"
     },
     {
       "name": "diagram-studio",
       "source": "./plugins/diagram-studio",
       "description": "Compose and animate diagrams, charts and SVGs with D3, Mermaid, PlantUML, ECharts and Lucidchart.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "editorial-research",
@@ -57,7 +57,7 @@
       "name": "harbor",
       "source": "./plugins/harbor",
       "description": "Author evaluation datasets, organize and report native Harbor studies, recover external failures, and improve complete skills with controlled evolution and independent validation.",
-      "version": "1.0.0"
+      "version": "1.2.1"
     },
     {
       "name": "hyperframes",
@@ -69,7 +69,7 @@
       "name": "knowledge-authoring",
       "source": "./plugins/knowledge-authoring",
       "description": "Build expert skills and knowledge bundles, extract ontologies and review methodology against its bundled research corpus.",
-      "version": "1.0.0"
+      "version": "2.0.1"
     },
     {
       "name": "knowledge-catalog-maintenance",
@@ -81,13 +81,13 @@
       "name": "knowledge-catalog-reader",
       "source": "./plugins/knowledge-catalog-reader",
       "description": "Find Knowledge Catalog domains and retrieve the sources, Google resources and scoped queries for consuming their content.",
-      "version": "1.17.0"
+      "version": "1.17.1"
     },
     {
       "name": "knowledge-tools",
       "source": "./plugins/knowledge-tools",
       "description": "Register, index and search knowledge with know, XERJ, OpenWiki, Open Ontologies and Television.",
-      "version": "1.0.0"
+      "version": "2.0.1"
     },
     {
       "name": "layers-evaluation",
@@ -117,31 +117,31 @@
       "name": "material-ui",
       "source": "./plugins/material-ui",
       "description": "Build Material UI components and themes.",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     {
       "name": "plugin-authoring",
       "source": "./plugins/plugin-authoring",
-      "description": "Build, package and verify native assistant plugins, MCP Apps and chat-controlled views across desktop and terminal clients.",
-      "version": "1.2.0"
+      "description": "Build, package and verify assistant plugins and MCP Apps using official provider references for desktop, web, IDE and terminal clients.",
+      "version": "1.3.0"
     },
     {
       "name": "presentation-studio",
       "source": "./plugins/presentation-studio",
       "description": "Build and audit Slidev presentations or transfer D3 graphics into editable Google Slides.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "reflex-xy",
       "source": "./plugins/reflex-xy",
       "description": "Create interactive Python XY charts with a local MCP renderer and standalone HTML export.",
-      "version": "0.3.1"
+      "version": "0.3.2"
     },
     {
       "name": "semantic-analysis",
       "source": "./plugins/semantic-analysis",
       "description": "Analyze books and source documents, build and apply ontologies, curate semantic models, and index questions against source passages.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "semantic-curation",
@@ -171,7 +171,7 @@
       "name": "store-studio",
       "source": "./plugins/store-studio",
       "description": "Prepare, critique and market print-on-demand products with artwork, photoshoots and Printify workflows.",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     {
       "name": "video-production",
@@ -183,19 +183,19 @@
       "name": "visual-effects",
       "source": "./plugins/visual-effects",
       "description": "Create 3D scenes, pixel art, vector patterns and image effects using Three.js, Kornia and SVG.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "workflow-engineering",
       "source": "./plugins/workflow-engineering",
       "description": "Author ZX and Pi workflows, durable agent applications, repository reviewers and batch decisions.",
-      "version": "1.0.0"
+      "version": "1.3.5"
     },
     {
       "name": "workstation-tools",
       "source": "./plugins/workstation-tools",
       "description": "Operate Google Workspace from the command line, automate browsers and produce HTML animation videos.",
-      "version": "1.0.1"
+      "version": "1.1.1"
     }
   ]
 }

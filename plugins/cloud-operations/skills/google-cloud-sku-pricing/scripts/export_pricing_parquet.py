@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Context, Decimal, Inexact, InvalidOperation, localcontext
 import hashlib
 import json
 import os
@@ -18,6 +18,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, Iterable, Iterator
 from urllib.error import HTTPError, URLError
@@ -32,6 +33,8 @@ API_ROOT = "https://cloudbilling.googleapis.com/v2beta"
 DECIMAL_PRECISION = 38
 DECIMAL_SCALE = 9
 DECIMAL_TYPE = pa.decimal128(DECIMAL_PRECISION, DECIMAL_SCALE)
+DECIMAL_STEP = Decimal(f"1e-{DECIMAL_SCALE}")
+DECIMAL_CONTEXT = Context(prec=DECIMAL_PRECISION, traps=[Inexact, InvalidOperation])
 SCHEMA_VERSION = 1
 
 
@@ -102,7 +105,7 @@ def raw_rows(path: Path) -> Iterator[dict[str, Any]]:
             if not line.strip():
                 continue
             try:
-                row = json.loads(line)
+                row = json.loads(line, parse_float=Decimal)
             except json.JSONDecodeError as error:
                 raise ValueError(f"Invalid JSON in {path} at line {line_number}") from error
             if not isinstance(row, dict):
@@ -121,26 +124,25 @@ def exact_decimal(value: Any, label: str) -> Decimal:
         raise ValueError(f"{label} is not an exact decimal: {value!r}") from error
     if not number.is_finite():
         raise ValueError(f"{label} must be finite: {value!r}")
-    number = Decimal(0) if number == 0 else number.normalize()
-    exponent = number.as_tuple().exponent
-    fractional_digits = max(0, -exponent)
-    integer_digits = max(
-        1,
-        len(number.as_tuple().digits) + exponent
-        if exponent >= 0
-        else len(number.as_tuple().digits) - fractional_digits,
-    )
-    if fractional_digits > DECIMAL_SCALE or integer_digits > DECIMAL_PRECISION - DECIMAL_SCALE:
+    # normalize() under Python's default 28-digit context would silently
+    # round valid 38-digit values before checking their representability.
+    try:
+        return number.quantize(DECIMAL_STEP, context=DECIMAL_CONTEXT)
+    except (Inexact, InvalidOperation) as error:
         raise ValueError(
             f"{label}={value!r} does not fit DECIMAL({DECIMAL_PRECISION},{DECIMAL_SCALE})"
-        )
-    return number
+        ) from error
 
 
 def money_decimal(money: dict[str, Any]) -> Decimal:
     units = exact_decimal(money.get("units", 0), "Money.units")
     nanos = exact_decimal(money.get("nanos", 0), "Money.nanos")
-    value = units + nanos / Decimal(1_000_000_000)
+    if units != units.to_integral_value() or nanos != nanos.to_integral_value():
+        raise ValueError("Money units and nanos must be integers")
+    if nanos.copy_abs() >= 1_000_000_000 or (units < 0 < nanos or nanos < 0 < units):
+        raise ValueError("Money nanos must be in range and match the units sign")
+    with localcontext(DECIMAL_CONTEXT):
+        value = units + nanos / Decimal(1_000_000_000)
     return exact_decimal(value, "Money value")
 
 
@@ -191,32 +193,52 @@ def load_raw_manifest(raw_dir: Path, currency: str) -> dict[str, Any]:
     missing = sorted(required - set(manifest))
     if missing:
         raise ValueError(f"Raw snapshot manifest is missing: {', '.join(missing)}")
-    if str(manifest["currencyCode"]).upper() != currency.upper():
+    code = manifest["currencyCode"]
+    if not isinstance(code, str) or not (code.isascii() and code.isalpha() and len(code) == 3):
+        raise ValueError("Manifest currencyCode must be a three-letter currency")
+    if code.upper() != currency.upper():
         raise ValueError(
             f"Manifest currency {manifest['currencyCode']} does not match requested {currency}"
         )
     if manifest["paginationComplete"] is not True:
         raise ValueError("Refusing to export a snapshot with incomplete pagination")
+    if not isinstance(manifest["sources"], list):
+        raise ValueError("Raw snapshot sources must be a list")
+    manifest["currencyCode"] = code.upper()
     return manifest
+
+
+def source_names(currency: str) -> dict[str, str]:
+    return {
+        "services": "services.jsonl",
+        "skus": "skus.jsonl",
+        "prices": f"prices-{currency.casefold()}.jsonl",
+    }
 
 
 def verify_raw_sources(raw_dir: Path, manifest: dict[str, Any]) -> dict[str, str]:
     observed: dict[str, str] = {}
-    required_collections = {"services", "skus", "prices"}
+    required = source_names(manifest["currencyCode"])
     for source in manifest.get("sources") or []:
         if not isinstance(source, dict):
             raise ValueError("Raw manifest contains a non-object source")
         collection = str(source.get("collection", ""))
         file_name = str(source.get("file", ""))
         expected = str(source.get("sha256", ""))
-        path = raw_dir / file_name
+        if collection in observed:
+            raise ValueError(f"Duplicate raw collection: {collection}")
+        if file_name != required.get(collection):
+            raise ValueError(f"Unexpected raw file for collection {collection!r}: {file_name!r}")
+        path = (raw_dir / file_name).resolve()
+        if path.parent != raw_dir.resolve():
+            raise ValueError(f"Raw source must be inside the snapshot: {file_name}")
         if not collection or not file_name or not expected or not path.is_file():
             raise ValueError(f"Incomplete raw source entry for collection {collection!r}")
         actual = sha256_file(path)
         if actual != expected:
             raise ValueError(f"SHA-256 mismatch for {path.name}: expected {expected}, got {actual}")
         observed[collection] = actual
-    missing = sorted(required_collections - set(observed))
+    missing = sorted(required.keys() - observed.keys())
     if missing:
         raise ValueError(f"Raw snapshot is missing collections: {', '.join(missing)}")
     return observed
@@ -260,6 +282,7 @@ def fetch_collection(
     count = 0
     pages = 0
     page_token = ""
+    seen_tokens: set[str] = set()
     with destination.open("wb") as output:
         while True:
             parameters = {"pageSize": str(page_size), **(extra_parameters or {})}
@@ -301,7 +324,10 @@ def fetch_collection(
                 output.write(json_bytes(row))
                 count += 1
             pages += 1
-            page_token = str(payload.get("nextPageToken", ""))
+            page_token = payload.get("nextPageToken", "")
+            if not isinstance(page_token, str) or page_token in seen_tokens:
+                raise RuntimeError(f"Pricing API returned an invalid or repeated page token for {endpoint}")
+            seen_tokens.add(page_token)
             print(f"Fetched {collection_key}: page {pages}, rows {count}", flush=True)
             if not page_token:
                 break
@@ -446,16 +472,23 @@ def price_rows(
                 ((unit_info.get("unitQuantity") or {}).get("value", "1")),
                 "unit quantity",
             )
-            if not model_id or not unit or not tiers or unit_quantity == 0:
+            if unit_quantity <= 0:
+                raise ValueError(f"Nonpositive unit quantity for SKU {sku_id}, model {model_id}")
+            if not model_id or not unit or not tiers:
                 metrics["rejected_incomplete_models"] += 1
                 continue
-            inserted = 0
+            starts: set[Decimal] = set()
             for position, tier in enumerate(tiers):
                 if not isinstance(tier, dict) or not isinstance(tier.get("listPrice"), dict):
-                    metrics["rejected_incomplete_tiers"] += 1
-                    continue
+                    raise ValueError(f"Incomplete tier {position} for SKU {sku_id}, model {model_id}")
+                start = exact_decimal((tier.get("startAmount") or {}).get("value", "0"), "tier start")
+                if start < 0 or start in starts:
+                    raise ValueError(f"Tier starts for SKU {sku_id}, model {model_id} must be non-negative and unique")
+                starts.add(start)
                 money = tier["listPrice"]
-                row_currency = str(money.get("currencyCode") or price.get("currencyCode") or currency)
+                for data in (price, money):
+                    if data.get("currencyCode") and str(data["currencyCode"]).upper() != currency:
+                        raise ValueError(f"Currency mismatch for SKU {sku_id}, expected {currency}")
                 yield {
                     "snapshot_id": str(manifest["snapshotId"]),
                     "retrieved_at": retrieved_at,
@@ -468,23 +501,18 @@ def price_rows(
                     "consumption_model_description": str(
                         model.get("consumptionModelDescription") or model_id
                     ),
-                    "currency_code": row_currency,
+                    "currency_code": currency,
                     "unit": unit,
                     "unit_description": str(unit_info.get("unitDescription", "")),
                     "unit_quantity": unit_quantity,
                     "aggregation_level": str(aggregation.get("level", "")),
                     "aggregation_interval": str(aggregation.get("interval", "")),
                     "tier_position": position,
-                    "tier_start": exact_decimal(
-                        ((tier.get("startAmount") or {}).get("value", "0")),
-                        "tier start",
-                    ),
+                    "tier_start": start,
                     "list_price": money_decimal(money),
                 }
-                inserted += 1
                 metrics["price_tiers"] += 1
-            if inserted:
-                metrics["price_models"] += 1
+            metrics["price_models"] += 1
 
 
 def batches(rows: Iterable[dict[str, Any]], batch_size: int) -> Iterator[list[dict[str, Any]]]:
@@ -496,6 +524,41 @@ def batches(rows: Iterable[dict[str, Any]], batch_size: int) -> Iterator[list[di
             batch = []
     if batch:
         yield batch
+
+
+def publish_pair(
+    staged_data: Path, output: Path, staged_manifest: Path, manifest_output: Path,
+) -> None:
+    """Restore the previous data file if the second rename fails."""
+    backup = None
+    preserve_backup = False
+    try:
+        if output.exists():
+            backup = Path(tempfile.mkdtemp(prefix=".pricing-backup-", dir=output.parent)) / output.name
+            try:
+                backup.hardlink_to(output)
+            except OSError:
+                # Some filesystems support atomic replacement but not hard links.
+                shutil.copy2(output, backup)
+        staged_data.replace(output)
+        try:
+            staged_manifest.replace(manifest_output)
+        except OSError:
+            if backup is None:
+                output.unlink(missing_ok=True)
+            else:
+                try:
+                    backup.replace(output)
+                except OSError as error:
+                    preserve_backup = True
+                    raise RuntimeError(
+                        f"Manifest publication and rollback failed. Previous catalog preserved at {backup}"
+                    ) from error
+            raise
+    finally:
+        if backup is not None and not preserve_backup:
+            backup.unlink(missing_ok=True)
+            backup.parent.rmdir()
 
 
 def export_parquet(
@@ -511,12 +574,18 @@ def export_parquet(
     raw_dir = raw_dir.resolve()
     output = output.resolve()
     manifest_output = manifest_output.resolve()
+    if output == manifest_output or output.is_dir() or manifest_output.is_dir():
+        raise ValueError("Parquet and manifest outputs must be distinct file paths")
     if output.exists() and not overwrite:
         raise FileExistsError(f"Output already exists: {output}")
     if manifest_output.exists() and not overwrite:
         raise FileExistsError(f"Manifest output already exists: {manifest_output}")
     raw_manifest = load_raw_manifest(raw_dir, currency)
     verified_sources = verify_raw_sources(raw_dir, raw_manifest)
+    inputs = {(raw_dir / "manifest.json").resolve()}
+    inputs.update((raw_dir / source["file"]).resolve() for source in raw_manifest["sources"])
+    if inputs.intersection({output, manifest_output}):
+        raise ValueError("Outputs cannot replace raw snapshot inputs")
     services = service_lookup(raw_dir)
     skus = sku_lookup(raw_dir, services)
     if not services or not skus:
@@ -529,9 +598,36 @@ def export_parquet(
         )
     output.parent.mkdir(parents=True, exist_ok=True)
     manifest_output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_name(output.name + ".partial")
-    if temporary.exists():
-        temporary.unlink()
+    # Build both files before publishing either. Keep each rename on the same
+    # filesystem, even when the manifest has a separate destination.
+    with (
+        tempfile.TemporaryDirectory(dir=output.parent) as data_stage,
+        tempfile.TemporaryDirectory(dir=manifest_output.parent) as manifest_stage,
+    ):
+        temporary = Path(data_stage) / output.name
+        staged_manifest = Path(manifest_stage) / manifest_output.name
+        result = write_parquet(
+            raw_dir, temporary, raw_manifest, verified_sources, len(services),
+            skus, compression_level, row_group_size, batch_size,
+        )
+        write_json(staged_manifest, result)
+        if not overwrite and (output.exists() or manifest_output.exists()):
+            raise FileExistsError("An output file appeared during export")
+        publish_pair(temporary, output, staged_manifest, manifest_output)
+        return result
+
+
+def write_parquet(
+    raw_dir: Path,
+    output: Path,
+    raw_manifest: dict[str, Any],
+    verified_sources: dict[str, str],
+    service_count: int,
+    skus: dict[str, dict[str, Any]],
+    compression_level: int,
+    row_group_size: int,
+    batch_size: int,
+) -> dict[str, Any]:
     metrics: Counter[str] = Counter()
     metadata = {
         b"google_cloud_pricing.schema_version": str(SCHEMA_VERSION).encode("ascii"),
@@ -543,8 +639,8 @@ def export_parquet(
         b"google_cloud_pricing.source": b"Google Cloud Pricing API",
     }
     output_schema = schema().with_metadata(metadata)
-    writer = pq.ParquetWriter(
-        temporary,
+    with pq.ParquetWriter(
+        output,
         output_schema,
         version="2.6",
         compression="zstd",
@@ -554,29 +650,21 @@ def export_parquet(
         data_page_version="2.0",
         write_page_index=True,
         use_compliant_nested_type=True,
-    )
-    try:
+    ) as writer:
         for batch in batches(price_rows(raw_dir, raw_manifest, skus, metrics), batch_size):
             table = pa.Table.from_pylist(batch, schema=output_schema)
             writer.write_table(table, row_group_size=row_group_size)
-    except Exception:
-        writer.close()
-        if temporary.exists():
-            temporary.unlink()
-        raise
-    writer.close()
     if metrics["price_tiers"] == 0:
-        temporary.unlink(missing_ok=True)
         raise ValueError("No price tiers were written")
-    temporary.replace(output)
-
-    parquet_file = pq.ParquetFile(output)
-    if parquet_file.metadata.num_rows != metrics["price_tiers"]:
+    with pq.ParquetFile(output) as parquet_file:
+        file_metadata = parquet_file.metadata
+        file_schema = parquet_file.schema_arrow
+    if file_metadata.num_rows != metrics["price_tiers"]:
         raise RuntimeError("Parquet row count does not match normalized tier count")
-    if not parquet_file.schema_arrow.equals(output_schema, check_metadata=True):
+    if not file_schema.equals(output_schema, check_metadata=True):
         raise RuntimeError("Parquet schema or metadata changed during write")
     output_digest = sha256_file(output)
-    result = {
+    return {
         "schemaVersion": SCHEMA_VERSION,
         "artifactType": "google-cloud-pricing-api-tier-parquet",
         "source": {
@@ -588,7 +676,7 @@ def export_parquet(
             "verifiedSourceSha256": verified_sources,
         },
         "normalization": {
-            "services": len(services),
+            "services": service_count,
             "skus": len(skus),
             **dict(sorted(metrics.items())),
         },
@@ -596,17 +684,15 @@ def export_parquet(
             "file": output.name,
             "bytes": output.stat().st_size,
             "sha256": output_digest,
-            "rows": parquet_file.metadata.num_rows,
-            "rowGroups": parquet_file.metadata.num_row_groups,
+            "rows": file_metadata.num_rows,
+            "rowGroups": file_metadata.num_row_groups,
             "compression": "ZSTD",
             "compressionLevel": compression_level,
-            "zstdMaximumCompressionLevel": maximum_level,
+            "zstdMaximumCompressionLevel": pa.Codec.maximum_compression_level("zstd"),
             "decimalType": f"DECIMAL({DECIMAL_PRECISION},{DECIMAL_SCALE})",
-            "schema": str(parquet_file.schema_arrow.remove_metadata()),
+            "schema": str(file_schema.remove_metadata()),
         },
     }
-    write_json(manifest_output, result)
-    return result
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -643,6 +729,8 @@ def main() -> int:
         if args.page_size <= 0 or args.row_group_size <= 0 or args.batch_size <= 0:
             raise ValueError("Page, row-group, and batch sizes must be positive")
         currency = args.currency.upper()
+        if not (currency.isascii() and currency.isalpha() and len(currency) == 3):
+            raise ValueError("Currency must be a three-letter code")
         if args.download_dir is not None:
             raw_dir = args.download_dir.resolve()
             download_snapshot(

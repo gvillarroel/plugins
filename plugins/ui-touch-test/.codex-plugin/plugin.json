@@ -1,0 +1,20 @@
+{
+  "name": "ui-touch-test",
+  "version": "1.0.1",
+  "description": "Abre una tarjeta interactiva para probar los toques en ChatGPT.",
+  "requires_local_executor": true,
+  "interface": {
+    "displayName": "Prueba táctil",
+    "shortDescription": "Un contador para probar la pantalla táctil",
+    "category": "Developer tools",
+    "capabilities": [
+      "Interactive",
+      "Read"
+    ],
+    "defaultPrompt": [
+      "Abre la prueba táctil"
+    ]
+  },
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json"
+}

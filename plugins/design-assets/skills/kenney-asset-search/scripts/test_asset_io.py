@@ -75,6 +75,19 @@ class Contracts(unittest.TestCase):
         with self.assertRaises(ResourceError): download_one(FakeClient(), "X", {"id": "a"}, "original", self.entry, target)
         self.assertEqual(target.read_bytes(), PNG)
 
+    def test_destination_created_during_download_is_preserved(self):
+        target = self.root / "racing.png"
+
+        class RacingClient(FakeClient):
+            def open(self, url):
+                target.write_bytes(b"another download")
+                return super().open(url)
+
+        with self.assertRaises(ResourceError):
+            fetch_file(RacingClient(), self.entry, target)
+        self.assertEqual(target.read_bytes(), b"another download")
+        self.assertEqual(list(self.root.iterdir()), [target])
+
     def test_bad_checksum_leaves_no_file_or_partial(self):
         with self.assertRaises(ResourceError): fetch_file(FakeClient(), self.entry | {"md5": "0" * 32}, self.root / "bad.png")
         self.assertEqual(list(self.root.iterdir()), [])

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Prueba táctil</title>
+  <style>
+    html, body { margin: 0; }
+    #prueba-tactil, #prueba-tactil * { box-sizing: border-box; }
+    #prueba-tactil {
+      color-scheme: light dark;
+      --paper: light-dark(#f8faf8, #19231f);
+      --line: light-dark(#cfdbd4, #3d4e45);
+      --ink: light-dark(#112e24, #f2f8f4);
+      --muted: light-dark(#4c6558, #adbbb3);
+      --pad: light-dark(#08563c, #a3f4b9);
+      --on-pad: light-dark(#f5fff8, #133325);
+      --active-pad: light-dark(#073e2e, #88dfa5);
+      --ring: light-dark(#116c40, #b7f6d3);
+      width: min(100%, 32rem); margin: 0 auto; padding: clamp(.875rem, 4.5vw, 1.5rem);
+      border: 1px solid var(--line); border-radius: 1.5rem;
+      background: var(--paper); color: var(--ink); text-align: start;
+      font: 400 1rem/1.4 "DM Sans", system-ui, sans-serif;
+    }
+    #prueba-tactil[data-theme="light"] { color-scheme: light; }
+    #prueba-tactil[data-theme="dark"] { color-scheme: dark; }
+    #prueba-tactil header {
+      display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap;
+    }
+    #prueba-tactil h2 { margin: 0; color: var(--ink); font: 650 clamp(1.2rem, 4.3vw, 1.5rem)/1.2 "DM Sans", system-ui, sans-serif; letter-spacing: -.035em; }
+    #prueba-tactil button { font: inherit; cursor: pointer; touch-action: manipulation; }
+    #prueba-tactil button:focus-visible { outline: 3px solid var(--ring); outline-offset: 3px; }
+    #prueba-tactil .reset {
+      display: inline-flex; gap: .38rem; align-items: center; justify-content: center;
+      min-height: 44px; padding: 0 .55rem; background: transparent; color: var(--muted);
+      font-size: .9rem; border: 0; border-radius: .6rem;
+    }
+    #prueba-tactil .reset:disabled { opacity: .55; cursor: default; }
+    #prueba-tactil .reading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .65rem; margin: .6rem 0 1rem; }
+    #prueba-tactil .value { color: var(--ink); font: 520 clamp(3.3rem, 14vw, 4.5rem)/1 system-ui,sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.06em; overflow-wrap: anywhere; }
+    #prueba-tactil .unit { color: var(--muted); }
+    #prueba-tactil .pad {
+      position: relative; display: grid; align-content: center; justify-items: center; gap: .45rem;
+      width: 100%; min-height: 8rem; padding: 1.1rem; overflow: hidden;
+      border: 0; border-radius: 1.05rem; background: var(--pad); color: var(--on-pad);
+      font-size: 1.125rem; font-weight: 650; -webkit-tap-highlight-color: transparent;
+    }
+    #prueba-tactil .pad:active { background: var(--active-pad); }
+    #prueba-tactil .target { display: grid; place-items: center; height: 2.45rem; width: 2.45rem; border: 1.5px solid currentColor; border-radius: 50%; }
+    #prueba-tactil .target::before { content: ""; height: .78rem; width: .78rem; background: currentColor; border-radius: 50%; }
+    @media (forced-colors: active) { #prueba-tactil .pad { border: 2px solid ButtonText; } }
+  </style>
+</head>
+<body>
+  <section id="prueba-tactil" lang="es" aria-label="Prueba táctil">
+    <header>
+      <h2>Prueba táctil</h2>
+      <button class="reset" type="button" disabled>Reiniciar</button>
+    </header>
+    <output class="reading" aria-live="polite" aria-atomic="true">
+      <span class="value">0</span> <span class="unit">toques</span>
+    </output>
+    <button class="pad" type="button"><span class="target" aria-hidden="true"></span>Tocar</button>
+  </section>
+  <script id="interaction">
+    (() => {
+      const root = document.getElementById("prueba-tactil");
+      const pad = root.querySelector(".pad");
+      const reset = root.querySelector(".reset");
+      const number = root.querySelector(".value");
+      const unit = root.querySelector(".unit");
+      const target = root.querySelector(".target");
+      const format = new Intl.NumberFormat("es");
+      const lifetime = new AbortController();
+      const { signal } = lifetime;
+      let count = 0;
+      let pulse;
+
+      function update(next) {
+        count = next;
+        number.textContent = format.format(count);
+        unit.textContent = count === 1 ? "toque" : "toques";
+        reset.disabled = count === 0;
+      }
+      pad.addEventListener("click", () => {
+        update(count + 1);
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches && target.animate) {
+          pulse?.cancel();
+          pulse = target.animate([{ transform: "scale(.82)" }, { transform: "scale(1)" }], {
+            duration: 200, easing: "ease-out"
+          });
+        }
+      }, { signal });
+      reset.addEventListener("click", () => {
+        pulse?.cancel();
+        update(0);
+        pad.focus({ preventScroll: true });
+      }, { signal });
+
+      if (window.parent === window) return;
+      const initializeId = 1;
+      let connected = false;
+      let observer;
+      let parentOrigin = "*";
+      let lastHeight = 0;
+      function post(message) {
+        window.parent.postMessage({ jsonrpc: "2.0", ...message }, parentOrigin);
+      }
+      function applyContext(context) {
+        if (["light", "dark"].includes(context?.theme)) root.dataset.theme = context.theme;
+      }
+      function reportSize() {
+        if (!connected) return;
+        const height = Math.ceil(root.getBoundingClientRect().height);
+        if (height === lastHeight) return;
+        lastHeight = height;
+        post({ method: "ui/notifications/size-changed", params: { height } });
+      }
+      window.addEventListener("message", event => {
+        const message = event.data;
+        if (event.source !== window.parent || message?.jsonrpc !== "2.0") return;
+        if (parentOrigin !== "*" && event.origin !== parentOrigin) return;
+        if (!connected && message.id === initializeId && message.result?.protocolVersion) {
+          connected = true;
+          if (event.origin && event.origin !== "null") parentOrigin = event.origin;
+          applyContext(message.result.hostContext);
+          post({ method: "ui/notifications/initialized", params: {} });
+          reportSize();
+          if (typeof ResizeObserver === "function") {
+            observer = new ResizeObserver(reportSize);
+            observer.observe(root);
+          } else {
+            window.addEventListener("resize", reportSize, { signal });
+          }
+        } else if (connected && message.method === "ui/notifications/host-context-changed") {
+          applyContext(message.params);
+        } else if (connected && message.method === "ui/resource-teardown" && message.id !== undefined) {
+          connected = false;
+          observer?.disconnect();
+          pulse?.cancel();
+          lifetime.abort();
+          post({ id: message.id, result: {} });
+        }
+      }, { signal });
+      post({ id: initializeId, method: "ui/initialize", params: {
+        protocolVersion: "2026-01-26", appInfo: { name: "Prueba táctil", version: "1.0.1" }, appCapabilities: {}
+      } });
+    })();
+  </script>
+</body>
+</html>

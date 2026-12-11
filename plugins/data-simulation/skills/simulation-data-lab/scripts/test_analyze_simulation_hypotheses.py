@@ -21,8 +21,9 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from analyze_simulation_hypotheses import analyze_point
-from run_simulation_experiment import SimulationError, canonical_json_bytes, normalize_spec
+from analyze_simulation_hypotheses import analyze_hypothesis, analyze_point
+from run_simulation_experiment import SimulationError, canonical_json_bytes, normalize_spec, sha256_file
+from validate_simulation_bundle import audit_hypothesis_result
 
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
@@ -91,6 +92,72 @@ class AnalyzerTests(unittest.TestCase):
                 all(item["sample"]["completePairs"] == 6 for item in result["designPointResults"])
             )
             self.assertTrue(result["challengeSearch"]["performed"])
+
+    def test_analyzer_rejects_unbound_or_incomplete_inputs_before_writing_results(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "bundle"
+            self.prepare_bundle(root, self.template_spec())
+            table = root / "data/runs.csv"
+            lines = table.read_bytes().splitlines(keepends=True)
+            manifest_path = root / "execution-manifest.json"
+            original = manifest_path.read_bytes()
+            for case, expected in (
+                ("modified", "hash mismatch"),
+                ("truncated", "missing cells"),
+                ("unterminated", "malformed CSV"),
+                ("stale-count", "row count mismatch"),
+                ("alias", "canonical form"),
+            ):
+                with self.subTest(case=case):
+                    manifest = json.loads(original)
+                    record = next(item for item in manifest["files"] if item["path"] == "data/runs.csv")
+                    if case == "modified":
+                        table.write_bytes(b"".join(lines) + b"\n")
+                    elif case == "truncated":
+                        table.write_bytes(b"".join(lines[:-1]) + lines[-1].rsplit(b",", 1)[0] + b"\n")
+                    elif case == "unterminated":
+                        table.write_bytes(b"".join(lines) + b'"unfinished')
+                    else:
+                        table.write_bytes(b"".join(lines))
+                    if case != "modified":
+                        record["sha256"] = sha256_file(table)
+                    if case == "stale-count":
+                        record["rows"] -= 1
+                    if case == "alias":
+                        record["path"] = "./data/runs.csv"
+                    manifest_path.write_bytes(canonical_json_bytes(manifest))
+                    result = self.run_cli(ANALYZER, "--root", root)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(expected, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertFalse((root / "analysis/hypothesis-results.json").exists())
+
+    def test_analysis_and_independent_audit_scan_outcomes_once_per_hypothesis(self) -> None:
+        class CountedRows(list):
+            scans = 0
+
+            def __iter__(self):
+                self.scans += 1
+                return super().__iter__()
+
+        spec = normalize_spec(self.template_spec())
+        hypothesis = spec["hypotheses"][0]
+        rows, seeds = CountedRows(), {}
+        for point in ("typical-demand", "low-demand"):
+            for arm in ("baseline-stock", "higher-stock"):
+                for replicate in range(spec["replications"]):
+                    key = f"{point}-{arm}-{replicate}"
+                    seeds[key] = replicate
+                    rows.append({
+                        "run_id": key, "coupling_id": str(replicate),
+                        "scenario_id": arm, "design_point_id": point,
+                        "outcome_name": "fill_rate", "value": str(replicate / 10),
+                    })
+        report = analyze_hypothesis(spec, hypothesis, rows, seeds)
+        self.assertEqual(rows.scans, 1)
+        audited = audit_hypothesis_result(spec, hypothesis, rows, seeds, "mean-difference-v3")
+        self.assertEqual(rows.scans, 2)
+        self.assertEqual(report, audited)
 
     def test_unpaired_analysis_uses_independent_samples(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

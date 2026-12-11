@@ -46,7 +46,12 @@ distributed independently. An exact file match is evidence for review.
    a configured identity. Read back the project selected for the operation.
 4. For a local MCP App, run the [stdio view checker](../scripts/check_mcp_view.py)
    against the installed entry point. Choose a read-only view tool and supply
-   its real inputs. The checker executes that tool.
+   its real inputs. The checker executes that tool. By default it offers
+   MCP 2025-11-25 via `initialize` and accepts specific earlier revisions.
+   For MCP 2026-07-28, add `--protocol 2026-07-28` before `--`. This checks
+   `server/discover`, [per-request capabilities](providers.md#standards),
+   the tool result and resource read. It stops on `input_required` without
+   answering or replaying the action. Exercise forms in a matching client.
 
 ```sh
 python check_mcp_view.py --tool open_shipments --arguments '{}' -- node ./shipment-viewer/dist/server.js

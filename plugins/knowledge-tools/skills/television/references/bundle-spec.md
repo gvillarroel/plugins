@@ -30,7 +30,7 @@ python scripts/generate_bundle.py <SPEC.json> --check [--platform both|macos|win
 | `config` | no | Generic Television `config.toml` object. |
 | `channels` | yes | Ordered list of one to three channel objects. |
 
-Any value may use `{"by_platform":{"macos":VALUE,"windows":VALUE}}`. Include both requested platforms or provide `default` inside `by_platform`.
+Use `{"by_platform":{"macos":VALUE,"windows":VALUE}}` for platform-specific values, including channel names and matching `enter.to` targets. Include both requested platforms or provide `default` inside `by_platform`. Keep the bundle slug and schema the same across platforms. Choose distinct filenames even on case-insensitive filesystems and avoid Windows device names.
 
 ## Channel fields
 
@@ -119,8 +119,8 @@ The last channel cannot contain `enter`. The command must name the target channe
       "source": {
         "command": {
           "by_platform": {
-            "macos": "catalogctl projects --account '$TV_ACCOUNT_ID' --format tsv",
-            "windows": "catalogctl projects --account '$env:TV_ACCOUNT_ID' --format tsv"
+            "macos": "catalogctl projects --account \"$TV_ACCOUNT_ID\" --format tsv",
+            "windows": "catalogctl projects --account \"$env:TV_ACCOUNT_ID\" --format tsv"
           }
         },
         "output": "{split:\\t:0}"
@@ -144,8 +144,8 @@ The last channel cannot contain `enter`. The command must name the target channe
       "source": {
         "command": {
           "by_platform": {
-            "macos": "catalogctl datasets --account '$TV_ACCOUNT_ID' --project '$TV_PROJECT_ID' --format tsv",
-            "windows": "catalogctl datasets --account '$env:TV_ACCOUNT_ID' --project '$env:TV_PROJECT_ID' --format tsv"
+            "macos": "catalogctl datasets --account \"$TV_ACCOUNT_ID\" --project \"$TV_PROJECT_ID\" --format tsv",
+            "windows": "catalogctl datasets --account \"$env:TV_ACCOUNT_ID\" --project \"$env:TV_PROJECT_ID\" --format tsv"
           }
         },
         "output": "{split:\\t:0}"
@@ -173,4 +173,4 @@ windows/
   install.ps1
 ```
 
-Installers copy cables by default. Replacing `config.toml` requires `INSTALL_TELEVISION_CONFIG=1` on macOS or `-InstallConfig` on Windows.
+Installers copy only the cables listed for that platform in the generated manifest. Older files in the output directory stay untouched. Replacing `config.toml` requires `INSTALL_TELEVISION_CONFIG=1` on macOS or `-InstallConfig` on Windows.

@@ -262,6 +262,7 @@ def normalize_svg(
 
 
 def vectorize(args: argparse.Namespace) -> dict[str, Any]:
+    VA.check_output_paths(args)
     input_path = args.input.resolve()
     output_path = args.output.resolve()
     if not input_path.is_file():
@@ -277,6 +278,10 @@ def vectorize(args: argparse.Namespace) -> dict[str, Any]:
         raise VTracerError("--smoothing must be between 0 and 1")
     if not 4 <= args.filter_speckle <= 128:
         raise VTracerError("--filter-speckle must be between 4 and 128")
+    if not 4 <= args.max_dimension <= 2400:
+        raise VTracerError("--max-dimension must be between 4 and 2400")
+    if sys.version_info >= (3, 14):
+        raise VTracerError("VTracer 0.6.15 requires Python 3.11-3.13. Run this script with uv run --script.")
 
     rights = VA.validate_rights(
         input_path=input_path,

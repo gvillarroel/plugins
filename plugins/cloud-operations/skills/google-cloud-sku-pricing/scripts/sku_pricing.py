@@ -8,7 +8,8 @@
 from __future__ import annotations
 
 import argparse
-from decimal import Decimal, InvalidOperation, localcontext
+from contextlib import closing
+from decimal import Decimal, DecimalException, InvalidOperation, localcontext
 import json
 from pathlib import Path
 import sqlite3
@@ -25,17 +26,27 @@ def decimal_text(value: Decimal) -> str:
     return rendered
 
 
-def parse_decimal(value: str, label: str) -> Decimal:
+def parse_decimal(value: Any, label: str) -> Decimal:
     try:
-        return Decimal(value)
+        number = Decimal(str(value))
     except InvalidOperation as error:
         raise ValueError(f"{label} must be a decimal number: {value!r}") from error
+    if not number.is_finite():
+        raise ValueError(f"{label} must be finite: {value!r}")
+    return number
+
+
+def pricing_quantity(model: sqlite3.Row) -> Decimal:
+    quantity = parse_decimal(model["unit_quantity"], "unit_quantity")
+    if quantity <= 0:
+        raise ValueError("unit_quantity must be positive")
+    return quantity
 
 
 def connect(path: Path) -> sqlite3.Connection:
     if not path.is_file():
         raise FileNotFoundError(f"Catalog database does not exist: {path}")
-    connection = sqlite3.connect(path)
+    connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
     required = {"metadata", "services", "skus", "sku_regions", "product_categories", "price_models", "price_tiers"}
     observed = {
@@ -79,7 +90,12 @@ def resolve_model(
     if not rows:
         raise ValueError(f"No public price models found for SKU {sku_id}")
     if model is None:
-        return rows[0]
+        if len(rows) == 1:
+            return rows[0]
+        defaults = [row for row in rows if row["consumption_model_description"].casefold() == "default"]
+        if len(defaults) == 1:
+            return defaults[0]
+        raise ValueError(f"SKU {sku_id} has no unique Default consumption model; specify --model")
     folded = model.casefold()
     matches = [
         row
@@ -118,6 +134,8 @@ def tiers_for(
     tiers.sort(key=lambda item: item[0])
     if not tiers:
         raise ValueError(f"No tiers found for SKU {sku_id} and model {model_id}")
+    if tiers[0][0] < 0 or any(left[0] == right[0] for left, right in zip(tiers, tiers[1:])):
+        raise ValueError(f"Tier starts for SKU {sku_id} must be non-negative and unique")
     return tiers
 
 
@@ -140,7 +158,7 @@ def model_payload(model: sqlite3.Row) -> dict[str, str]:
         "currency": model["currency_code"],
         "unit": model["unit"],
         "unit_description": model["unit_description"],
-        "pricing_unit_quantity": model["unit_quantity"],
+        "pricing_unit_quantity": decimal_text(pricing_quantity(model)),
         "aggregation_level": model["aggregation_level"],
         "aggregation_interval": model["aggregation_interval"],
     }
@@ -200,10 +218,12 @@ def rate(
     model_name: str | None,
     usage: Decimal,
 ) -> dict[str, Any]:
+    if not usage.is_finite() or usage < 0:
+        raise ValueError("usage must be finite and non-negative")
     model = resolve_model(connection, sku_id, model_name)
     tiers = tiers_for(connection, sku_id, model["consumption_model_id"])
     start, price = applicable_tier(tiers, usage)
-    unit_quantity = parse_decimal(model["unit_quantity"], "unit_quantity")
+    unit_quantity = pricing_quantity(model)
     with localcontext() as context:
         context.prec = 50
         normalized = price / unit_quantity
@@ -224,11 +244,13 @@ def progressive_cost(
     model_name: str | None,
     usage: Decimal,
 ) -> dict[str, Any]:
-    if usage < 0:
-        raise ValueError("usage must be non-negative")
+    if not usage.is_finite() or usage < 0:
+        raise ValueError("usage must be finite and non-negative")
     model = resolve_model(connection, sku_id, model_name)
     tiers = tiers_for(connection, sku_id, model["consumption_model_id"])
-    unit_quantity = parse_decimal(model["unit_quantity"], "unit_quantity")
+    if tiers[0][0] != 0:
+        raise ValueError(f"Cannot calculate a progressive cost for SKU {sku_id} without a tier at zero")
+    unit_quantity = pricing_quantity(model)
     components: list[dict[str, str]] = []
     total = Decimal(0)
     with localcontext() as context:
@@ -240,7 +262,7 @@ def progressive_cost(
             quantity = min(usage, next_start) - start
             if quantity <= 0:
                 continue
-            component_cost = quantity / unit_quantity * price
+            component_cost = quantity * price / unit_quantity
             total += component_cost
             components.append(
                 {
@@ -302,8 +324,8 @@ def compare(
     usage: Decimal,
 ) -> dict[str, Any]:
     rows = [rate(connection, sku_id, model_name, usage) for sku_id in sku_ids]
-    if len(rows) < 2:
-        raise ValueError("compare requires at least two SKU IDs")
+    if len({row["sku_id"] for row in rows}) < 2:
+        raise ValueError("compare requires at least two distinct SKU IDs")
     compatibility = {
         (row["currency"], row["unit"], row["pricing_unit_quantity"], row["consumption_model_description"])
         for row in rows
@@ -316,10 +338,13 @@ def compare(
     )
     low = parse_decimal(ranked[0]["price_per_base_unit"], "price_per_base_unit")
     high = parse_decimal(ranked[-1]["price_per_base_unit"], "price_per_base_unit")
+    with localcontext() as context:
+        context.prec = 50
+        difference = high - low
     return {
         "usage": decimal_text(usage),
         "cheapest_sku_id": ranked[0]["sku_id"],
-        "difference_per_base_unit": decimal_text(high - low),
+        "difference_per_base_unit": decimal_text(difference),
         "ranked": [
             {
                 "sku_id": row["sku_id"],
@@ -376,8 +401,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = build_parser().parse_args()
     try:
-        connection = connect(args.db.resolve())
-        with connection:
+        with closing(connect(args.db.resolve())) as connection:
             if args.command == "describe":
                 payload = describe(connection, args.sku_id)
             elif args.command == "rate":
@@ -395,7 +419,7 @@ def main() -> int:
                 )
         output(payload)
         return 0
-    except (FileNotFoundError, ValueError, sqlite3.Error) as error:
+    except (FileNotFoundError, ValueError, DecimalException, sqlite3.Error) as error:
         print(json.dumps({"error": str(error)}, sort_keys=True), file=sys.stderr)
         return 2
 

@@ -61,6 +61,16 @@ Validate the assignment, evidence and coverage before accepting the result.
 
 The proof of concept used four claims per map, eight per synthesis and quotes of 8–240 characters. Choose limits appropriate to the assignment. A short quote still needs enough context to support its claim.
 
+## Check exhaustive coverage
+
+For a full question-by-unit matrix with one owner per pair, save the coordinator ledger above as `plan.json`. Write one final worker result per task to `results.jsonl` using the fields above. Keep retries in a separate event log. A worker with no findings still returns `claims: []` and `gaps: []`. Run the [checker](../scripts/check-coverage.mjs) from the skill directory with Node.js.
+
+```sh
+node scripts/check-coverage.mjs /path/to/plan.json /path/to/results.jsonl
+```
+
+Exit 0 means every pair is covered. Exit 1 reports pending, failed or cancelled tasks and up to ten examples of unassigned pairs. Exit 2 indicates malformed or conflicting records, including duplicate ownership and citations outside the assignment. Results determine completion even if the plan still lists a task as pending. Add `text` to a unit to check quotes verbatim. Review source versions, dependencies and whether evidence supports each conclusion separately. For intentional sampling or overlapping assignments, use the coordinator ledger directly.
+
 ## Reducer contract
 
 ```json

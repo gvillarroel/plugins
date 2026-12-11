@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import heapq
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -31,23 +32,30 @@ def _sha256_file(path: Path) -> str:
 
 
 def _tree_binding(root: Path) -> tuple[str, int]:
+    if root.is_symlink() or getattr(root, "is_junction", lambda: False)():
+        raise ExpertQueryError(f"Embedded knowledge root is a link: {root}")
     if not root.is_dir():
         raise ExpertQueryError(f"Embedded knowledge is absent: {root}")
     paths: list[Path] = []
     for path in root.rglob("*"):
-        if path.is_symlink():
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
             raise ExpertQueryError(f"Embedded knowledge contains a symlink: {path}")
         if path.is_file():
             paths.append(path)
     digest = hashlib.sha256()
     for path in sorted(paths, key=lambda item: item.relative_to(root).as_posix()):
         relative = path.relative_to(root).as_posix().encode("utf-8")
-        data = path.read_bytes()
+        size = path.stat().st_size
         digest.update(relative)
         digest.update(b"\0")
-        digest.update(str(len(data)).encode("ascii"))
+        digest.update(str(size).encode("ascii"))
         digest.update(b"\0")
-        digest.update(data)
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+                size -= len(chunk)
+        if size:
+            raise ExpertQueryError(f"File size changed while hashing: {path}")
         digest.update(b"\0")
     return digest.hexdigest(), len(paths)
 
@@ -72,6 +80,8 @@ def verify() -> dict[str, Any]:
     artifacts = manifest.get("artifacts")
     if not isinstance(knowledge, dict) or not isinstance(artifacts, dict):
         raise ExpertQueryError("Expert manifest lacks required bindings")
+    if knowledge.get("path") != "references/knowledge":
+        raise ExpertQueryError("Embedded knowledge path drift")
     expected_tree = knowledge.get("tree")
     if not isinstance(expected_tree, dict):
         raise ExpertQueryError("Expert manifest lacks a tree binding")
@@ -90,14 +100,10 @@ def verify() -> dict[str, Any]:
         binding = artifacts.get(key)
         if not isinstance(binding, dict):
             raise ExpertQueryError(f"Missing artifact binding: {key}")
-        raw_path = binding.get("path", fallback)
-        if not isinstance(raw_path, str):
-            raise ExpertQueryError(f"Invalid artifact path: {key}")
-        relative = PurePosixPath(raw_path)
-        if relative.is_absolute() or ".." in relative.parts or "\\" in raw_path:
-            raise ExpertQueryError(f"Unsafe artifact path: {raw_path}")
-        path = SKILL_ROOT.joinpath(*relative.parts)
-        if not path.is_file() or _sha256_file(path) != binding.get("sha256"):
+        if binding.get("path") != fallback:
+            raise ExpertQueryError(f"Artifact path drift: {key}")
+        path = SKILL_ROOT / fallback
+        if path.is_symlink() or not path.is_file() or _sha256_file(path) != binding.get("sha256"):
             raise ExpertQueryError(f"Artifact digest drift: {key}")
     return {
         "status": "pass",
@@ -108,11 +114,18 @@ def verify() -> dict[str, Any]:
     }
 
 
-def _records() -> Iterator[dict[str, Any]]:
+def _jsonl_lines(path: Path, label: str) -> Iterator[str]:
+    """Read physical lines so Unicode separators inside JSON strings survive."""
+
     try:
-        lines = LEDGER_PATH.read_text(encoding="utf-8").splitlines()
+        with path.open(encoding="utf-8") as handle:
+            yield from handle
     except (OSError, UnicodeError) as exc:
-        raise ExpertQueryError(f"Cannot read embedded record ledger: {exc}") from exc
+        raise ExpertQueryError(f"Cannot read {label}: {exc}") from exc
+
+
+def _records() -> Iterator[dict[str, Any]]:
+    lines = _jsonl_lines(LEDGER_PATH, "embedded record ledger")
     for line_number, line in enumerate(lines, start=1):
         if not line.strip():
             continue
@@ -132,7 +145,7 @@ def _safe_concept_path(record: dict[str, Any]) -> str:
     if not isinstance(raw, str):
         raise ExpertQueryError("Ledger record lacks concept_path")
     relative = PurePosixPath(raw)
-    if relative.is_absolute() or ".." in relative.parts or "\\" in raw:
+    if relative.is_absolute() or ".." in relative.parts or "\\" in raw or ":" in raw or raw != relative.as_posix():
         raise ExpertQueryError(f"Unsafe concept_path: {raw}")
     target = KNOWLEDGE_ROOT.joinpath(*relative.parts)
     if not target.is_file():
@@ -176,30 +189,31 @@ def search(
     tokens = tuple(dict.fromkeys(re.findall(r"[\w-]+", contains.casefold())))
     if not tokens:
         raise ExpertQueryError("--contains must include at least one search token")
-    matches: list[tuple[int, str, str, dict[str, Any]]] = []
-    for record in _records():
-        if source_id is not None and record.get("source_id") != source_id:
-            continue
-        if concept_type is not None and record.get("concept_type") != concept_type:
-            continue
-        haystack = " ".join(
-            str(record.get(key, ""))
-            for key in ("title", "body", "source_id", "record_id", "concept_type")
-        ).casefold()
-        score = sum(haystack.count(token) for token in tokens)
-        if score:
-            matches.append(
-                (
+
+    def ranked_matches() -> Iterator[tuple[int, str, str, dict[str, Any]]]:
+        for record in _records():
+            if source_id is not None and record.get("source_id") != source_id:
+                continue
+            if concept_type is not None and record.get("concept_type") != concept_type:
+                continue
+            haystack = " ".join(
+                str(record.get(key, ""))
+                for key in ("title", "body", "source_id", "record_id", "concept_type")
+            ).casefold()
+            score = sum(haystack.count(token) for token in tokens)
+            if score:
+                yield (
                     -score,
                     str(record.get("source_id", "")),
                     str(record.get("record_id", "")),
                     record,
                 )
-            )
-    matches.sort(key=lambda item: item[:3])
+
+    # Bound retained record bodies by the requested limit while preserving ties.
+    matches = heapq.nsmallest(limit, ranked_matches(), key=lambda item: item[:3])
     return [
         _project(record, show_content=show_content, score=-negative_score)
-        for negative_score, _, _, record in matches[:limit]
+        for negative_score, _, _, record in matches
     ]
 
 

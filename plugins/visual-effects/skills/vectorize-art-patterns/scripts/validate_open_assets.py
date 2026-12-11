@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 from typing import Any
 from urllib.parse import urlparse
 
@@ -186,7 +187,7 @@ def inspect_manifest(path: Path) -> dict[str, Any]:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise AssetValidationError(f"Cannot read manifest JSON: {exc}") from exc
-    if payload.get("schema_version") != 1:
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         raise AssetValidationError("Manifest schema_version must be 1")
     entries = payload.get("assets")
     if not isinstance(entries, list) or not entries:
@@ -219,12 +220,13 @@ def inspect_manifest(path: Path) -> dict[str, Any]:
 
 def write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.tmp")
-    temporary.write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    temporary.replace(path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+    try:
+        temporary.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -244,7 +246,11 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     result = inspect_manifest(args.manifest.resolve())
     if args.output_report:
-        write_json_atomic(args.output_report.resolve(), result)
+        target = args.output_report.resolve()
+        manifest = args.manifest.resolve()
+        if target == manifest or any(target == (manifest.parent / item["filename"]).resolve() for item in result["assets"]):
+            raise AssetValidationError("Validation report must not overwrite the manifest or source images")
+        write_json_atomic(target, result)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return 0
 

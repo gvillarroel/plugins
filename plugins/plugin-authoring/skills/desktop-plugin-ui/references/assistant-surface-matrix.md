@@ -1,6 +1,8 @@
 # Assistant surface matrix
 
-Routing updated November 11, 2026; dated observations below remain separate.
+For current packaging, availability and official links, start with
+[provider contracts](providers.md). The November 11, 2026 inventory below
+preserves the original test conditions.
 This is a bounded evidence inventory, not a claim
 to enumerate every possible product limit. Recheck the named frontend/build,
 transport, account, policy, and negotiated capabilities before deployment.
@@ -50,7 +52,7 @@ conditional, unsupported, or untested. Do not fill unknowns with a universal no.
 ## Investigate in increasing cost order
 
 Inventory installed builds and help; inspect account status without credentials;
-validate package/schema; initialize protocol; exercise direct local controls;
+validate package/schema; check the protocol revision; exercise direct local controls;
 then use one minimal model turn only when needed to reach actual chat UI.
 Use synthetic data and a server with no unrelated filesystem or command tools.
 Preserve failed attempts, expected/actual results, logs, and screenshots outside

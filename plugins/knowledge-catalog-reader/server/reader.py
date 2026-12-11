@@ -36,7 +36,8 @@ def _page(total, limit, offset):
 
 
 def _fold(value):
-    return "".join(c for c in normalize("NFKD", value.casefold()) if not combining(c))
+    text = "".join(c for c in normalize("NFKD", value.casefold()) if not combining(c))
+    return " ".join(text.split())
 
 
 @dataclass
@@ -235,15 +236,20 @@ async def find_domains(call, query="", project=None, limit=30, offset=0, locatio
     directory = await _directory(call, project, query, location)
     scoped = SCOPED_REF.fullmatch(query.strip())
     needle = publication.domain_id if publication else _fold(scoped[4] if scoped else query.strip().removeprefix(URI).removeprefix("@"))
+    slug = needle.replace(" ", "-")
+    # Only discovery accepts unordered words. Never widen an explicit reference or a record read.
+    words = set() if query.strip().startswith(("@", "kc-domain://")) else set(needle.split())
     matches = []
     for row in directory.domains:
         if scoped and not _scoped_match(row, scoped):
             continue
         domain_id, title = row["id"], _fold(row["title"])
-        if needle in domain_id or needle in title or needle.replace(" ", "-") in domain_id:
-            matches.append((domain_id != needle, title != needle,
-                            not (domain_id.startswith(needle) or title.startswith(needle)), title, domain_id,
-                            row["project"] or "", row["location"] or "", row["reference"], row))
+        phrase = slug in domain_id or needle in title
+        if not phrase and (len(words) < 2 or not words.issubset(re.findall(r"\w+", domain_id + " " + title))):
+            continue
+        matches.append((domain_id != needle, title != needle, domain_id != slug,
+                        not (domain_id.startswith(slug) or title.startswith(needle)), not phrase, title, domain_id,
+                        row["project"] or "", row["location"] or "", row["reference"], row))
     return {"domains": [m[-1] for m in sorted(matches)[offset:offset + limit]], **_page(len(matches), limit, offset),
             **directory.summary}
 
@@ -418,14 +424,17 @@ def _checked_page(page, args):
     if (page["domain_id"] != args["domain_id"] or type(revision) is not int or revision < 1
             or revision != args.get("expected_revision", revision)):
         raise ValueError("The catalog returned a different domain or revision.")
-    if (page["offset"] != offset or page["limit"] != limit or type(total) is not int
-            or total < 0 or len(page["rows"]) != min(limit, max(0, total - offset))):
+    if (type(page["offset"]) is not int or type(page["limit"]) is not int
+            or page["offset"] != offset or page["limit"] != limit or type(total) is not int
+            or total < 0 or not isinstance(page["rows"], list)
+            or len(page["rows"]) != min(limit, max(0, total - offset))):
         raise ValueError("The catalog returned an inconsistent record page.")
     return revision
 
 
 def _checked_identity(row, cloud, args, revision):
-    if cloud and (row["domain_id"] != args["domain_id"] or row["revision"] != revision):
+    if cloud and (row["domain_id"] != args["domain_id"] or type(row["revision"]) is not int
+                  or row["revision"] != revision):
         raise ValueError("A returned Google row belongs to a different domain or revision.")
     state = row["approval_status"] if cloud else row["status"]
     category = row["category"]
@@ -511,8 +520,14 @@ async def consumption(call, reference, project=None, revision=None, status="appr
     targets = _google_targets(page, domain, args) if cloud else {"mcp": _tool(LOCAL, args)}
     items = {} if cloud else await _workspace_items(call, domain, page)
     records = []
+    seen_versions = set()
     for row_offset, row in enumerate(page["rows"], offset):
         state, category, key = _checked_identity(row, cloud, args, page_revision)
+        # A retained approval and a proposal may share a key, but the same
+        # version twice would silently displace another record on this page.
+        if not isinstance(key, str) or not key or (key, state) in seen_versions:
+            raise ValueError("The catalog returned an invalid or duplicate record version.")
+        seen_versions.add((key, state))
         deleted = row.get("change") == "deleted"
         pins = [] if deleted else _source_pins({**row, "domain_id": domain_id}, local_revision, items.get(key), direct=direct)
         next_ref = REFERENCE_LIMIT if len(pins) > REFERENCE_LIMIT else None
@@ -533,9 +548,19 @@ async def consumption(call, reference, project=None, revision=None, status="appr
             if category == "analysis" and not deleted:
                 record["read_graph"] = _tool("read_catalog_graph", scope, server="knowledge-catalog-reader")
         if pins:
-            read = {**scope, "citation_index": 0}
+            # Preserve the stored order and every explicit index. A registered URL or
+            # document header can precede the first quotation we can actually verify.
+            document_index = witness_index = None
+            for index, pin in enumerate(pins):
+                if "workspace_document" not in pin and "google_document" not in pin:
+                    continue
+                if document_index is None:
+                    document_index = index
+                if pin.get("quote") and pin.get("locator"):
+                    witness_index = document_index = index
+                    break
+            read = {**scope, "citation_index": witness_index if witness_index is not None else 0}
             record["read_citation"] = _tool("read_catalog_citation", read, server="knowledge-catalog-reader")
-            document_index = next((i for i, pin in enumerate(pins) if "workspace_document" in pin or "google_document" in pin), None)
             if document_index is not None:
                 record["read_document"] = _tool("read_catalog_document", {**scope, "citation_index": document_index},
                                                 server="knowledge-catalog-reader")

@@ -1,12 +1,14 @@
 ---
 name: refactor-method-complexity-reduce
-description: 'Refactor given method `${input:methodName}` to reduce its cognitive complexity to `${input:complexityThreshold}` or below, by extracting helper methods.'
+description: Reduce a method's cognitive complexity to a specified threshold while preserving behavior. Use for complexity findings and targeted helper extraction.
 ---
 
 # Refactor Method to Reduce Cognitive Complexity
 
 ## Objective
-Refactor the method `${input:methodName}`, to reduce its cognitive complexity to `${input:complexityThreshold}` or below, by extracting logic into focused helper methods.
+Identify the target method and complexity limit from the request or analyzer finding. Use the project's analyzer and configured rule to record the baseline when available. If no limit is specified, report the measured change without assuming a target.
+
+Run the relevant tests before editing. Add a focused characterization test for an uncovered branch when the extraction could change exception order, short-circuiting, side effects or asynchronous behavior.
 
 ## Instructions
 
@@ -25,7 +27,7 @@ Refactor the method `${input:methodName}`, to reduce its cognitive complexity to
 
 3. **Extract focused helper methods**:
    - Each helper should have a single, clear responsibility
-   - Extract validation into separate `Validate*` methods
+   - Follow the project's naming conventions for validation helpers
    - Extract type-specific logic into handler methods
    - Create utility methods for common operations
    - Use appropriate access levels (static, private, async)
@@ -57,42 +59,8 @@ Refactor the method `${input:methodName}`, to reduce its cognitive complexity to
 - Keep extracted methods close to where they're used
 - Consider making repeated code patterns into generic methods
 
-## Result
-
-The refactored method should:
-- Have cognitive complexity reduced to the target threshold of `${input:complexityThreshold}` or below
-- Be more readable and maintainable
-- Have clear separation of concerns
-- Be easier to test and debug
-- Retain all original functionality
-
 ## Testing and Validation
 
-**CRITICAL: After completing the refactoring, you MUST:**
-
-1. **Run all existing tests** related to the refactored method and its surrounding functionality
-2. **MANDATORY: Explicitly verify test results show "failed=0"**
-   - **NEVER assume tests passed** - always examine the actual test output
-   - Search for the summary line containing pass/fail counts (e.g., "passed=X failed=Y")
-   - **If the summary shows any number other than "failed=0", tests have FAILED**
-   - If test output is in a file, read the entire file to locate and verify the failure count
-   - Running tests is NOT the same as verifying tests passed
-   - **Do not proceed** until you have explicitly confirmed zero failures
-3. **If any tests fail (failed > 0):**
-   - State clearly how many tests failed
-   - Analyze each failure to understand what functionality was broken
-   - Common causes: null handling, empty collection checks, condition logic errors
-   - Identify the root cause in the refactored code
-   - Correct the refactored code to restore the original behavior
-   - Re-run tests and verify "failed=0" in the output
-   - Repeat until all tests pass (failed=0)
-4. **Verify compilation** - Ensure there are no compilation errors
-5. **Check cognitive complexity** - Confirm the metric is at or below the target threshold of `${input:complexityThreshold}`
-
-## Confirmation Checklist
-- [ ] Code compiles without errors
-- [ ] **Test results explicitly state "failed=0"** (verified by reading the output)
-- [ ] All test failures analyzed and corrected (if any occurred)
-- [ ] Cognitive complexity is at or below the target threshold of `${input:complexityThreshold}`
-- [ ] All original functionality is preserved
-- [ ] Code follows project conventions and standards
+1. Run the project's build or type checks and the tests for the method and its callers. Check exit codes and each runner's native summary. Verify that relevant tests actually ran. An empty selection, skipped suite or interrupted run leaves behavior unverified.
+2. Compare failures with the baseline. Fix regressions and rerun the affected checks. Report pre-existing failures separately and keep unrelated changes out of scope.
+3. Repeat the same complexity check for the method and inspect extracted helpers for new violations. Report the command, measured before and after values when available, threshold and test results. If the analyzer only reports violations, state whether the finding cleared. If the analyzer is unavailable, label the score unverified.

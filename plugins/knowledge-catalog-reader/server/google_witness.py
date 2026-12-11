@@ -2,19 +2,8 @@
 
 from urllib.parse import urlsplit
 
-from citations import CONTEXT_CHARS, DOCUMENT_PAGE, QUOTE_DISPLAY
+from citations import CONTEXT_CHARS, QUOTE_DISPLAY
 from google_content import DIGEST, DOMAIN_ID, _parameters, _scope
-
-
-def _context_window(start, length, left, right):
-    """Preserve the excerpt selected by the paged reader when its context straddles a page boundary."""
-    boundary = ((start + length - 1) // DOCUMENT_PAGE + 1) * DOCUMENT_PAGE
-    if right <= boundary:
-        return left, right
-    # On the next page the reader has retained the quotation length plus one margin.
-    # It keeps the longer of the two available excerpts; an equal length keeps the first.
-    next_left = max(left, boundary - length - CONTEXT_CHARS)
-    return (next_left, right) if right - next_left > boundary - left else (left, boundary)
 
 
 async def read_witness(api, snapshot, *, source_id=None, sha256=None, locator=None, quote=None):
@@ -101,6 +90,5 @@ async def read_witness(api, snapshot, *, source_id=None, sha256=None, locator=No
     if (not isinstance(excerpt, str) or len(excerpt) != right - left
             or not excerpt.startswith(quote[:QUOTE_DISPLAY], position-left)):
         raise ValueError("The returned excerpt does not contain the exact pinned quotation.")
-    begin, end = _context_window(position, length, left, right)
     return {**pinned, "state": "verified", "quote_offset": position, "quote_length": length,
-            "excerpt_offset": begin, "excerpt": excerpt[begin-left:end-left]}
+            "excerpt_offset": left, "excerpt": excerpt}

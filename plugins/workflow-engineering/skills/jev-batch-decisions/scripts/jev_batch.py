@@ -25,6 +25,19 @@ def runner_digest():
                    for p in sorted(Path(__file__).parent.glob("jev_*.py"))})
 
 
+def minimum_reduce_calls(units, spec):
+    """Every level processes all children, including a singleton remainder."""
+    if spec is None:
+        return 0
+    calls = 0
+    for _ in range(spec["max_levels"]):
+        units = (units + spec["fan_in"] - 1) // spec["fan_in"]
+        calls += units
+        if units == 1:
+            return calls
+    raise ContractError("Reduction cannot finish within max_levels even at full fan_in.")
+
+
 def plan(out, sources, job):
     counts = {s["source_id"]: 0 for s in sources}
     hard_splits, batch_count, max_bytes = 0, 0, 0
@@ -46,15 +59,19 @@ def plan(out, sources, job):
     for name in ("chunks.jsonl", "map-jobs.jsonl"):
         (out / (name + ".tmp")).replace(out / name)
     total = sum(counts.values())
+    reduce_lower = minimum_reduce_calls(total, job.get("reduce"))
     # With successful shrinking, each nonfinal level removes at least one node;
     # n(n+1)/2 is a safe loose bound even when byte packing reduces fan-in.
     reduce_upper = min(total * (total + 1) // 2, total * job.get("reduce", {}).get("max_levels", 0)) if "reduce" in job else 0
     planned = dict(sources=sources, units_by_source=counts, total_units=total, map_requests=batch_count,
                    max_map_request_bytes=max_bytes, request_byte_limit=job["limits"]["max_request_bytes"],
-                   hard_text_boundaries=hard_splits, overlap_chars=0, reduce_call_upper_bound=reduce_upper,
+                   hard_text_boundaries=hard_splits, overlap_chars=0, reduce_call_lower_bound=reduce_lower,
+                   reduce_call_upper_bound=reduce_upper,
                    request_attempt_cap=job["limits"]["max_requests"],
                    batching="Application-side synchronous decisions requests with bounded concurrency")
     require(batch_count <= job["limits"]["max_requests"], "Map requests alone exceed max_requests; revise the job before inference.")
+    require(batch_count + reduce_lower <= job["limits"]["max_requests"],
+            f"At least {batch_count} map and {reduce_lower} reduce requests are needed. Revise max_requests or batching before inference.")
     write_json(out / "plan.json", planned)
     return planned
 

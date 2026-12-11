@@ -1,5 +1,7 @@
 """Read one cited witness without forwarding an entire source document to the host."""
 
+import hashlib
+
 from records import select_record
 
 
@@ -8,24 +10,42 @@ QUOTE_DISPLAY = 1200
 CONTEXT_CHARS = 120
 
 
-def _fragments(page, args, offset, length, *, limit=DOCUMENT_PAGE):
+def _document_page(page, args, offset, length, *, limit=DOCUMENT_PAGE, direct=False):
+    """Validate one capture page and reconstruct its exact Unicode text for hashing."""
+    if (direct and page.get("origin") != "google_snapshot"
+            or not direct and page.get("origin") not in (None, "editorial_workspace")):
+        raise ValueError("The document page did not originate in the selected Google snapshot or editorial workspace.")
     header = page["document"]
-    if (page["domain_id"] != args["domain_id"] or page["domain_revision"] != args["expected_revision"]
+    if (page["domain_id"] != args["domain_id"] or type(page["domain_revision"]) is not int
+            or page["domain_revision"] != args["expected_revision"]
             or header["source_id"] != args["source_id"] or header["sha256"] != args["sha256"]
             or type(header["text_length"]) is not int or header["text_length"] < 0
             or (length is not None and length != header["text_length"])):
         raise ValueError("The captured passage belongs to a different document version or scope.")
-    end = min(offset + limit, header["text_length"])
-    if page["next_offset"] != (end if end < header["text_length"] else None):
+    length = header["text_length"]
+    if offset > length:
+        raise ValueError(f"The character offset is past the end of this {length}-character document.")
+    end = min(offset + limit, length)
+    if (page["next_offset"] != (end if end < length else None)
+            or page["next_offset"] is not None and type(page["next_offset"]) is not int):
         raise ValueError("The captured document returned an inconsistent continuation.")
-    last = offset
+    pieces, ranges, last = [], [], offset
     for part in page["passages"]:
         start, text = part["offset"], part["text"]
         if (type(start) is not int or start < last or not isinstance(text, str) or not text
                 or start + len(text) > end or not isinstance(part["locator"], str)):
             raise ValueError("The captured document returned an inconsistent passage range.")
+        # Captures separate paragraphs with two newlines. A page may split that separator.
+        gap = start - last
+        if gap > 2 or (ranges and gap != 2) or (not last and gap) or not part["locator"]:
+            raise ValueError("The document page has an invalid paragraph boundary.")
+        pieces.extend(("\n" * gap, text))
+        ranges.append({"locator": part["locator"], "offset": start, "length": len(text)})
         last = start + len(text)
-    return header["text_length"]
+    if end - last > 2 or end == length and last != length:
+        raise ValueError("The document page omitted text within its requested range.")
+    pieces.append("\n" * (end - last))
+    return length, "".join(pieces), ranges
 
 
 async def _document_match(call, pin):
@@ -39,6 +59,7 @@ async def _document_match(call, pin):
     scope = {"origin": "editorial_workspace", "workspace_revision": args["expected_revision"]}
     scope.update(source_id=args["source_id"], sha256=args["sha256"], locator=locator)
     offset, length = 0, None
+    digest = hashlib.sha256()
     tail, last_end, match, saw_locator = "", None, None, False
     while True:
         try:
@@ -49,13 +70,16 @@ async def _document_match(call, pin):
             if state:
                 return {**scope, "state": state}
             raise
-        length = _fragments(page, args, offset, length)
+        length, page_text, _ = _document_page(page, args, offset, length)
+        digest.update(page_text.encode("utf-8"))
         for part in page["passages"]:
             if part["locator"] != locator:
                 continue
+            # A page may split one passage. A noncontiguous occurrence identifies
+            # a second passage with the same locator, even if only one has the quote.
+            if saw_locator and part["offset"] != last_end:
+                return {**scope, "state": "ambiguous_quotation"}
             saw_locator = True
-            if part["offset"] != last_end:
-                tail = ""
             start = part["offset"] - len(tail)
             text = tail + part["text"]
             at = text.find(quote)
@@ -72,11 +96,13 @@ async def _document_match(call, pin):
                              "excerpt": excerpt}
                 at = text.find(quote, at + 1)
             last_end = part["offset"] + len(part["text"])
-            # Keep enough of the preceding page to match across the boundary and show nearby text.
-            tail = text[-(len(quote) + CONTEXT_CHARS):]
+            # Revisit a match near a page break with both margins intact.
+            tail = text[-(len(quote) + 2 * CONTEXT_CHARS):]
         offset = page["next_offset"]
         if offset is None:
             break
+    if digest.hexdigest() != args["sha256"]:
+        raise ValueError("The captured document text differs from the citation's SHA-256.")
     if match:
         return {**scope, "state": "verified", **match}
     return {**scope, "state": "quotation_mismatch" if saw_locator else "locator_missing"}

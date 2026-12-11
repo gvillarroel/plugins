@@ -17,7 +17,7 @@ The tool transport and UI bridge are distinct. Stdio carries MCP between the
 host and local server; the browser uses the SDK-selected host transport.
 Do not connect a browser directly to a stdio pipe or invent an HTTP server just
 to draw a form. A framework does not grant placement or host permissions.
-[MCP Apps standard](https://modelcontextprotocol.io/docs/extensions/apps),
+[MCP Apps standard](https://modelcontextprotocol.io/extensions/apps/overview),
 [SDK](https://github.com/modelcontextprotocol/ext-apps).
 
 ## Patterns and contracts
@@ -34,11 +34,19 @@ to draw a form. A framework does not grant placement or host permissions.
   nested frames, device access, storage, files, and external navigation behind
   individual host contracts and checks.
 
-When the user asks to operate a view from the chat composer, expose an opening
-tool and a navigation tool with explicit selection fields. Return the resulting
-selection so the user can verify it. Exercise two conversations or two cards
-with different selections. Use the host's active-view capability when available.
-If the host can only deliver a fresh result, return a new card with that scope.
+## Changing a view from the composer
+
+Keep the directions separate. A button can call the server using
+`app.callServerTool`. To let Claude operate an already loaded view, follow
+[Claude app tools](https://claude.com/docs/connectors/building/mcp-apps/app-tools).
+On an eligible remote connector with `@modelcontextprotocol/ext-apps` 1.7.0+,
+call `app.registerTool` in the view before `app.connect()`. Test in a
+unified web conversation, then separately on the requested Desktop build.
+Open two cards with different selections and ask for a change on a later
+turn. Only the addressed view should change. Return a short text receipt.
+
+For local stdio, an unloaded view or unavailable app tools, expose a server
+tool with explicit selection fields that returns a fresh scoped card or text.
 Reject ambiguous targets and unknown fields before changing selection or
 fetching data. Keep editing and approval in their own tools.
 

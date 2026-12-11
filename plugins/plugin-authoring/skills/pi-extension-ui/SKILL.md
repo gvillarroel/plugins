@@ -5,6 +5,10 @@ description: Creates, improves, and validates Pi Coding Agent TypeScript extensi
 
 # Pi Extension UI
 
+Read the [Pi provider guide](references/provider.md) first for current
+official sources, package migration and mode-specific contracts. Identify
+the installed Pi build and whether it runs in `tui`, `rpc`, `json` or `print`.
+
 Start with the pending human decision. Read
 [micro-decisions.md](references/micro-decisions.md) for the default agent UI:
 one bounded question, only decision-relevant evidence, and a typed result
@@ -21,9 +25,9 @@ Apply its graph/chart recipes, host alternatives, state rules and pixel critique
 For coordinated investigations, dense matrices and reviewed actions, read
 [complex-workspaces.md](references/complex-workspaces.md).
 
-Build a Pi Coding Agent extension, identifying `tui`, `rpc`, `json`, or print
-mode first. Read [pi-extensions.md](references/pi-extensions.md) and retain the
-exact task's output paths. Use installed declarations only when the task allows
+Read [pi-extensions.md](references/pi-extensions.md) for the tested baseline,
+extension templates and RPC protocol checks. Preserve the requested output
+paths. Use installed declarations only when the task allows
 that read surface. In a skill-only or resource-restricted workspace, use the
 bundled API reference/templates; do not read installed docs, examples or source.
 
@@ -35,7 +39,7 @@ bundled API reference/templates; do not read installed docs, examples or source.
    ordinary domain functions with a model-facing tool only when needed.
    For a linked graph/metric inspector, adapt
    [inspect-flow.ts](assets/templates/pi-command/inspect-flow.ts). It includes
-   TUI/RPC dialogs, staged cancellation and inference-free print output.
+   TUI/RPC dialogs, staged cancellation and JSONL output without a model turn.
 3. Guard custom TUI with `ctx.mode === "tui"`; `ctx.hasUI` also permits RPC
    dialogs and therefore does not establish a terminal renderer.
 4. For editing or committing shared data across awaits, read

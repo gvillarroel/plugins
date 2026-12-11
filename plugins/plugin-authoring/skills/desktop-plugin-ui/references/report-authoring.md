@@ -164,7 +164,12 @@ evidence claims can omit the typed flag; they prove no runtime acceptance.
 
 For a copied URL error, use the helper's all-occurrence replacement:
 `uv run --script <bundle>/scripts/check_reports.py <report.md> <report.json> --replace-url "<wrong-url>" "<exact-catalog-url>"`.
-Choose the exact target from `check_sources.py --list-sources`. The helper
+Start with [provider references](providers.md). Use
+`python scripts/check_sources.py --list-sources --provider anthropic`
+from the bundle root to select URLs for one provider. Use `--provider standards`
+for common protocols. Omit the filter for the full catalog, including historical
+references. A listed URL establishes provenance only. Reopen it and confirm
+the relevant feature, revision and client before making a claim. The helper
 refuses bundle writes and validates JSON before writing. Use default diagnostics
 during repair; reserve `--fail-on-findings` for clean CI. Use `--allow-url` for a
 new primary source only after independently verifying that exact URL. No

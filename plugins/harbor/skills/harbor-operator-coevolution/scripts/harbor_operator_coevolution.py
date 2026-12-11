@@ -1455,7 +1455,24 @@ def fairness_signature(records: list[dict[str, Any]]) -> dict[str, Any]:
             "checksums": sorted({record["taskChecksum"] for record in group}),
             "agentVersions": sorted({record["agentVersion"] for record in group}),
         }
-    return {"cells": cells}
+    # Preserve the existing summary for readers. Exact pairings retain attempt
+    # multiplicity and avoid collisions between names containing a delimiter.
+    attempts = Counter(
+        (record["taskName"], record["taskChecksum"], record["agent"],
+         record["agentVersion"], record["model"])
+        for record in records
+    )
+    return {
+        "cells": cells,
+        "attemptsByProfile": [
+            {
+                "taskName": task, "taskChecksum": checksum,
+                "agent": agent, "agentVersion": version, "model": model,
+                "attempts": count,
+            }
+            for (task, checksum, agent, version, model), count in sorted(attempts.items())
+        ],
+    }
 
 
 def mean(values: Iterable[float]) -> float:

@@ -72,15 +72,23 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def reject_link(path: Path) -> None:
+    """Check a package entry before resolving or opening it."""
+
+    is_junction = getattr(path, "is_junction", None)
+    if path.is_symlink() or (is_junction is not None and is_junction()):
+        raise SpecializedSkillError(f"Symlinks and junctions are not allowed: {path}")
+
+
 def regular_files(root: Path) -> Iterator[Path]:
     """Yield regular files in stable POSIX-relative order and reject symlinks."""
 
+    reject_link(root)
     if not root.is_dir():
         raise SpecializedSkillError(f"Directory is absent: {root}")
     paths: list[Path] = []
     for path in root.rglob("*"):
-        if path.is_symlink():
-            raise SpecializedSkillError(f"Symlinks are not allowed: {path}")
+        reject_link(path)
         if path.is_file():
             paths.append(path)
     yield from sorted(paths, key=lambda item: item.relative_to(root).as_posix())
@@ -93,12 +101,17 @@ def tree_binding(root: Path) -> TreeBinding:
     count = 0
     for path in regular_files(root):
         relative = path.relative_to(root).as_posix().encode("utf-8")
-        data = path.read_bytes()
+        size = path.stat().st_size
         digest.update(relative)
         digest.update(b"\0")
-        digest.update(str(len(data)).encode("ascii"))
+        digest.update(str(size).encode("ascii"))
         digest.update(b"\0")
-        digest.update(data)
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+                size -= len(chunk)
+        if size:
+            raise SpecializedSkillError(f"File size changed while hashing: {path}")
         digest.update(b"\0")
         count += 1
     return TreeBinding(sha256=digest.hexdigest(), file_count=count)
@@ -107,9 +120,12 @@ def tree_binding(root: Path) -> TreeBinding:
 def _safe_relative_path(raw: str, *, label: str) -> PurePosixPath:
     candidate = PurePosixPath(raw)
     if (
-        not raw
+        not candidate.parts
+        or raw != candidate.as_posix()
         or candidate.is_absolute()
         or "\\" in raw
+        or ":" in raw
+        or "\0" in raw
         or any(part in {"", ".", ".."} for part in candidate.parts)
     ):
         raise SpecializedSkillError(f"Unsafe {label}: {raw!r}")
@@ -126,12 +142,25 @@ def _read_json_object(path: Path, *, label: str) -> dict[str, Any]:
     return payload
 
 
+def _ledger_lines(path: Path) -> Iterator[str]:
+    """Stream physical JSONL lines, preserving Unicode separators in strings."""
+
+    try:
+        with path.open(encoding="utf-8") as handle:
+            yield from handle
+    except (OSError, UnicodeError) as exc:
+        raise SpecializedSkillError(f"Cannot read record ledger: {exc}") from exc
+
+
 def validate_knowledge(root: Path) -> KnowledgeBinding:
     """Validate the minimum immutable Semantic OKF read surface."""
 
+    reject_link(root)
     root = root.resolve()
+    reject_link(root / "semantic")
     for relative in REQUIRED_KNOWLEDGE_FILES:
         path = root / PurePosixPath(relative)
+        reject_link(path)
         if not path.is_file():
             raise SpecializedSkillError(f"Required knowledge file is absent: {relative}")
 
@@ -146,11 +175,7 @@ def validate_knowledge(root: Path) -> KnowledgeBinding:
     identities: set[tuple[str, str]] = set()
     concept_paths: set[str] = set()
     record_count = 0
-    try:
-        lines = ledger_path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeError) as exc:
-        raise SpecializedSkillError(f"Cannot read record ledger: {exc}") from exc
-    for line_number, line in enumerate(lines, start=1):
+    for line_number, line in enumerate(_ledger_lines(ledger_path), start=1):
         if not line.strip():
             continue
         try:
@@ -194,8 +219,8 @@ def validate_knowledge(root: Path) -> KnowledgeBinding:
     if record_count == 0:
         raise SpecializedSkillError("Semantic OKF record ledger is empty")
     summary = report.get("summary")
-    if isinstance(summary, dict) and isinstance(summary.get("records"), int):
-        if summary["records"] != record_count:
+    if isinstance(summary, dict) and "records" in summary:
+        if type(summary["records"]) is not int or summary["records"] != record_count:
             raise SpecializedSkillError(
                 "Build report record count does not match semantic/records.jsonl"
             )
@@ -375,7 +400,11 @@ def load_manifest(skill_root: Path) -> dict[str, Any]:
 def validate_generated_skill(skill_root: Path) -> dict[str, Any]:
     """Validate a complete generated expert skill and every bound artifact."""
 
+    reject_link(skill_root)
     skill_root = skill_root.resolve()
+    for name in ("expert-manifest.json", "references", "scripts", "agents"):
+        reject_link(skill_root / name)
+    reject_link(skill_root / "references" / "knowledge")
     manifest = load_manifest(skill_root)
     schema_version = manifest.get("schema_version")
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
@@ -401,10 +430,13 @@ def validate_generated_skill(skill_root: Path) -> dict[str, Any]:
     if not isinstance(artifacts, dict):
         raise SpecializedSkillError("Expert manifest lacks artifact bindings")
     for key, path in expected_paths.items():
+        reject_link(path)
         if not path.is_file():
             raise SpecializedSkillError(f"Generated expert artifact is absent: {key}")
         binding = artifacts.get(key)
-        if not isinstance(binding, dict) or binding.get("sha256") != sha256_file(path):
+        if not isinstance(binding, dict) or binding.get("path") != path.relative_to(skill_root).as_posix():
+            raise SpecializedSkillError(f"Generated expert artifact path drift: {key}")
+        if binding.get("sha256") != sha256_file(path):
             raise SpecializedSkillError(f"Generated expert artifact digest drift: {key}")
 
     query_support = artifacts.get("query_support", [])
@@ -470,7 +502,7 @@ def validate_generated_skill(skill_root: Path) -> dict[str, Any]:
     validate_guidance(guidance)
 
     knowledge = manifest.get("knowledge")
-    if not isinstance(knowledge, dict):
+    if not isinstance(knowledge, dict) or knowledge.get("path") != "references/knowledge":
         raise SpecializedSkillError("Expert manifest lacks knowledge binding")
     knowledge_root = skill_root / "references" / "knowledge"
     actual_knowledge = validate_knowledge(knowledge_root)

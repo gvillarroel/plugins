@@ -369,16 +369,21 @@ class _QueryRows:
                     or int(raw) >= 2**64 or self.total is not None and int(raw) != self.total):
                 raise ValueError("BigQuery returned inconsistent totalRows for the selected query job.")
             self.total = int(raw)
-        fields = (page.get("schema") or {}).get("fields")
-        if fields:
+        # Continuations may omit the schema. An explicit malformed schema must
+        # never be decoded using a previous page's column order.
+        if "schema" in page:
+            schema = page["schema"]
+            if not isinstance(schema, dict) or not schema.get("fields"):
+                raise ValueError("BigQuery returned an invalid query schema.")
+            fields = schema["fields"]
             layout = _column_layout(fields)
             if self.layout is not None and layout != self.layout:
                 raise ValueError("BigQuery changed the column schema between pages of the same job.")
             self.fields, self.layout = fields, layout
-        for row in page.get("rows", []):
-            if not self.fields or len(row["f"]) != len(self.fields):
-                raise ValueError("BigQuery returned a row outside the query schema.")
-            self.rows.append({f["name"]: _value(f, v["v"]) for f, v in zip(self.fields, row["f"], strict=True)})
+        rows = page.get("rows", [])
+        if not isinstance(rows, list):
+            raise ValueError("BigQuery returned an invalid row collection.")
+        self.rows.extend(_record(self.fields, row) for row in rows)
         token = page.get("pageToken", "")
         if not isinstance(token, str):
             raise ValueError("BigQuery returned an invalid query continuation token.")
@@ -387,18 +392,37 @@ class _QueryRows:
         return token
 
 
-def _value(field, value):
+def _record(fields, row):
+    cells = row.get("f") if isinstance(row, dict) else None
+    if not fields or not isinstance(cells, list) or len(cells) != len(fields):
+        raise ValueError("BigQuery returned a row outside the query schema.")
+    return {field["name"]: _cell(field, cell) for field, cell in zip(fields, cells, strict=True)}
+
+
+def _cell(field, cell):
+    if not isinstance(cell, dict) or "v" not in cell:
+        raise ValueError("BigQuery returned an invalid cell.")
+    value = cell["v"]
     if value is None:
         return None
     if field.get("mode") == "REPEATED":
-        return [_value({**field, "mode": "NULLABLE"}, item["v"]) for item in value]
+        if not isinstance(value, list):
+            raise ValueError("BigQuery returned an invalid repeated field.")
+        item_field = {**field, "mode": "NULLABLE"}
+        return [_cell(item_field, item) for item in value]
     kind = field["type"]
     if kind in ("INT64", "INTEGER"):
-        return int(value)
+        if isinstance(value, str) and re.fullmatch(r"-?[0-9]{1,19}", value):
+            value = int(value)
+        if type(value) is not int or not -(2**63) <= value < 2**63:
+            raise ValueError("BigQuery returned an invalid INT64.")
+        return value
     if kind in ("BOOLEAN", "BOOL"):
-        if value not in ("true", "false", True, False):
+        if type(value) is bool:
+            return value
+        if value not in ("true", "false"):
             raise ValueError("BigQuery returned an invalid boolean.")
-        return value in ("true", True)
+        return value == "true"
     if kind in ("RECORD", "STRUCT"):
-        return {f["name"]: _value(f, item["v"]) for f, item in zip(field["fields"], value["f"], strict=True)}
+        return _record(field.get("fields"), value)
     return value

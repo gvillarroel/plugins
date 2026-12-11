@@ -11,6 +11,10 @@ Snapshot: 2026-10-24; Windows 11, npm `codex-cli 0.145.0`.
 Distinguish CLI, app-server, Codex desktop, IDE extension, and ChatGPT.
 Backend success does not establish a rendered frontend control.
 
+For current [OpenAI client support](providers.md#openai), check the desktop
+or CLI plugin browser. The IDE extension supports [direct MCP](https://learn.chatgpt.com/docs/extend/mcp)
+but currently lacks plugin installation.
+
 For executable package authoring, use
 [portable-packaging.md](portable-packaging.md). A fresh identical-package probe
 passed catalog/install on both 0.145.0 and 0.164.0-alpha.11.1, but only the latter
@@ -87,13 +91,14 @@ desktop/IDE paint, terminal pixels, or rich form controls.
   confirmation, with synthetic inputs and an explicit approval policy.
 - **Rule:** Implement accept, decline, and cancel. A custom app-server client
   must handle `mcpServer/elicitation/request` and return the matching request
-  ID with `{action, content}`. Do not assume `turnId` is non-null.
+  ID with `{action, content}`. Send null content for decline or cancel.
+  Do not assume `turnId` is non-null.
 - **Failure/fallback:** `never` policy and headless clients can decline without
   presenting a form. A URL confirmation does not prove navigation, identity,
   OAuth completion, or a permission grant.
-- **Validate:** Compare `on-request` and `never` using the same server. Observe
-  both the server request and final MCP response, without a model turn when
-  direct app-server calls suffice.
+- **Validate:** Compare `on-request` and `never` only in isolated synthetic
+  tests. Respect the live policy and any refusal. Observe the server request
+  and final MCP response without a model turn when direct calls suffice.
 - **Evidence:** `observed-working` synthetic enum/boolean response and URL
   decline through a real app-server, including expected automatic decline
   under `never`. No visual presentation check ran there; form paint is
@@ -104,9 +109,9 @@ desktop/IDE paint, terminal pixels, or rich form controls.
 
 - **Trigger/input:** Richer host-native forms are requested beyond the standard
   MCP form schema.
-- **Rule:** Negotiate `mcpServerOpenaiFormElicitation` during app-server
-  initialization, inspect downstream MCP capabilities, and use a documented
-  schema for that exact connection. Keep a valid standard-form alternative.
+- **Rule:** Opt in with `initialize.params.capabilities.mcpServerOpenaiFormElicitation`
+  on app-server. Check the [downstream MCP protocol](host-prompts.md#protocol-and-host)
+  independently and keep a valid standard-form alternative.
 - **Failure/fallback:** A flat request labeled `openai/form` can normalize to
   ordinary `form`. The label, a schema accepting arbitrary JSON, or an
   app-scoped capability does not establish thumbnail selectors, nested groups,
@@ -149,9 +154,10 @@ desktop/IDE paint, terminal pixels, or rich form controls.
 - **Failure/fallback:** Owning a client does not inject arbitrary native panes
   into the stock Codex desktop app, alter its composer, or install a ChatGPT
   sidebar extension. Those require their own documented frontend contract.
-- **Validate:** Generate `codex app-server generate-json-schema --experimental
-  --out <local-folder>`, test initialization, and round-trip a synthetic form
-  before any model inference. Then verify the actual client visually.
+- **Validate:** Run `codex app-server generate-json-schema --out <local-folder>`
+  with the executing binary. Include `--experimental` only for implemented
+  experimental features when supported. Test initialization and a synthetic
+  form before any model inference. Then verify the actual client visually.
 - **Evidence:** `documented` client architecture; `observed-working` backend
   initialization, ephemeral thread, direct MCP call, and callback roundtrip;
   bespoke visual client `untested`.

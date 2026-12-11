@@ -21,7 +21,10 @@ export default function(pi:ExtensionAPI){
   pi.registerCommand("workflow-view",{description:"Inspect a synthetic workflow; /workflow-view [node] [dependencies|metrics]",handler:async(args,ctx)=>{
     const output=(message:string,warning=false)=>{
       if(ctx.hasUI)ctx.ui.notify(message,warning?"warning":"info");
-      else pi.sendMessage({customType:"workflow-view",content:message,display:true},{triggerTurn:false});
+      else {
+        if(ctx.mode==="print")process.stderr.write(message+"\n");
+        pi.sendMessage({customType:"workflow-view",content:message,display:true},{triggerTurn:false});
+      }
     };
     const tokens=args.trim().split(/\s+/).filter(Boolean);
     let nextNode=selected,nextView=active;

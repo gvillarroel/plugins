@@ -49,17 +49,17 @@ Minimal files, after producing a bundled `dist/server.js`:
 Validate the actual JSON against the fetched primary schemas and check paths
 independently. Schema validity does not prove filesystem containment, runtime
 startup or host support. Keep the fetched schema URL, version and digest with
-validation evidence. The source checker recognizes the exact `agent-plugins.org`
-host; it still requires a bundled exact URL or independently verified explicit
-allowance. A spoofed host or unknown path remains untrusted.
+validation evidence. Verify the full schema URL, including the exact
+`agent-plugins.org` hostname and versioned path.
 
 ## Build a minimal distributable
 
 Bundle server dependencies and the UI when practical; keep editable sources
 and locked development dependencies available separately. Extract the actual
 archive to a fresh folder with no `node_modules`, then start the declared entry
-with its real working directory and substitutions. Require initialize, tool
-discovery and an exact useful result from that copy. Exclude caches, secrets,
+with its real working directory and substitutions. Verify the
+[MCP version](mcp-apps.md#verification), tool discovery and an exact useful
+result from that copy. Exclude caches, secrets,
 personal settings and build-only dependency trees from runtime archives.
 
 A source directory working beside `node_modules` does not prove a portable
@@ -85,8 +85,10 @@ test the unchanged archive; do not distort the runtime to satisfy the grep.
 
 Identify the exact executable that loads the plugin. In a task-local home,
 test catalog discovery, installation, MCP startup and a real tool call as
-separate layers. Use `codex plugin list --available --json` before installation;
-plain installed-only listing can legitimately omit an available entry.
+separate layers. Follow the [current installation route](provider.md).
+For a Codex loader probe, use `codex plugin list --available --json` only
+when supported by that binary. An installed-only list can omit an available
+entry. Verify ChatGPT Desktop installation in the application itself.
 
 Observed with the same generated portable package and isolated homes:
 
@@ -104,7 +106,7 @@ or silently change the original package to make the test appear to pass.
 
 Current documented packaging and local marketplace procedures are in
 [OpenAI packaging](https://developers.openai.com/plugins/build/plugins).
-For backend checks, initialize the actual app-server, start an ephemeral
+For Codex backend checks, initialize the actual app-server, start an ephemeral
 synthetic thread, inspect `mcpServerStatus/list`, then call
 `mcpServer/tool/call` for the discovered server. Do not start a model turn merely
 to test discovery. Host cache/network activity is separate from inference and

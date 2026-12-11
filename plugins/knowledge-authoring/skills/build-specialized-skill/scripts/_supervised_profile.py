@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 
 PROFILE_SCHEMA_VERSION = "semantic-okf-supervised-profile-index/2.0"
@@ -101,13 +101,17 @@ def canonical_json(value: Any) -> str:
     )
 
 
-def _read_jsonl(path: Path, *, label: str) -> list[dict[str, Any]]:
+def _jsonl_lines(path: Path, label: str) -> Iterator[str]:
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        with path.open(encoding="utf-8") as handle:
+            yield from handle
     except (OSError, UnicodeError) as exc:
         raise SupervisedProfileError(f"Cannot read {label}: {path}: {exc}") from exc
+
+
+def _read_jsonl(path: Path, *, label: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for line_number, line in enumerate(lines, start=1):
+    for line_number, line in enumerate(_jsonl_lines(path, label), start=1):
         if not line.strip():
             continue
         try:

@@ -138,12 +138,12 @@ Share pure graph/chart preparation with the text command. In the Pane renderer,
 check the request ID and actual surface. Registration uses name; command events
 use command. Keep unrelated panes and commands in the normal host pipeline.
 
-On Desktop Code/VS Code, use a supported Svg or Image component for a bounded
-snapshot and native selectors for deterministic updates. A native SVG preview
-is not an HTML DOM: its nodes do not acquire browser hover, brush or drag
-handlers. Resolve components for the actual surface. Do not send Svg to the
-terminal renderer. A terminal image needs its supported source format/byte
-budget and an exact text fallback; terminal image protocols vary.
+On Desktop Code and VS Code, use `Svg` for a bounded snapshot and native
+selectors for deterministic updates. The [element table](https://code.claude.com/docs/en/plugins/mods/interface)
+lists `Image` for terminal and Desktop Code ≥ 2.1.337, `Raster` only for
+terminal, and `Svg` only for Desktop and VS Code. A native SVG preview has
+no browser hover, brush or drag handlers. Check the target image format,
+byte budget and exact text fallback. Terminal image protocols vary.
 
 For terminal inspection, prefer directed adjacency text, aligned values and
 compact bars/sparklines with units. Use an explicit direct command for the same

@@ -18,19 +18,14 @@ from pathlib import Path
 from typing import Any
 
 from run_simulation_experiment import (
-    OUTCOME_COLUMNS,
-    RUN_COLUMNS,
     SCHEMA_VERSION,
     TOOL_VERSION,
     SimulationError,
     canonical_json_bytes,
-    load_json,
-    normalize_spec,
-    read_csv,
     safe_bundle_path,
-    sha256_file,
     utc_now,
 )
+from validate_simulation_bundle import validate_execution
 
 
 ANALYZER_ID = "mean-difference-v3"
@@ -176,11 +171,14 @@ def analyze_point(
     role: str,
     outcomes: list[dict[str, str]],
     seeds_by_run: dict[str, int],
+    *,
+    index: dict[tuple[str, str], list[dict[str, str]]] | None = None,
 ) -> dict[str, Any]:
     analysis = hypothesis["analysis"]
     baseline_id = analysis["baselineScenarioId"]
     comparison_id = analysis["comparisonScenarioId"]
-    index = outcome_index(outcomes, hypothesis["outcome"])
+    if index is None:
+        index = outcome_index(outcomes, hypothesis["outcome"])
     baseline_rows = index.get((design_point_id, baseline_id), [])
     comparison_rows = index.get((design_point_id, comparison_id), [])
     planned = spec["replications"]
@@ -325,8 +323,9 @@ def analyze_hypothesis(
         **{item: "primary" for item in analysis["primaryDesignPointIds"]},
         **{item: "challenge" for item in analysis["challengeDesignPointIds"]},
     }
+    index = outcome_index(outcomes, hypothesis["outcome"])
     points = [
-        analyze_point(spec, hypothesis, design_id, roles[design_id], outcomes, seeds_by_run)
+        analyze_point(spec, hypothesis, design_id, roles[design_id], outcomes, seeds_by_run, index=index)
         for design_id in sorted(roles)
     ]
     challenging = sorted(
@@ -372,18 +371,14 @@ def analyze_hypothesis(
 
 
 def build_report(root: Path) -> dict[str, Any]:
-    spec_value, _ = load_json(root / "experiment.json", "experiment.json")
-    spec = normalize_spec(spec_value)
-    manifest_value, _ = load_json(root / "execution-manifest.json", "execution-manifest.json")
-    if not isinstance(manifest_value, dict) or manifest_value.get("status") != "complete":
+    execution = validate_execution(root)
+    spec = execution.spec
+    if execution.manifest["status"] != "complete":
         raise SimulationError("hypothesis analysis requires a complete execution manifest")
-    runs = read_csv(root / "data/runs.csv", RUN_COLUMNS, "data/runs.csv")
-    if any(row["status"] != "ok" for row in runs):
-        raise SimulationError("hypothesis analysis requires every planned run to be valid")
-    outcomes = read_csv(root / "data/outcomes.csv", OUTCOME_COLUMNS, "data/outcomes.csv")
-    seeds_by_run = {row["run_id"]: int(row["seed"]) for row in runs}
+    digests = {item["path"]: item["sha256"] for item in execution.manifest["files"]}
+    seeds_by_run = {row["run_id"]: int(row["seed"]) for row in execution.runs}
     results = [
-        analyze_hypothesis(spec, hypothesis, outcomes, seeds_by_run)
+        analyze_hypothesis(spec, hypothesis, execution.outcomes, seeds_by_run)
         for hypothesis in spec["hypotheses"]
     ]
     return {
@@ -395,8 +390,8 @@ def build_report(root: Path) -> dict[str, Any]:
         "generatedAt": utc_now(),
         "inputHashes": {
             "normalizedSpec": hashlib.sha256(canonical_json_bytes(spec)).hexdigest(),
-            "runs": sha256_file(root / "data/runs.csv"),
-            "outcomes": sha256_file(root / "data/outcomes.csv"),
+            "runs": digests["data/runs.csv"],
+            "outcomes": digests["data/outcomes.csv"],
         },
         "results": results,
     }

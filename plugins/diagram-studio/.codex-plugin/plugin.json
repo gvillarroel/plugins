@@ -1,6 +1,6 @@
 {
   "name": "diagram-studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Compose and animate diagrams, charts and SVGs with D3, Mermaid, PlantUML, ECharts and Lucidchart.",
   "author": {
     "name": "Gerardo Villarroel"

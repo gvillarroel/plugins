@@ -36,6 +36,24 @@ class ConnectedRecipes(unittest.TestCase):
     def test_preset_cannot_hide_a_mixed_chart(self):
         self.assertTrue(validate({"preset": "line", "data": {"x": [0, 1], "y": [4, 9]}, "components": [{"type": "line"}]}))
 
+    def test_wire_limits_and_malformed_arrays_return_findings(self):
+        line = {"preset": "line", "description": "Measured samples", "data": {"x": [1], "y": [1e16]}}
+        self.assertEqual(validate(line), [])
+        for fields in [{"width": 640.5}, {"title": "x" * 161}, {"data": None},
+                       {"data": {"x": [1], "y": [1], "ignored": []}},
+                       {"data": {"x": [1], "y": [10**500]}}]:
+            self.assertTrue(validate(line | fields))
+        for nodes in ("AB", ["A", "B", " "], ["A", "B", "B"]):
+            self.assertTrue(validate({"preset": "sankey", "data": {"nodes": nodes, "links": [["A", "B", 1]]}}))
+
+    def test_malformed_cartesian_descriptors_return_findings(self):
+        mark = {"kind": "scatter", "args": [[1], [3]]}
+        chart = {"version": 1, "factory": "chart", "marks": [mark]}
+        for fields in [{"version": True}, {"marks": None}, {"marks": [mark] * 33},
+                       {"marks": [mark | {"kwargs": []}]}, {"components": [{"kind": []}]},
+                       {"components": [{"kind": "x_axis", "label": "Outside kwargs"}]}]:
+            self.assertTrue(validate(chart | fields))
+
 
 if __name__ == "__main__":
     unittest.main()

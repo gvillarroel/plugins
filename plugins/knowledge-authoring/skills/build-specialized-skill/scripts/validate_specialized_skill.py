@@ -23,7 +23,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Validate one generated expert skill."""
 
     args = build_parser().parse_args(argv)
-    skill = args.skill.resolve()
+    skill = args.skill.absolute()
     try:
         manifest = validate_generated_skill(skill)
         binding = tree_binding(skill)

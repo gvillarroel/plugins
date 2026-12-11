@@ -45,13 +45,13 @@ def inspect(client, asset_id):
 
 def svg_entry(asset_id, color, size):
     prefix, name = split_id(asset_id)
-    if not re.fullmatch(r"(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+)", color) or not 1 <= size <= 4096:
-        raise ResourceError("Use a CSS color name or hex color and --size between 1 and 4096.")
+    if not 1 <= size <= 4096:
+        raise ResourceError("Use --size between 1 and 4096.")
     token = color.lower()
     if re.fullmatch(r"#[0-9a-f]{3}", token):
         token = "#" + "".join(value * 2 for value in token[1:])
     contract = json.loads((Path(__file__).resolve().parents[1] / "assets/palettes/colorsets.json").read_text(encoding="utf-8"))
-    allowed = set(contract["colorsets"]["colorset2"]["allowed"])
+    allowed = {paint for palette in contract["colorsets"].values() for paint in palette["allowed"]}
     if token not in allowed and token != "currentcolor":
         raise ResourceError("Monochrome icon paint must fit colorset1/colorset2; resolve currentColor in the consuming surface.")
     return {"key": "svg", "extension": "svg", "url": f"{API}/{prefix}/{name}.svg?" + urlencode({"color": color, "height": size})}
@@ -76,7 +76,7 @@ def parser():
             s.add_argument("--out", required=True)
         else:
             s.add_argument("--output", required=True)
-            s.add_argument("--color", default="#333e48")
+            s.add_argument("--color", default="#333e48", help="Palette hex color (default #333e48) or currentColor.")
             s.add_argument("--size", type=int, default=24)
             s.add_argument("--max-mib", type=float, default=4)
     return p
@@ -93,17 +93,31 @@ def run(args, client=None):
             raise ResourceError("Use a nonempty query, --limit 1-20 and a nonnegative start.")
         if args.prefix and not re.fullmatch(r"[a-z0-9-]+", args.prefix):
             raise ResourceError("Invalid collection prefix.")
+        if args.html and Path(args.html).resolve() == Path(args.out).resolve():
+            raise ResourceError("Use different paths for the selection manifest and HTML gallery.")
         data = client.data(API + "/search", {"query": args.query, "prefix": args.prefix, "limit": 32, "start": args.start})
-        ids = [i for i in data.get("icons", []) if not args.prefix or i.split(":")[0] == args.prefix][:args.limit]
-        rows = [normalize(i, data.get("collections", {}).get(i.split(":")[0], {})) for i in ids]
+        icons = data.get("icons", [])
+        # The cursor counts provider entries, including duplicates and filtered families.
+        rows, seen, consumed = [], set(), 0
+        for consumed, icon in enumerate(icons, 1):
+            family, _ = split_id(icon)
+            if icon in seen or (args.prefix and family != args.prefix):
+                continue
+            seen.add(icon)
+            rows.append(normalize(icon, data.get("collections", {}).get(family, {})))
+            if len(rows) == args.limit:
+                break
         return save_results(PROVIDER, rows, args.out, args.html, query=args.query, prefix=args.prefix, start=args.start,
-                            next_start=args.start + len(rows), total=data.get("total"), fetched=len(data.get("icons", [])))
-    asset = inspect(client, selection(args, PROVIDER))
+                            next_start=args.start + consumed if consumed else None, total=data.get("total"), fetched=len(icons))
+    asset_id = selection(args, PROVIDER)
     if args.command == "inspect":
+        asset = inspect(client, asset_id)
         write_json(args.out, asset)
         return asset
+    entry = svg_entry(asset_id, args.color, args.size)
+    asset = inspect(client, asset_id)
     asset["export"] = {"color": args.color, "height": args.size}
-    return download_one(client, PROVIDER, asset, "svg", svg_entry(asset["id"], args.color, args.size), args.output, args.max_mib)
+    return download_one(client, PROVIDER, asset, "svg", entry, args.output, args.max_mib)
 
 
 if __name__ == "__main__":

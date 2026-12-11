@@ -17,7 +17,9 @@ in the final selection. Never interpret option 2 from one list as option 2 of an
 
 Search accepts `--limit 1-20` and `--start` for the next result window. The API
 has its own minimum page size; the helper saves only the requested shortlist and
-reports a `next_start`. A match is a name/tag candidate until visually inspected.
+reports a `next_start` counting the provider entries examined. Use that value
+even when a family filter leaves an empty shortlist. Stop when it is null.
+A match is a name/tag candidate until visually inspected.
 
 ## Export details
 
@@ -27,7 +29,8 @@ The complete identity is `prefix:name`, including aliases. The helper checks
 alias of another icon. The same numeric position in a later search is unrelated.
 
 `--size` is height (1–4096); width follows the original aspect ratio.
-`--color` supports a CSS named color, `currentColor`, or hex. Color affects
+`--color` supports `currentColor` or a bundled colorset hex token (default
+`#333e48`). Short hex forms such as `#fff` are accepted. Color affects
 geometry that uses currentColor, not necessarily the explicit palette of
 multicolor icons. Inspect the saved SVG if exact appearance matters.
 

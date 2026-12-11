@@ -5,32 +5,16 @@ description: Material-UI v7 component library patterns including sx prop styling
 
 # MUI v7 Patterns
 
-## Purpose
+Check the project's installed `@mui/material` version and theme first. Use these examples for v7. Keep existing theme tokens, breakpoints and the project's import convention. Use public exports such as `@mui/material/Button` and prefer `slots` and `slotProps` where supported.
 
-Material-UI v7 (released March 2025) patterns for component usage, styling with sx prop, theme integration, and responsive design.
-
-**Note**: MUI v7 breaking changes from v6:
-- Deep imports no longer work - use package exports field
-- `onBackdropClick` removed from Modal - use `onClose` instead
-- All components now use standardized `slots` and `slotProps` pattern
-- CSS layers support via `enableCssLayer` config (works with Tailwind v4)
-
-## When to Use This Skill
-
-- Styling components with MUI sx prop
-- Using MUI components (Box, Grid, Paper, Typography, etc.)
-- Theme customization and usage
-- Responsive design with MUI breakpoints
-- MUI-specific utilities and hooks
-
----
+For a migration, distinguish legacy Grid from v7 Grid. Check the import before editing props. Preserve existing layout at every breakpoint and run the project's type check. See the [official Grid migration guide](https://mui.com/material-ui/migration/upgrade-to-grid-v2/).
 
 ## Quick Start
 
 ### Basic MUI Component
 
 ```typescript
-import { Box, Typography, Button, Paper } from '@mui/material';
+import { Typography, Button, Paper } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material';
 
 const styles: Record<string, SxProps<Theme>> = {
@@ -160,22 +144,24 @@ function UserProfile() {
 
 ### Grid System
 
+Use `size` on each child. A child is already an item. Use `size="grow"` for a flexible column or `size="auto"` for content width. The examples below use the default twelve columns.
+
 ```typescript
 import { Grid } from '@mui/material';
 
 // 12-column grid
 <Grid container spacing={2}>
-  <Grid item xs={12} md={6}>
+  <Grid size={{ xs: 12, md: 6 }}>
     Left half
   </Grid>
-  <Grid item xs={12} md={6}>
+  <Grid size={{ xs: 12, md: 6 }}>
     Right half
   </Grid>
 </Grid>
 
 // Responsive grid
 <Grid container spacing={3}>
-  <Grid item xs={12} sm={6} md={4} lg={3}>
+  <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }}>
     Card
   </Grid>
   {/* Repeat for more cards */}
@@ -240,7 +226,7 @@ function Component() {
         p: 2,
         bgcolor: theme.palette.primary.main,
         color: theme.palette.primary.contrastText,
-        borderRadius: theme.shape.borderRadius,
+        borderRadius: 1,
       }}
     >
       Themed box
@@ -250,6 +236,21 @@ function Component() {
 ```
 
 ### Theme in sx Prop
+
+Numeric `borderRadius` in `sx` multiplies the theme radius. Use `1` for the theme default or a CSS length such as `'8px'` for an exact radius. When forwarding an `sx` prop, preserve both callback and array inputs.
+
+```tsx
+import { Box, type BoxProps } from '@mui/material';
+
+function Panel({ sx = [], ...props }: BoxProps) {
+  return (
+    <Box
+      {...props}
+      sx={[{ p: 2, borderRadius: 1 }, ...(Array.isArray(sx) ? sx : [sx])]}
+    />
+  );
+}
+```
 
 ```typescript
 <Box
@@ -337,7 +338,7 @@ function Component() {
 ## Forms
 
 ```typescript
-import { TextField, Stack, Button } from '@mui/material';
+import { Box, TextField, Stack, Button } from '@mui/material';
 
 <Box component="form" onSubmit={handleSubmit}>
   <Stack spacing={2}>
@@ -385,8 +386,8 @@ import { Card, CardContent, CardActions, Typography, Button } from '@mui/materia
 ```typescript
 import { Dialog, DialogTitle, DialogContent, DialogActions, Button } from '@mui/material';
 
-<Dialog open={open} onClose={handleClose}>
-  <DialogTitle>Confirm Action</DialogTitle>
+<Dialog open={open} onClose={handleClose} aria-labelledby="confirm-title">
+  <DialogTitle id="confirm-title">Confirm Action</DialogTitle>
   <DialogContent>
     Are you sure you want to proceed?
   </DialogContent>
@@ -419,26 +420,44 @@ import { CircularProgress, Skeleton } from '@mui/material';
 
 ---
 
-## MUI-Specific Hooks
+## Save feedback
 
-### useMuiSnackbar
+Use the project's notification provider when one exists. For a standalone component, keep the message and pending state local.
 
-```typescript
-import { useMuiSnackbar } from '@/hooks/useMuiSnackbar';
+```tsx
+import { useState } from 'react';
+import { Button, Snackbar } from '@mui/material';
 
-function Component() {
-  const { showSuccess, showError, showInfo } = useMuiSnackbar();
+function SaveButton({ save }: { save: () => Promise<void> }) {
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
 
-  const handleSave = async () => {
+  async function handleSave() {
+    setPending(true);
+    setMessage('');
     try {
-      await saveData();
-      showSuccess('Saved successfully');
-    } catch (error) {
-      showError('Failed to save');
+      await save();
+      setMessage('Saved');
+    } catch {
+      setMessage('Save failed. Try again.');
+    } finally {
+      setPending(false);
     }
-  };
+  }
 
-  return <Button onClick={handleSave}>Save</Button>;
+  return (
+    <>
+      <Button loading={pending} onClick={handleSave}>Save</Button>
+      <Snackbar
+        open={Boolean(message)}
+        message={message}
+        autoHideDuration={5000}
+        onClose={(_, reason) => {
+          if (reason !== 'clickaway') setMessage('');
+        }}
+      />
+    </>
+  );
 }
 ```
 
@@ -451,7 +470,7 @@ import { Add as AddIcon, Delete as DeleteIcon } from '@mui/icons-material';
 import { Button, IconButton } from '@mui/material';
 
 <Button startIcon={<AddIcon />}>Add</Button>
-<IconButton onClick={handleDelete}><DeleteIcon /></IconButton>
+<IconButton aria-label="Delete item" onClick={handleDelete}><DeleteIcon /></IconButton>
 ```
 
 ---

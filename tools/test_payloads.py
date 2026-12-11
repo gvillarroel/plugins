@@ -7,6 +7,7 @@
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,43 @@ from pathlib import Path
 
 from PIL import Image
 
+from sync_slidev import SKILLS, synchronize
+
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
+
+
+def verify_slidev(work):
+    if problems := synchronize(SKILLS):
+        raise ValueError("\n".join(problems))
+
+    skills = work / "skills"
+    for name in ("slidev-animejs", "slidev-echarts"):
+        shutil.copytree(SKILLS / name, skills / name)
+    source, target = skills / "slidev-animejs", skills / "slidev-echarts"
+    missing = Path("scripts/check_mermaid_deck.py")
+    changed = Path("assets/templates/slidev-layouts/lib/slidev-layouts.mjs")
+    obsolete = changed.with_name("former-layout.mjs")
+    custom = Path("scripts/capture_deck.py")
+    (target / missing).unlink()
+    (target / changed).write_bytes(b"diverged")
+    (target / obsolete).write_bytes(b"review before removal")
+    (target / custom).write_bytes(b"skill-specific version")
+
+    problems = synchronize(skills)
+    for path in (missing, changed, obsolete):
+        if not any(path.as_posix() in problem for problem in problems):
+            raise ValueError(f"Slidev check missed {path}")
+    if (target / missing).exists() or (target / changed).read_bytes() != b"diverged":
+        raise ValueError("Slidev check modified its input")
+    remaining = synchronize(skills, write=True)
+    if len(remaining) != 1 or obsolete.as_posix() not in remaining[0]:
+        raise ValueError(f"Expected one file for manual review: {remaining}")
+    for path, content in [(obsolete, b"review before removal"), (custom, b"skill-specific version")]:
+        if (target / path).read_bytes() != content:
+            raise ValueError(f"Slidev sync changed {path}, which has no shared source")
+    for path in (missing, changed):
+        if (target / path).read_bytes() != (source / path).read_bytes():
+            raise ValueError(f"Slidev sync failed to restore {path}")
 
 
 def check_public_skill_menus(run):
@@ -42,6 +79,7 @@ def check_public_skill_menus(run):
 def main():
     with tempfile.TemporaryDirectory(prefix="plugin-work-") as temporary:
         work = Path(temporary)
+        verify_slidev(work)
 
         def run(script, *args):
             result = subprocess.run(
@@ -83,7 +121,7 @@ def main():
         with Image.open(work / "result/preview.png") as preview:
             if preview.convert("RGB").getpixel((40, 40)) != (255, 0, 0):
                 raise ValueError("Artwork is missing from the preview")
-    print("Plugin authoring checks, Curator, expert corpus, OpenWiki, GIF selection/download, review evidence and print preview passed.")
+    print("Slidev scaffolding, plugin authoring checks, Curator, expert corpus, OpenWiki, GIF selection/download, review evidence and print preview passed.")
 
 
 if __name__ == "__main__":

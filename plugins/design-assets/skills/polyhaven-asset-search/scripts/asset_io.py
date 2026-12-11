@@ -245,8 +245,15 @@ def fetch_file(client, entry, output, max_mib=512):
         if entry.get("md5") and md5.hexdigest() != entry["md5"].lower():
             raise ResourceError("Provider checksum mismatch.")
         validation = verify_file(temp, entry.get("extension") or p.suffix)
-        # Same-directory hard link publishes complete bytes without replacing a file.
-        os.link(temp, p)
+        # Windows rename refuses to replace an existing file, even without hard-link privileges.
+        try:
+            if os.name == "nt":
+                temp.rename(p)
+                temp = None
+            else:
+                os.link(temp, p)
+        except FileExistsError as exc:
+            raise ResourceError("Output appeared during download; choose a new path.") from exc
         return {"path": p.as_posix(), "url": entry["url"], "final_url": final_url, "bytes": size, "sha256": sha.hexdigest(), "provider_md5": entry.get("md5"), "validation": validation}
     except (HTTPException, zipfile.BadZipFile, ElementTree.ParseError) as exc:
         raise ResourceError("The selected file is incomplete or has an invalid container.") from exc

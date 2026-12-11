@@ -1,5 +1,7 @@
 # Create Pi extensions with native interactions
 
+For current documentation, consult the [Pi contracts](providers.md#pi).
+
 Use this route for Pi Coding Agent, not Pi Durable or another assistant's
 plugin manifest. Snapshot: Pi **1.4.0**, Node **24.18.0**, Windows, October 25,
 2026. Use the [version preflight](#validate-interaction-and-evidence), installed
@@ -60,8 +62,11 @@ export default function (pi: ExtensionAPI) {
         : "Use /view-mode compact or /view-mode detailed.";
       if (valid) mode = next;
       if (ctx.hasUI) ctx.ui.notify(message, valid ? "info" : "warning");
-      else pi.sendMessage({ customType: "view-mode", content: message,
-        display: true }, { triggerTurn: false });
+      else {
+        if (ctx.mode === "print") process.stderr.write(message + "\n");
+        pi.sendMessage({ customType: "view-mode", content: message, display: true },
+          { triggerTurn: false });
+      }
     },
   });
 }
@@ -88,7 +93,7 @@ tests can exercise them without terminal rendering.
 | --- | --- | --- |
 | `tui` | Native dialogs and custom terminal components | Exercise narrow/wide terminals, keyboard cancellation and focus. |
 | `rpc` | Dialogs and notifications through `extension_ui_request` / `extension_ui_response` | Client must implement the requested method and match IDs; test cancellation and timeout. |
-| `json` / `print` | No interactive UI | Accept explicit arguments and emit structured/text results, or give the exact supported command. |
+| `json` / `print` | No interactive UI | Accept explicit arguments. Inspect JSONL events for structured results. Pi 1.4.0 reserves print stdout for assistant text, so the example writes the command notice to stderr in print mode. |
 
 `ctx.hasUI` is **true in RPC** because dialogs are forwarded. Guard a real
 terminal component with `ctx.mode === "tui"`. RPC `custom()` returns

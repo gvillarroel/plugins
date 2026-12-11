@@ -2,22 +2,35 @@
 
 ## Contents
 
-[Restrictions](#documented-host-restrictions), [observations](#empirical-observations),
+[Routes](#choose-the-integration), [restrictions](#documented-host-restrictions),
+[observations](#empirical-observations),
 [recipes](#reusable-decision-recipes).
 
-Snapshot: October 24, 2026 (America/New_York). Identify client, harness, build,
-and policy. GitHub Copilot CLI/app, VS Code Copilot, Microsoft Copilot, and
-Microsoft 365 Copilot are distinct. A Claude model in the Copilot harness
-still uses Copilot's UI contract.
+Documentation reviewed December 11, 2026. Identify client, harness, build
+and policy first. A Claude model in a Copilot session still uses Copilot's
+UI contract. For [Microsoft 365 Copilot](https://learn.microsoft.com/en-us/plugins/overview-plugins),
+distinguish the app package from its declarative agent's MCP or API actions.
+Consumer Microsoft Copilot is another product.
 
-For the October 25 current CLI/SDK/webview study and practical offerings, read
-[capability-offerings.md](capability-offerings.md). Current installed and
-task-local CLI are both 1.0.103. Preserve the 1.0.75 rows below as historical.
+## Choose the integration
+
+| Need | Implementation and first check |
+| --- | --- |
+| Distribute a CLI plugin | Follow the [CLI manifest reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference). For Agent Plugins 1.0.0 or 1.1.0, use the exact root `plugin.json` schema, `skills/<name>/SKILL.md` and, for MCP, root `mcp.json` with the matching schema version. Unsupported Agent Plugins versions are rejected. Check `copilot skill list --json` for the expected plugin source. |
+| Add CLI behavior or forms | A [CLI extension](https://docs.github.com/en/copilot/tutorials/create-an-extension) runs JavaScript under Node.js. Verify experimental support and trust first. Legacy manifest `extensions` can specify code paths. In Agent Plugins it holds namespaced client data. |
+| Embed an agent in your own UI | Check the [Copilot SDK runtime and migration notes](https://github.com/microsoft/copilot-sdk). SDK v2 defaults to an in-process runtime separate from CLI. Pin the SDK and runtime, provide the UI callbacks, then test decline and cancellation with the installed types. The SDK 1.x observations below describe that older pairing only. |
+| Add an editor agent workflow | Package skills and MCP tools as a [VS Code agent plugin](https://code.visualstudio.com/docs/agent-customization/agent-plugins). Check enablement for the selected harness and workspace in the installation interface. The editor and `/plugin` inventories are separate. [Chat participants](https://code.visualstudio.com/api/extension-guides/ai/chat) are deprecated, available for Local compatibility and unsupported in the Copilot harness. |
+| Access live editor state or own a panel | Use a VS Code extension with a [language model tool](https://code.visualstudio.com/api/extension-guides/ai/tools) for editor APIs or a [webview](https://code.visualstudio.com/api/extension-guides/webview.md) for an HTML panel. Test the command and panel in the extension host. |
+| Show a form or visual result in chat | Use [MCP elicitation](https://code.visualstudio.com/api/extension-guides/ai/mcp) for a simple question. For an interactive tool result, use an experimental MCP App. Check the connected renderer and preserve a useful text result. |
+| Share a persistent visual artifact | Verify a canvas extension in the specific [VS Code session](https://code.visualstudio.com/docs/agents/run/canvases) or [GitHub Copilot app](https://docs.github.com/en/copilot/how-tos/github-copilot-app/working-with-canvas-extensions). Check open, edit and reopen. |
+| Connect a custom frontend to CLI | [ACP](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) is in public preview. Start with `copilot --acp --stdio`, negotiate capabilities and render supported events in the frontend. |
 
 ## Documented host restrictions
 
-For VS Code MCP Apps, register the tool/resource pair with `ui://` and
-`text/html;profile=mcp-app`. The current host contract is:
+For a [tool and MCP App resource](https://modelcontextprotocol.io/extensions/apps/build),
+set `_meta.ui.resourceUri` on the tool to the exact `ui://` URI served by the
+resource handler with MIME type `text/html;profile=mcp-app`. These limits
+apply to the [VS Code MCP Apps renderer](https://code.visualstudio.com/api/extension-guides/ai/mcp#mcp-apps).
 
 | Method or feature | Restriction | Evidence |
 | --- | --- | --- |
@@ -28,21 +41,26 @@ For VS Code MCP Apps, register the tool/resource pair with `ui://` and
 | Camera, microphone, geolocation | Not supported in this MCP Apps surface. | unsupported |
 | Network and embedded content | Sandboxed iframe; declare `connectDomains`, `resourceDomains`, and `frameDomains` in CSP metadata. | documented; conditional |
 
-These statements apply to MCP Apps in VS Code, not every browser or native
-extension webview. See the [VS Code MCP developer guide](https://code.visualstudio.com/api/extension-guides/ai/mcp).
+[VS Code canvases](https://code.visualstudio.com/docs/agents/run/canvases)
+are in preview. Enable `chat.canvases.enabled` before creating a **new**
+Copilot harness session. Initialize it with a first message when a model
+turn is authorized. Verify the extension on the host running the session.
 
-VS Code native canvases are a separate preview surface. Enable
-`chat.canvases.enabled` before creating a supported session. They require
-desktop, a supported local Copilot Agent Host session, and a canvas extension.
-They are excluded from Claude, Codex, extension-host Local, remote Agent Host,
-web/browser, and auxiliary-window hosting. The editor Canvas menu appears
-after the first message when available extensions are installed. Changing a
-model does not change the harness. See [harness and canvas requirements](https://code.visualstudio.com/docs/agents/run/agent-harnesses).
+- Locally hosted sessions support Chat view and the Agents window. The Agents
+  window also supports separate chat windows and remote Agent Hosts.
+- For a [remote Agent Host](https://code.visualstudio.com/docs/agents/run/canvases#use-canvases-on-a-remote-agent-host),
+  also check `workbench.browser.enableRemoteProxy` and the remote connection.
+- Claude, Codex and Local harnesses and browser clients lack this surface.
+  Offer a text summary or an independently opened artifact instead.
 
-The GitHub Copilot app supports plugin-bundled canvases in its side panel;
-terminal rendering needs separate evidence. See [app canvas extensions](https://docs.github.com/en/copilot/how-tos/github-copilot-app/working-with-canvas-extensions).
+The GitHub Copilot app can show plugin-bundled canvases in its side panel.
+Terminal rendering needs separate evidence.
 
 ## Empirical observations
+
+The October 24–25, 2026 Windows [UI study](capability-offerings.md) covered
+CLI 1.0.75 and 1.0.103. See the separate [CLI 1.0.114 package checks](plugin-capabilities.md#github-copilot-cli)
+for loader behavior. Those checks do not retest UI rendering.
 
 All probes used Windows and synthetic data with **zero model inference**.
 No Copilot allowance was consumed by a model request. The terminal
@@ -52,7 +70,7 @@ natural-language prompt was sent. Its `/usage` view reported zero messages.
 | Probe | Actual result | Evidence layer |
 | --- | --- | --- |
 | Existing CLI `--version` | `1.0.75`; its ACP `agentInfo.version` reported `1.0.73`. Preserve both values. | observed-working; installed CLI |
-| Task-local current CLI | Official npm Windows binary `1.0.103`; ACP also reported `1.0.103`. | observed-working; installed CLI |
+| Task-local CLI | Official npm Windows binary `1.0.103`; ACP also reported `1.0.103`. | observed-working; installed CLI |
 | ACP `initialize` on both builds | Protocol 1; image input advertised, audio false, embedded context true. | observed-working; protocol negotiation |
 | ACP `ui/show` on both builds | JSON-RPC `-32601`, method not found. This excludes that invented method only. | observed-working negative check; request rejected as expected |
 | CLI 1.0.103 extension `session.ui.confirm` | Real terminal Yes/No/Other dialog; accepting Yes returned `true`. | observed-working; actual terminal UI |
@@ -75,7 +93,7 @@ does not grant app-document access; canvas capability is not painted HTML.
 The observed `extensions:false` flag did not prevent this extension from
 loading; do not interpret it as an empty extension inventory.
 
-Fresh October 25 checks pass 11 inventory commands, 15 real SDK callback cases,
+The October 25 checks passed 11 inventory commands, 15 real SDK callback cases,
 two ACP cases and eight ordinary VS Code extension-host checks, with zero model
 prompts and zero requests at the SDK provider guard.
 In that SDK consumer, confirmation accept returns `true`, while decline and
@@ -96,7 +114,7 @@ The user then chose to continue without sign-in; actual MCP App/canvas
 acceptance remains untested. Task profile arguments also
 did not prevent VS Code's automatic shared-storage write outside that profile.
 
-A new exact-CS1/English probe passed 24 checks over real MCP stdio and an
+An exact-CS1/English probe passed 24 checks over real MCP stdio and an
 offline synthetic browser, including valid/invalid/recovery state, context
 without a model message, sandbox denial, keyboard focus and three viewport
 widths. This validates that fixture, not its delivery inside Copilot Chat.
@@ -106,7 +124,10 @@ widths. This validates that fixture, not its delivery inside Copilot Chat.
 ### `copilot-ui-cli-forms`
 
 - Trigger/input: a terminal plugin needs confirmation, a choice, or short text.
-- Rule: load a trusted experimental JavaScript extension and use the negotiated
+- Rule: for a standalone extension, place `extension.mjs`, `extension.cjs` or
+  `extension.js` under `.github/extensions/NAME/` (project) or
+  `~/.copilot/extensions/NAME/` (user). In a trusted test session, check
+  `--experimental` support before enabling it. Use the negotiated
   `session.ui` methods only when `capabilities.ui.elicitation` is true. Return
   typed results from the requested field names. Treat `false` and `null`
   explicitly; cancellation is not acceptance.
@@ -127,8 +148,10 @@ widths. This validates that fixture, not its delivery inside Copilot Chat.
 ### `copilot-ui-vscode-webview`
 
 - Trigger/input: a full VS Code extension owns an editor-side HTML panel.
-- Rule: use the VS Code extension/webview bridge, explicit script permission,
-  and narrow CSP. Keep privileged actions in extension code and validate every
+- Rule: restrict `localResourceRoots`, keep scripts disabled unless required and
+  use a narrow CSP. For interactive panels set `enableScripts: true`, call
+  `acquireVsCodeApi()` once and use its `postMessage` bridge.
+  Keep privileged actions in extension code and validate every
   incoming message. A VS Code extension is a separate installation surface.
 - Fallback/check: test disabled/enabled scripts and CSP denial. Check the top
   application boundary, not only the immediate iframe wrapper. Close the panel

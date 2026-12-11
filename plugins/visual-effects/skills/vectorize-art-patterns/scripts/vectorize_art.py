@@ -312,16 +312,21 @@ def validate_rights(
             raise VectorizeError(
                 f"Cannot read source manifest {source_manifest}: {exc}"
             ) from exc
-        if payload.get("schema_version") != 1 or not isinstance(
+        if not isinstance(payload, dict) or payload.get("schema_version") != 1 or not isinstance(
             payload.get("assets"), list
         ):
             raise VectorizeError("Unsupported or malformed source manifest")
-        record = next(
-            (item for item in payload["assets"] if item.get("id") == source_id),
-            None,
-        )
-        if not record:
+        matches = [
+            item for item in payload["assets"]
+            if isinstance(item, dict) and item.get("id") == source_id
+        ]
+        if not matches:
             raise VectorizeError(f"Source ID not found in manifest: {source_id}")
+        if len(matches) != 1:
+            raise VectorizeError(f"Ambiguous source ID in manifest: {source_id}")
+        record = matches[0]
+        if record.get("restrictions"):
+            raise VectorizeError(f"Manifest lists restrictions for {source_id}")
         license_name = str(record.get("license") or "")
         if "-ND" in license_name.upper() or "-NC" in license_name.upper():
             raise VectorizeError(
@@ -393,7 +398,6 @@ def load_image(
 ) -> tuple[np.ndarray, tuple[int, int]]:
     try:
         with Image.open(path) as raw:
-            raw.load()
             source_size = raw.size
             if (
                 source_size[0] <= 0
@@ -403,6 +407,7 @@ def load_image(
                 raise VectorizeError(
                     f"Unsafe input dimensions: {source_size[0]}x{source_size[1]}"
                 )
+            raw.load()
             image = ImageOps.exif_transpose(raw).convert("RGBA")
     except VectorizeError:
         raise
@@ -924,7 +929,22 @@ def render_svg(
     )
 
 
+def check_output_paths(args: argparse.Namespace) -> None:
+    """Protect the original image and provenance before either backend writes."""
+    protected = {args.input.resolve(), DEFAULT_COLORSET_CONTRACT.resolve()}
+    if args.source_manifest:
+        protected.add(args.source_manifest.resolve())
+    for path in (args.output, args.report):
+        if path is None:
+            continue
+        resolved = path.resolve()
+        if resolved in protected:
+            raise VectorizeError(f"Choose a distinct output path to avoid overwriting {resolved}")
+        protected.add(resolved)
+
+
 def vectorize(args: argparse.Namespace) -> dict[str, Any]:
+    check_output_paths(args)
     input_path = args.input.resolve()
     output_path = args.output.resolve()
     if not input_path.is_file():
@@ -942,9 +962,9 @@ def vectorize(args: argparse.Namespace) -> dict[str, Any]:
         raise VectorizeError("--detail must be between 0 and 1")
     if not 4 <= args.max_dimension <= 2400:
         raise VectorizeError("--max-dimension must be between 4 and 2400")
-    if args.min_area <= 0:
+    if not math.isfinite(args.min_area) or args.min_area <= 0:
         raise VectorizeError("--min-area must be positive")
-    if args.outline < 0 or args.outline > 8:
+    if not 0 <= args.outline <= 8:
         raise VectorizeError("--outline must be between 0 and 8")
     if args.variation_seed < 0 or args.variation_seed > 2_147_483_647:
         raise VectorizeError("--variation-seed must be between 0 and 2147483647")

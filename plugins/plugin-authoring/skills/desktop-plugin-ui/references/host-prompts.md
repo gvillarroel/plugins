@@ -1,16 +1,30 @@
 # Host-owned forms and native render sites
 
-Snapshot: 2026-10-24. These mechanisms are separate from an HTML form inside an
+The 2026-10-24 probes distinguish host prompts from an HTML form inside an
 MCP App, an MCPB settings form, and a native custom Pane. Their availability
 must be established for the named host surface.
+
+## Protocol and host
+
+- For [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation),
+  read elicitation capabilities on the current request. Return
+  `elicitation/create` inside an `InputRequiredResult`. For
+  [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation)
+  check the initialization handshake before sending a server request.
+- [OpenAI-registered servers](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#openai-form-elicitation)
+  require MCP 2026-07-28 or later with [multi-round-trip requests](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr)
+  for forms. Direct connections can support legacy forms. The
+  [Codex app-server callback](codex-limits.md#codex-ui-form-negotiation)
+  has its own capability flag. A missing capability can justify a simpler
+  question. Honor a decline or cancellation.
 
 ## claude-ui-host-elicitation
 
 - **Trigger/input:** A running server operation needs additional structured
   user input, or a separate external interaction. Input is a supported form
   schema or a URL with a clear purpose and server identity.
-- **Rule:** Inspect the MCP client's negotiated `elicitation` modes before
-  sending `elicitation/create`. Form mode uses a restricted flat schema and
+- **Rule:** Check the client's advertised `elicitation` modes and the
+  protocol revision above. Form mode uses a restricted flat schema and
   host-rendered input; URL mode directs the user to a separate destination.
   Handle `accept`, `decline`, and `cancel`. Do not request passwords, API keys,
   tokens, or payment credentials through form mode; the specification requires

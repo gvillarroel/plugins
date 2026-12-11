@@ -125,6 +125,36 @@ class ConsolidatorTests(unittest.TestCase):
             text = (output / "efficiency-frontier.svg").read_text(encoding="utf-8")
             self.assertIn("Direct labels identify frontier points and the baseline", text)
             self.assertIn("stroke: none", text)
+            for name in OUTPUT_FILES:
+                if name.endswith(".svg"):
+                    root_svg = ET.parse(output / name).getroot()
+                    for panel in root_svg.findall(".//{http://www.w3.org/2000/svg}rect[@class='panel']"):
+                        bottom = float(panel.get("y")) + float(panel.get("height"))
+                        self.assertLess(bottom, float(root_svg.get("height")) - 34, name)
+
+    def test_signed_reward_bars_extend_from_the_same_zero(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = report()
+            source["jobs"].append(report("candidate")["jobs"][0])
+            source["jobs"][0]["summary"]["reward"] = metric(2, -1.0)
+            path = root / "final-report.json"
+            write_json(path, source)
+            result = self.run_cli([path], root / "comparison")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            svg = ET.parse(root / "comparison" / "quality-comparison.svg").getroot()
+            bars = [
+                rect for rect in svg.iter("{http://www.w3.org/2000/svg}rect")
+                if rect.get("height") == "24" and float(rect.get("x")) >= 752
+                and rect.get("fill") != "#e7e7e7"
+            ]
+            self.assertEqual(len(bars), 2)
+            negative, positive = bars
+            self.assertGreater(float(negative.get("width")), 0)
+            self.assertEqual(negative.get("width"), positive.get("width"))
+            self.assertEqual(
+                float(negative.get("x")) + float(negative.get("width")), float(positive.get("x"))
+            )
 
     def test_category_capacity_rejects_reports_beyond_the_supported_run_limit(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -237,6 +267,48 @@ class ConsolidatorTests(unittest.TestCase):
             trial["tokens"]["cachedInput"] = 1000
         mutations.append(("cached", cached, "cached input exceeds total input tokens"))
 
+        hidden_overage = report()
+        hidden_overage["jobs"][0]["trials"][0]["tokens"]["cachedInput"] = 101
+        mutations.append(("masked-cache", hidden_overage, "trials[0].tokens cached input exceeds"))
+
+        partial_overage = copy.deepcopy(hidden_overage)
+        del partial_overage["jobs"][0]["trials"][1]["tokens"]
+        mutations.append(("partial-cache", partial_overage, "trials[0].tokens cached input exceeds"))
+
+        balanced = report()
+        balanced["jobs"][0]["trials"][0]["tokens"]["total"] += 1
+        balanced["jobs"][0]["trials"][1]["tokens"]["total"] -= 1
+        mutations.append(("offsetting-errors", balanced, "trials[0].tokens total tokens must equal"))
+
+        fractional = report()
+        fractional["jobs"][0]["trials"][1]["tokens"]["reasoning"] = 0.5
+        mutations.append(("fractional", fractional, "tokens.reasoning must be an integer"))
+
+        incomplete = report()
+        incomplete["jobs"][0]["summary"]["requestedTrials"] += 1
+        mutations.append(("missing-trials", incomplete, "marked complete with missing requested trials"))
+
+        repeated = report()
+        for trial in repeated["jobs"][0]["trials"]:
+            trial["id"] = "SEALED-TRIAL-ID"
+        mutations.append(("duplicate-trial", repeated, "duplicate trial identity"))
+
+        duplicate_job = report()
+        renamed = copy.deepcopy(duplicate_job["jobs"][0])
+        renamed["label"] = "renamed"
+        duplicate_job["jobs"].append(renamed)
+        mutations.append(("duplicate-job", duplicate_job, "duplicate job identities"))
+
+        threshold = report()
+        threshold["passThreshold"] = 1.0
+        threshold["jobs"][0]["trials"][0].update(passed=True, reward=0.9)
+        mutations.append(("threshold", threshold, "outcome disagrees with passThreshold"))
+
+        outcomes = report()
+        for trial in outcomes["jobs"][0]["trials"]:
+            trial.update(passed=True)
+        mutations.append(("outcomes", outcomes, "passedTrials disagrees"))
+
         total = report()
         total["jobs"][0]["summary"]["totalTokens"] = metric(2, 362.0)
         mutations.append(("total", total, "total tokens must equal input plus output"))
@@ -284,7 +356,25 @@ class ConsolidatorTests(unittest.TestCase):
                     result = self.run_cli([report_path], root / f"output-{case}")
                     self.assertEqual(result.returncode, 2, result.stdout)
                     self.assertIn(expected_error, result.stderr)
+                    self.assertNotIn("SEALED-", result.stderr)
                     self.assertFalse((root / f"output-{case}").exists())
+
+    def test_compact_and_native_rows_remain_compatible(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            compact = report("compact")
+            del compact["jobs"][0]["trials"]
+            native = report("native")
+            native["passThreshold"] = 1
+            trials = native["jobs"][0]["trials"]
+            trials[0].update(id="SEALED-a", reward=1, passed=True, error=None)
+            trials[1].update(id="SEALED-b", reward=0, passed=False, error=None)
+            write_json(root / "compact.json", compact)
+            write_json(root / "native.json", native)
+            result = self.run_cli([root / "compact.json", root / "native.json"], root / "comparison")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for name in OUTPUT_FILES:
+                self.assertNotIn(b"SEALED-", (root / "comparison" / name).read_bytes())
 
     def test_partial_aggregate_totals_are_labeled_with_coverage(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

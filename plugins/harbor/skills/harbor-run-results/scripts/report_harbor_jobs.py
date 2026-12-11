@@ -78,7 +78,13 @@ def validate_native_numbers(value: Any, location: str) -> None:
 def duration_ms(timing: TimingInfo | None) -> float | None:
     if timing is None or timing.started_at is None or timing.finished_at is None:
         return None
-    return (timing.finished_at - timing.started_at).total_seconds() * 1000
+    try:
+        elapsed = (timing.finished_at - timing.started_at).total_seconds() * 1000
+    except TypeError as error:
+        raise ValueError("Agent execution timestamps must use compatible timezones.") from error
+    if elapsed < 0:
+        raise ValueError("Agent execution finished before it started.")
+    return elapsed
 
 
 def agent_duration_ms(trial: TrialResult) -> float | None:
@@ -139,6 +145,10 @@ def trial_record(
     ):
         if value is not None:
             finite_number(value, f"{result_path}: {name}")
+            if value < 0:
+                raise ValueError(f"{result_path}: {name} cannot be negative.")
+    if n_input is not None and n_cache is not None and n_cache > n_input:
+        raise ValueError(f"{result_path}: cached input exceeds total input tokens.")
     total_tokens = (
         n_input + n_output if n_input is not None and n_output is not None else None
     )
@@ -398,18 +408,18 @@ def canonical_lock(raw_lock: dict[str, Any]) -> dict[str, Any]:
     return value
 
 
-def fairness_signature(job: dict[str, Any]) -> dict[str, Any]:
-    cells: dict[tuple[str, str, str], dict[str, Any]] = {}
-    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
-    for trial in job["trials"]:
-        grouped[(trial["taskName"], trial["agent"], trial["model"])].append(trial)
-    for key, records in grouped.items():
-        cells[key] = {
-            "attempts": len(records),
-            "checksums": sorted({record["taskChecksum"] for record in records}),
-            "agentVersions": sorted({record["agentVersion"] for record in records}),
-        }
-    return {"cells": {"|".join(key): value for key, value in sorted(cells.items())}}
+def fairness_signature(job: dict[str, Any]) -> Counter[tuple[Any, ...]]:
+    """Count each exact task and runtime pairing, independent of trial order."""
+    return Counter(
+        (
+            trial["taskName"],
+            trial["taskChecksum"],
+            trial["agent"],
+            trial["agentVersion"],
+            trial["model"],
+        )
+        for trial in job["trials"]
+    )
 
 
 def validate_comparison(jobs: list[dict[str, Any]]) -> dict[str, Any]:

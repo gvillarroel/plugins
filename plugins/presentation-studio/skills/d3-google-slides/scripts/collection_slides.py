@@ -16,6 +16,7 @@ import json
 import math
 import re
 import sys
+from contextlib import ExitStack
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import groupby
@@ -24,7 +25,7 @@ from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True
 
-from PIL import Image, ImageChops, ImageFont
+from PIL import Image, ImageChops, ImageFont, ImageOps
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 from pptx import Presentation
 from pptx.dml.color import RGBColor
@@ -322,7 +323,8 @@ def raster_frame(case: Case) -> bytes:
                     break
                 time -= duration
         result = io.BytesIO()
-        source.convert("RGBA").save(result, format="PNG")
+        # PPTX readers do not consistently apply camera orientation metadata.
+        ImageOps.exif_transpose(source).convert("RGBA").save(result, format="PNG")
         return result.getvalue()
 
 
@@ -368,10 +370,17 @@ def build_collection(args) -> dict:
         volumes.append({"file": name, "slides": len(deck.slides)})
         deck = None
 
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(**_launch_options(playwright, args.browser))
-        context = browser.new_context(viewport={"width": 1600, "height": 1000},
-                                      device_scale_factor=args.scale, service_workers="block")
+    needs_browser = cases is None or any(
+        case.source is not None and case.source.suffix.lower() not in RASTER_TYPES for case in cases
+    )
+    with ExitStack() as stack:
+        if needs_browser:
+            playwright = stack.enter_context(sync_playwright())
+            browser = playwright.chromium.launch(**_launch_options(playwright, args.browser))
+            stack.callback(browser.close)
+            context = browser.new_context(viewport={"width": 1600, "height": 1000},
+                                          device_scale_factor=args.scale, service_workers="block")
+            stack.callback(context.close)
         if cases is None:
             source = args.source.resolve()
             page = context.new_page()
@@ -410,8 +419,6 @@ def build_collection(args) -> dict:
                 guard.check()
                 blocked_fonts.update(guard.blocked_fonts)
                 page.close()
-        context.close()
-        browser.close()
     save()
     return {"schemaVersion": 1, "count": len(results), "volumes": volumes,
             "blockedDecorativeFonts": sorted(blocked_fonts), "items": results}

@@ -31,14 +31,33 @@ def product_and_placement(spec: dict[str, Any], product_key: str, placement_key:
 
 
 def alpha_stats(image: Image.Image) -> dict[str, Any]:
-    if "A" not in image.getbands():
+    if "A" in image.getbands():
+        alpha = image.getchannel("A")
+    elif "transparency" in image.info:
+        # A PNG tRNS chunk can define a transparent color or per-palette alpha.
+        alpha = image.convert("RGBA").getchannel("A")
+    else:
         return {"has_alpha": False, "bbox": None, "min": 255, "max": 255}
-    alpha = image.getchannel("A")
     extrema = alpha.getextrema()
     return {"has_alpha": True, "bbox": alpha.getbbox(), "min": extrema[0], "max": extrema[1]}
 
 
-def main() -> int:
+def inspect_image(path: Path) -> dict[str, Any]:
+    with Image.open(path) as image:
+        if image.format == "PNG":
+            image.verify()
+    # Pillow requires reopening after verify. Decode even for RGB files without alpha.
+    with Image.open(path) as image:
+        image.load()
+        return {
+            "format": image.format,
+            "mode": image.mode,
+            "size": list(image.size),
+            "alpha": alpha_stats(image),
+        }
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spec", type=Path, default=DEFAULT_SPEC)
     parser.add_argument("--product-key", required=True)
@@ -46,7 +65,7 @@ def main() -> int:
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--json", action="store_true", help="Emit only JSON.")
     parser.add_argument("--no-fail", action="store_true", help="Always return exit code 0.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     spec = load_json(args.spec)
     _, placement = product_and_placement(spec, args.product_key, args.placement)
@@ -55,51 +74,43 @@ def main() -> int:
     issues: list[str] = []
     warnings: list[str] = []
 
-    if not args.image.exists():
+    report = {
+        "image": str(args.image),
+        "product_key": args.product_key,
+        "placement": args.placement,
+        "required_min_size": [required["width"], required["height"]],
+        "expected_transparent": expect_transparent,
+        "issues": issues,
+        "warnings": warnings,
+    }
+    try:
+        image = inspect_image(args.image)
+    except FileNotFoundError:
         issues.append("image file does not exist")
-        report = {"image": str(args.image), "ok": False, "issues": issues, "warnings": warnings}
-        print(json.dumps(report, indent=2))
-        return 0 if args.no_fail else 1
-
-    with Image.open(args.image) as image:
-        stats = alpha_stats(image)
-        report = {
-            "image": str(args.image),
-            "format": image.format,
-            "mode": image.mode,
-            "size": list(image.size),
-            "product_key": args.product_key,
-            "placement": args.placement,
-            "required_min_size": [required["width"], required["height"]],
-            "expected_transparent": expect_transparent,
-            "alpha": stats,
-            "issues": issues,
-            "warnings": warnings
-        }
-
-        if image.format != "PNG":
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+        issues.append(f"cannot decode image: {exc}")
+    else:
+        report.update(image)
+        stats = image["alpha"]
+        if image["format"] != "PNG":
             issues.append("image is not a PNG")
-        if image.size[0] < int(required["width"]) or image.size[1] < int(required["height"]):
+        if image["size"][0] < int(required["width"]) or image["size"][1] < int(required["height"]):
             issues.append("image dimensions are smaller than the Printify print area")
-        if expect_transparent:
+        if stats["has_alpha"] and stats["bbox"] is None:
+            issues.append("image has no visible non-transparent pixels")
+        elif expect_transparent:
             if not stats["has_alpha"]:
                 issues.append("transparent placement expects an alpha channel")
             elif stats["min"] >= 250:
                 issues.append("transparent placement has no meaningful transparent pixels")
-            if stats["bbox"] is None:
-                issues.append("image has no visible non-transparent pixels")
-        else:
-            if stats["has_alpha"] and stats["min"] < 255:
-                warnings.append("opaque placement includes transparent pixels; confirm this is intentional")
+        elif stats["has_alpha"] and stats["min"] < 255:
+            warnings.append("opaque placement includes transparent pixels; confirm this is intentional")
 
     report["ok"] = not issues
 
-    if args.json:
-        print(json.dumps(report, indent=2))
-    else:
-        print(json.dumps(report, indent=2))
-        if report["ok"]:
-            print("OK: asset meets the configured Printify placement checks.")
+    print(json.dumps(report, indent=2))
+    if not args.json and report["ok"]:
+        print("OK: asset meets the configured Printify placement checks.")
 
     if report["ok"] or args.no_fail:
         return 0

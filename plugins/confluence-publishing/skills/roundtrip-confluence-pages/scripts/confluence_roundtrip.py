@@ -1723,11 +1723,11 @@ def desired_state_contract(workspace: Path) -> dict[str, Any]:
         )
     storage = (workspace / STORAGE_NAME).read_text(encoding="utf-8")
     adf = load_json(workspace / ADF_NAME)
-    view = (workspace / VIEW_NAME).read_text(encoding="utf-8")
+    view = (workspace / VIEW_NAME).read_bytes()
     restrictions = load_json(workspace / RESTRICTIONS_NAME)
     immutable_evidence = {
         ADF_NAME: sha256_json(adf),
-        VIEW_NAME: sha256_text(view),
+        VIEW_NAME: sha256_bytes(view),
         RESTRICTIONS_NAME: sha256_json(restrictions),
     }
     extended_keys = ("properties", "operations")
@@ -2188,6 +2188,40 @@ def capture_ground_truth(workspace: Path, required_text: list[str] | None = None
     return gt
 
 
+def _download_target_state(
+    output: Path, client: ConfluenceClient, page_id: str
+) -> dict[Path, tuple[int, int, int, int]] | None:
+    """Identify a replaceable workspace and detect edits while downloading."""
+
+    _reject_symlink(output, "workspace output")
+    if not output.exists():
+        return None
+    _validate_replace_target(output)
+    if any(output.iterdir()):
+        manifest = load_json(output / MANIFEST_NAME)
+        page = manifest.get("page") if isinstance(manifest, dict) else None
+        if (
+            not isinstance(page, dict)
+            or manifest.get("schema_version") != SCHEMA_VERSION
+            or str(page.get("page_id")) != page_id
+            or not (output / STORAGE_NAME).is_file()
+        ):
+            raise ValidationError("overwrite requires a workspace for the same page")
+        validate_workspace_tenant(client, manifest)
+        if (_verification_dir(output) / OPERATION_LOCK_NAME).exists():
+            raise ConflictError("cannot overwrite a workspace with an active operation")
+    state = {}
+    pending = [output]
+    while pending:
+        path = pending.pop()
+        _reject_symlink(path, "workspace entry")
+        info = path.stat()
+        state[path.relative_to(output)] = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+        if path.is_dir():
+            pending.extend(path.iterdir())
+    return state
+
+
 def download_page(
     client: ConfluenceClient,
     page_id: str,
@@ -2205,6 +2239,9 @@ def download_page(
     if output.exists() and not overwrite:
         raise ValidationError(f"output already exists: {output}; pass --overwrite to replace it")
     _validate_replace_target(output)
+    previous = _download_target_state(output, client, page_id)
+    if previous is not None and not overwrite:
+        raise ConflictError("workspace appeared before download")
     output.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=f".{output.name}.download-", dir=output.parent))
     try:
@@ -2308,9 +2345,25 @@ def download_page(
         }
         write_json(stage / MANIFEST_NAME, manifest)
         capture_ground_truth(stage)
-        if output.exists():
-            shutil.rmtree(output)
-        stage.replace(output)
+        _reject_symlink(output, "workspace output")
+        if output.exists() != (previous is not None):
+            raise ConflictError("workspace appeared or disappeared during download")
+        if previous is None:
+            stage.replace(output)
+        else:
+            if _download_target_state(output, client, page_id) != previous:
+                raise ConflictError("workspace changed during download")
+            backup = output.with_name(f".{output.name}.previous-{uuid4().hex}")
+            output.rename(backup)
+            try:
+                if _download_target_state(backup, client, page_id) != previous:
+                    raise ConflictError("workspace changed during replacement")
+                stage.replace(output)
+            except BaseException:
+                if not output.exists():
+                    backup.rename(output)
+                raise
+            shutil.rmtree(backup)
         return {
             "status": "downloaded",
             "workspace": str(output),
@@ -2392,7 +2445,7 @@ def validate_workspace(workspace: Path) -> dict[str, Any]:
                 f"changing {key} is unsupported; download the page again instead of moving it"
             )
     adf = load_json(workspace / ADF_NAME)
-    view = (workspace / VIEW_NAME).read_text(encoding="utf-8")
+    view = (workspace / VIEW_NAME).read_bytes()
     restrictions = load_json(workspace / RESTRICTIONS_NAME)
     if not isinstance(restrictions, dict):
         raise ValidationError("page.restrictions.json must contain a JSON object")
@@ -2404,7 +2457,7 @@ def validate_workspace(workspace: Path) -> dict[str, Any]:
     restrictions_manifest = manifest.get("restrictions")
     if not isinstance(adf_manifest, dict) or adf_manifest.get("sha256") != sha256_json(adf):
         raise ValidationError("page.adf.json differs from its immutable manifest evidence")
-    if not isinstance(view_manifest, dict) or view_manifest.get("sha256") != sha256_text(view):
+    if not isinstance(view_manifest, dict) or view_manifest.get("sha256") != sha256_bytes(view):
         raise ValidationError("page.view.html differs from its immutable manifest evidence")
     if (
         not isinstance(restrictions_manifest, dict)
@@ -2538,7 +2591,7 @@ def _validate_replace_target(output: Path) -> None:
     """Refuse dangerous download targets before an overwrite."""
 
     protected = {Path(output.anchor).resolve(), Path.home().resolve(), Path.cwd().resolve()}
-    if output in protected or output.parent == output:
+    if any(output == path or output in path.parents for path in protected):
         raise ValidationError(f"refusing dangerous workspace output path: {output}")
     if output.exists() and not output.is_dir():
         raise ValidationError(f"workspace output exists and is not a directory: {output}")
@@ -3377,27 +3430,56 @@ def verify_workspace(
     if desired_digest is not None and desired_digest != current_desired_digest:
         raise ConflictError("workspace changed after the upload operation began")
     desired_digest = current_desired_digest
-    managed_journal: dict[str, Any] | None = None
-    if operation_id is None:
-        meta_for_plan = load_json(workspace / META_NAME)
-        managed_journal = _begin_operation(
-            workspace,
-            {
-                "page_id": str(meta_for_plan["page_id"]),
-                "desired_state_sha256": desired_digest,
-                "page_update": False,
-                "attachments": [],
-                "reconciled_attachments": [],
-            },
-            desired_digest=desired_digest,
-            sync_attachments=False,
-            sync_labels=False,
-            sync_content_state=False,
-        )
-        operation_id = str(managed_journal["operation_id"])
+    if operation_id is not None:
+        # The calling upload owns the journal and its terminal state.
+        return _verify_remote(client, workspace, operation_id, desired_digest)
+    meta_for_plan = load_json(workspace / META_NAME)
+    journal = _begin_operation(
+        workspace,
+        {
+            "page_id": str(meta_for_plan["page_id"]),
+            "desired_state_sha256": desired_digest,
+            "page_update": False,
+            "attachments": [],
+            "reconciled_attachments": [],
+        },
+        desired_digest=desired_digest,
+        sync_attachments=False,
+        sync_labels=False,
+        sync_content_state=False,
+    )
+    operation_id = str(journal["operation_id"])
+    try:
+        _set_journal_step(workspace, journal, "api-verification", "started")
+        report = _verify_remote(client, workspace, operation_id, desired_digest)
+        if report["status"] == "verified":
+            refresh_manifest(client, workspace, verified_report=report, operation_id=operation_id)
+    except BaseException as exc:
+        # Commit the failed step and terminal state together before releasing the lock.
+        journal["status"] = "verification-failed"
         _set_journal_step(
-            workspace, managed_journal, "api-verification", "started"
+            workspace, journal, "api-verification", "failed", {"error_type": type(exc).__name__}
         )
+        raise
+    if report["status"] == "verified":
+        journal["status"] = "api-verified"
+        journal["api_verified_at"] = report["verified_at"]
+        _set_journal_step(
+            workspace, journal, "api-verification", "verified", {"remote_version": report["remote_version"]}
+        )
+    else:
+        journal["status"] = "verification-failed"
+        _set_journal_step(
+            workspace, journal, "api-verification", "failed", {"report_status": report["status"]}
+        )
+    return report
+
+
+def _verify_remote(
+    client: ConfluenceClient, workspace: Path, operation_id: str, desired_digest: str
+) -> dict[str, Any]:
+    """Collect remote evidence without changing the caller's operation journal."""
+
     meta = load_json(workspace / META_NAME)
     page_id = str(meta["page_id"])
     local_storage = (workspace / STORAGE_NAME).read_text(encoding="utf-8")
@@ -3578,33 +3660,6 @@ def verify_workspace(
         "status": "verified" if all(item["passed"] for item in checks) else "failed",
     }
     write_json(verify_dir / REPORT_NAME, report)
-    if managed_journal is not None:
-        if report["status"] == "verified":
-            _set_journal_step(
-                workspace,
-                managed_journal,
-                "api-verification",
-                "verified",
-                {"remote_version": report["remote_version"]},
-            )
-            refresh_manifest(
-                client,
-                workspace,
-                verified_report=report,
-                operation_id=str(operation_id),
-            )
-            managed_journal["status"] = "api-verified"
-            managed_journal["api_verified_at"] = report["verified_at"]
-        else:
-            _set_journal_step(
-                workspace,
-                managed_journal,
-                "api-verification",
-                "failed",
-                {"report_status": report["status"]},
-            )
-            managed_journal["status"] = "verification-failed"
-        _write_journal(workspace, managed_journal)
     return report
 
 
@@ -4423,7 +4478,11 @@ def build_parser() -> argparse.ArgumentParser:
     download = commands.add_parser("download", help="Download a page workspace")
     download.add_argument("page_id")
     download.add_argument("output", type=Path)
-    download.add_argument("--overwrite", action="store_true")
+    download.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Replace an empty directory or an idle workspace for this page and tenant, discarding local edits",
+    )
     download.add_argument("--skip-attachments", action="store_true")
 
     validate = commands.add_parser("validate", help="Validate a local page workspace")

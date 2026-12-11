@@ -20,6 +20,7 @@ from pathlib import Path
 import sys
 import tempfile
 from typing import Any
+import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageDraw
 
@@ -275,6 +276,8 @@ def assert_variation_contract(workspace: Path, manifest: Path) -> dict[str, Any]
         ("--crop-scale", "0.2"),
         ("--flow-strength", "-1"),
         ("--flow-frequency", "0"),
+        ("--outline", "nan"),
+        ("--min-area", "inf"),
     ):
         output = workspace / f"invalid-{option[2:]}.svg"
         report = workspace / f"invalid-{option[2:]}.json"
@@ -330,6 +333,21 @@ def assert_asset_manifest_checks(workspace: Path, manifest: Path) -> None:
 
     tampered_manifest = workspace / "tampered-manifest.json"
     payload = json.loads(manifest.read_text(encoding="utf-8"))
+    entry = payload["assets"][0]
+    for entries in ([entry, entry], [{**entry, "restrictions": "Editorial use only"}]):
+        tampered_manifest.write_text(json.dumps({**payload, "assets": entries}), encoding="utf-8")
+        try:
+            vectorizer.validate_rights(
+                input_path=workspace / entry["filename"],
+                source_manifest=tampered_manifest,
+                source_id=entry["id"],
+                rights_basis=None,
+                source_url=None,
+            )
+        except vectorizer.VectorizeError:
+            continue
+        raise AssertionError("Ambiguous or restricted source accepted")
+
     payload["assets"][0]["sha256"] = "0" * 64
     tampered_manifest.write_text(
         json.dumps(payload, indent=2) + "\n",
@@ -395,6 +413,85 @@ def assert_user_owned_path(workspace: Path) -> None:
     validator.validate_against_args(validator.inspect_svg(output), validation_args)
 
 
+def assert_protected_paths(source: Path, manifest: Path, svg: Path) -> None:
+    report = svg.with_suffix(".json")
+    original = {path: path.read_bytes() for path in (source, manifest, svg, report)}
+    for target in (source, manifest, svg):
+        args = vectorizer.apply_mode_defaults(vectorizer.build_parser().parse_args([
+            str(source), str(svg), "--source-manifest", str(manifest),
+            "--source-id", "synthetic-organic-fixture", "--report", str(target),
+        ]))
+        try:
+            vectorizer.vectorize(args)
+        except vectorizer.VectorizeError as exc:
+            if "overwriting" not in str(exc):
+                raise
+        else:
+            raise AssertionError(f"Vectorizer overwrote {target}")
+    for target in (source, manifest):
+        try:
+            asset_validator.main([str(manifest), "--output-report", str(target)])
+        except asset_validator.AssetValidationError:
+            pass
+        else:
+            raise AssertionError(f"Asset validator overwrote {target}")
+    for target in (svg, report):
+        try:
+            validator.main([str(svg), "--report", str(report), "--output-report", str(target)])
+        except validator.ValidationError:
+            pass
+        else:
+            raise AssertionError(f"SVG validator overwrote {target}")
+    if any(path.read_bytes() != data for path, data in original.items()):
+        raise AssertionError("An output collision changed a protected file")
+
+
+def assert_svg_contract(svg: Path) -> None:
+    fixture = svg.with_name("changed.svg")
+    for attribute, value in (
+        ("viewBox", "0 0 20px 30"),
+        ("viewBox", "0 0 20 3e999"),
+        ("stroke-width", "Infinity"),
+        ("fill", "url(https://example.invalid/pattern.svg#x)"),
+        ("clip-path", "url(#missing)"),
+        ("onload", "run()"),
+    ):
+        doc = ET.parse(svg)
+        doc.getroot().set(attribute, value)
+        doc.write(fixture, encoding="utf-8")
+        try:
+            validator.inspect_svg(fixture)
+        except validator.ValidationError:
+            continue
+        raise AssertionError(f"Invalid {attribute} accepted: {value}")
+
+    doc = ET.parse(svg)
+    doc.getroot().find("{*}title").text = "Infinity series"
+    doc.write(fixture, encoding="utf-8")
+    validator.inspect_svg(fixture)
+    doc.getroot().find(".//{*}path").set("d", "M0 0L1e999 8Z")
+    doc.write(fixture, encoding="utf-8")
+    try:
+        validator.inspect_svg(fixture)
+    except validator.ValidationError:
+        pass
+    else:
+        raise AssertionError("Non-finite path coordinate accepted")
+
+    report = json.loads(svg.with_suffix(".json").read_text(encoding="utf-8"))
+    report_path = fixture.with_suffix(".json")
+    args = validator.build_parser().parse_args([str(svg), "--report", str(report_path)])
+    for field in ("input_sha256", "composition_sha256", "palette_contract_sha256"):
+        report_path.write_text(json.dumps({**report, field: "0" * 64}), encoding="utf-8")
+        try:
+            validator.validate_against_args(validator.inspect_svg(svg), args)
+        except validator.ValidationError as exc:
+            if field not in str(exc):
+                raise
+        else:
+            raise AssertionError(f"Tampered {field} was not rejected")
+
+
 def run_tests() -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="vectorize-art-patterns-") as temp:
         workspace = Path(temp)
@@ -444,6 +541,8 @@ def run_tests() -> dict[str, Any]:
         )
         if first.read_bytes() != second.read_bytes():
             raise RuntimeError("Identical vectorization inputs were not deterministic")
+        assert_protected_paths(source, manifest, first)
+        assert_svg_contract(first)
         assert_rejected_license(workspace, source)
         assert_asset_manifest_checks(workspace, manifest)
         assert_user_owned_path(workspace)
@@ -453,6 +552,8 @@ def run_tests() -> dict[str, Any]:
             "ok": True,
             "cases": results,
             "deterministic_repeat": True,
+            "protected_inputs": True,
+            "svg_contract": True,
             "no_derivatives_rejected": True,
             "tampered_asset_rejected": True,
             "noncommercial_rejected": True,

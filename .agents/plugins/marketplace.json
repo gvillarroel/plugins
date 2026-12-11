@@ -341,6 +341,18 @@
       "category": "Productivity"
     },
     {
+      "name": "ui-touch-test",
+      "source": {
+        "source": "local",
+        "path": "./plugins/ui-touch-test"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer tools"
+    },
+    {
       "name": "video-production",
       "source": {
         "source": "local",

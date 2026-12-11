@@ -68,9 +68,9 @@ separately; a composed tree alone does not establish visible coexistence.
 
 **Trigger/input:** A chart, diagram, or screenshot. Supply bounded SVG or validated image data and descriptive alternative text.
 
-**Rule:** Branch by surface: `Svg` on desktop/vscode; `Image` or documented `Raster` on terminal. Set meaningful `alt` and bounded dimensions. Cap SVG at 131,072 characters. Validate image encoding, dimensions, bytes, and whole-number generation counters. Use leaf constructors without children. Include a description and artifact route for essential graphics.
+**Rule** — Use `Svg` on Desktop Code and VS Code. Use `Image` or `Raster` in terminal. The [current element matrix](https://code.claude.com/docs/en/plugins/mods/interface) also allows `Image` in Desktop Code from 2.1.337. Check `/status` in the Code tab before opting in. Set meaningful `alt` and bounded dimensions. Cap SVG at 131,072 characters. Validate image encoding, dimensions, bytes, and whole-number generation counters. Use leaf constructors without children. Include a description and artifact route for essential graphics.
 
-**Failure/fallback:** A raw terminal `Svg` or desktop `Image` refuses the tree. Invalid PNG bytes, fractional generation, and oversized SVG also refuse it. Even an empty `children: []` is invalid on a raw SVG leaf. `isInteractive: true` is a scriptless SVG mode intended for hover/CSS/SMIL; it is not a JavaScript application container. Use a separately supported application or exported artifact when the visual needs full scripting.
+**Failure/fallback** — In 2.1.302, terminal `Svg` and Desktop `Image` each caused tree rejection. Invalid PNG bytes, fractional generation, and oversized SVG also failed. Even an empty `children: []` is invalid on a raw SVG leaf. `isInteractive: true` enables scriptless hover/CSS/SMIL on supported surfaces. Use a separately supported application or exported artifact when the visual needs full scripting.
 
 **Validate:** Mount valid previews and test unsupported surfaces, oversized/invalid input. Check real clipping, contrast, alternative text, hover, and animation separately.
 

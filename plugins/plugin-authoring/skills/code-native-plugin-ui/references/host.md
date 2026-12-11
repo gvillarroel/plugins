@@ -1,7 +1,8 @@
 # Native Claude Code surface boundaries
 
 Review current help, installed declarations, and the exact frontend before
-implementation. [Plugin overview](https://code.claude.com/docs/en/plugins),
+implementation. [Provider guide](provider.md),
+[plugin overview](https://code.claude.com/docs/en/plugins/overview),
 [native creation](https://code.claude.com/docs/en/plugins/mods/create),
 [elements](https://code.claude.com/docs/en/plugins/mods/reference#elements),
 [native tests](https://code.claude.com/docs/en/plugins/mods/test).
@@ -13,6 +14,9 @@ Desktop Code and VS Code accepted Svg and refused terminal Image/Raster.
 Client nodes and several props also differed across frontends. These are
 bounded engine observations, not current rendering guarantees or universal
 API exclusions. Use the installed host's type definitions and tests.
+In particular, the [current element table](https://code.claude.com/docs/en/plugins/mods/interface)
+adds Desktop `Image` from Claude Code 2.1.337. Check the Code tab's bundled
+version before using it.
 
 Use `.claude-plugin/plugin.json` for plugin metadata and `hooks/hooks.json`
 with a real hooks module for a Mod. Components stay at the plugin root.

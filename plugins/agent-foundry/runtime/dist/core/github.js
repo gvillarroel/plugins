@@ -101,6 +101,26 @@ function parseScalar(value, field, sourceLabel) {
         throw new InvalidSkillDocumentError(`${sourceLabel} skill has invalid ${field} frontmatter`);
     }
 }
+// Catalog descriptions are displayed and searched on one line. Read only the
+// indented block of a literal/folded scalar, never a later key or the skill body.
+function publicDescription(lines, sourceLabel) {
+    const descriptions = lines.filter((line) => line.startsWith("description:"));
+    if (descriptions.length > 1)
+        throw new InvalidSkillDocumentError(`${sourceLabel} skill must declare at most one top-level description`);
+    if (!descriptions.length)
+        return "";
+    const value = descriptions[0].slice("description:".length).trim();
+    if (!/^[|>](?:[+-]?[1-9]?|[1-9][+-])(?:\s+#.*)?$/.test(value))
+        return parseScalar(value, "description", sourceLabel).trim();
+    const parts = [];
+    for (const line of lines.slice(lines.indexOf(descriptions[0]) + 1)) {
+        if (line && !line.startsWith(" "))
+            break;
+        if (line.trim())
+            parts.push(line.trim());
+    }
+    return parts.join(" ");
+}
 /** Parses bounded public frontmatter and the private instruction body. */
 export function parseSkillDocument(raw, expectedName, sourceLabel = "GitHub") {
     const source = bytes(raw);
@@ -118,7 +138,8 @@ export function parseSkillDocument(raw, expectedName, sourceLabel = "GitHub") {
     const end = document.indexOf("\n---\n", 4);
     if (end < 0 || end > 4_096)
         throw new InvalidSkillDocumentError(`${sourceLabel} skill has invalid frontmatter`);
-    const names = document.slice(4, end).split("\n").filter((line) => line.startsWith("name:"));
+    const lines = document.slice(4, end).split("\n");
+    const names = lines.filter((line) => line.startsWith("name:"));
     if (names.length !== 1)
         throw new InvalidSkillDocumentError(`${sourceLabel} skill must declare exactly one top-level name`);
     const name = parseScalar(names[0].slice("name:".length).trim(), "name", sourceLabel);
@@ -126,12 +147,7 @@ export function parseSkillDocument(raw, expectedName, sourceLabel = "GitHub") {
         throw new InvalidSkillDocumentError(`${sourceLabel} skill has invalid name frontmatter`);
     if (expectedName !== undefined && name !== expectedName)
         throw new InvalidSkillDocumentError(`${sourceLabel} skill name does not match its canonical reference`);
-    const descriptions = document.slice(4, end).split("\n").filter((line) => line.startsWith("description:"));
-    if (descriptions.length > 1)
-        throw new InvalidSkillDocumentError(`${sourceLabel} skill must declare at most one top-level description`);
-    const description = descriptions.length
-        ? parseScalar(descriptions[0].slice("description:".length).trim(), "description", sourceLabel).trim()
-        : "";
+    const description = publicDescription(lines, sourceLabel);
     if (description.length > 1_000)
         throw new InvalidSkillDocumentError(`${sourceLabel} skill description exceeds 1000 characters`);
     const body = document.slice(end + 5).trim();

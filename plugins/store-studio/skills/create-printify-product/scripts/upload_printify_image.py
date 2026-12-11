@@ -12,6 +12,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from printify_paths import check_output
+
 
 API_URL = "https://api.printify.com/v1/uploads/images.json"
 
@@ -43,14 +45,15 @@ def post_json(payload: dict) -> dict:
         raise SystemExit(f"Printify upload failed: HTTP {error.code}\n{body_text}") from error
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--file", type=Path, help="Local image file to upload as base64.")
     source.add_argument("--url", help="Public image URL for Printify to fetch.")
     parser.add_argument("--file-name", help="Override file name in Printify.")
     parser.add_argument("--output", type=Path, help="Save upload response JSON.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    check_output(args.output, args.file)
 
     if args.url:
         payload = {"file_name": args.file_name or Path(args.url).name or "image.png", "url": args.url}

@@ -1,5 +1,9 @@
 # Verified plugin capabilities by harness
 
+Compare these build-specific results with [current provider references](providers.md)
+and [other clients](other-clients.md) before choosing a layout. Check the
+resolved component inventory even after a successful installation.
+
 These checks ran on Windows with the builds named below. The inventory
 checks used disposable profiles and synthetic packages. Skill discovery
 was checked without a model turn. Hook runs either used a lifecycle
@@ -156,8 +160,8 @@ invalid paths before installation.
   Both default and native-manifest `SessionStart` hooks executed.
   A catalog-level hook for the same event replaced both in the test.
 
-[Claude manifest path rules](https://code.claude.com/docs/en/plugins-reference#path-rules) ·
-[Marketplace entry and manifest composition](https://code.claude.com/docs/en/plugins-reference#marketplace-entries-and-the-manifest) ·
+[Claude manifest path rules](https://code.claude.com/docs/en/plugins/manifest-reference#path-rules) ·
+[Marketplace entry and manifest composition](https://code.claude.com/docs/en/plugins/manifest-reference#marketplace-entries-and-the-manifest) ·
 [Command-source contract](https://code.claude.com/docs/en/plugins/marketplace-reference#command-plugin-source)
 
 ## Codex

@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageOps
+
+from printify_paths import check_output
 
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -29,12 +32,15 @@ def resolve_repo_path(value: str | Path) -> Path:
 
 
 def parse_box(value: str) -> tuple[float, float, float, float]:
-    parts = [float(part.strip()) for part in value.split(",") if part.strip()]
-    if len(parts) != 4:
-        raise argparse.ArgumentTypeError("Expected box as x,y,width,height")
-    if any(part < 0 for part in parts) or parts[0] + parts[2] > 1 or parts[1] + parts[3] > 1:
-        raise argparse.ArgumentTypeError("Box values must be normalized and stay inside 0..1")
-    return tuple(parts)  # type: ignore[return-value]
+    try:
+        x, y, width, height = map(float, value.split(","))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Expected box as x,y,width,height") from exc
+    if not all(math.isfinite(part) for part in (x, y, width, height)) or not (
+        x >= 0 and y >= 0 and width > 0 and height > 0 and x + width <= 1 and y + height <= 1
+    ):
+        raise argparse.ArgumentTypeError("Box must have positive area and stay inside 0..1")
+    return x, y, width, height
 
 
 def fit_image(art: Image.Image, box_size: tuple[int, int], fit: str) -> Image.Image:
@@ -42,16 +48,11 @@ def fit_image(art: Image.Image, box_size: tuple[int, int], fit: str) -> Image.Im
     if art.width == 0 or art.height == 0:
         raise ValueError("Art image has invalid dimensions")
     if fit == "cover":
-        scale = max(box_w / art.width, box_h / art.height)
-    else:
-        scale = min(box_w / art.width, box_h / art.height)
-    new_size = (max(1, int(art.width * scale)), max(1, int(art.height * scale)))
-    resized = art.resize(new_size, Image.Resampling.LANCZOS)
-    if fit == "cover":
-        left = max(0, (resized.width - box_w) // 2)
-        top = max(0, (resized.height - box_h) // 2)
-        return resized.crop((left, top, left + box_w, top + box_h))
-    return resized
+        # Crop during resampling so extreme aspect ratios never need a huge intermediate.
+        return ImageOps.fit(art, box_size, method=Image.Resampling.LANCZOS)
+    scale = min(box_w / art.width, box_h / art.height)
+    new_size = (max(1, round(art.width * scale)), max(1, round(art.height * scale)))
+    return art.resize(new_size, Image.Resampling.LANCZOS)
 
 
 def apply_opacity(image: Image.Image, opacity: float) -> Image.Image:
@@ -63,7 +64,7 @@ def apply_opacity(image: Image.Image, opacity: float) -> Image.Image:
     return result
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--templates", type=Path, default=DEFAULT_TEMPLATES)
     parser.add_argument("--template-key", help="Preview template key from preview-templates.json.")
@@ -73,7 +74,9 @@ def main() -> int:
     parser.add_argument("--fit", choices=["contain", "cover"], default="contain", help="Use cover to crop full-wrap art into the visible mockup area.")
     parser.add_argument("--opacity", type=float, default=0.94)
     parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if not 0 <= args.opacity <= 1:
+        parser.error("--opacity must be between 0 and 1.")
 
     template: dict[str, Any] = {}
     if args.template_key:
@@ -87,19 +90,27 @@ def main() -> int:
         raise SystemExit("--reference-image is required when no template key is used.")
     reference_path = resolve_repo_path(reference_path)
     art_path = resolve_repo_path(args.art)
-    box = args.box or tuple(template.get("art_box", []))
-    if len(box) != 4:
-        raise SystemExit("--box is required when the template has no art_box.")
+    check_output(args.output, art_path, reference_path, args.templates)
+    box = args.box
+    if box is None:
+        try:
+            box = parse_box(",".join(map(str, template.get("art_box", []))))
+        except (TypeError, argparse.ArgumentTypeError) as exc:
+            parser.error(f"Provide --box or a valid template art_box. {exc}")
 
-    base = Image.open(reference_path).convert("RGBA")
-    art = Image.open(art_path).convert("RGBA")
-    x_frac, y_frac, w_frac, h_frac = [float(value) for value in box]
+    with Image.open(reference_path) as source:
+        base = ImageOps.exif_transpose(source).convert("RGBA")
+    x_frac, y_frac, w_frac, h_frac = box
     box_px = (
         int(base.width * x_frac),
         int(base.height * y_frac),
         int(base.width * w_frac),
         int(base.height * h_frac),
     )
+    if min(box_px[2:]) < 1:
+        parser.error("The selected box is smaller than one pixel at this reference size.")
+    with Image.open(art_path) as source:
+        art = source.convert("RGBA")
     fitted = apply_opacity(fit_image(art, (box_px[2], box_px[3]), args.fit), args.opacity)
     x = box_px[0] + (box_px[2] - fitted.width) // 2
     y = box_px[1] + (box_px[3] - fitted.height) // 2

@@ -124,7 +124,7 @@ python "$SKILL_DIR/scripts/render_printify_asset.py" \
   --placement front \
   --text "I don't need AI creating Slop Code" \
   --subtitle "I can do it by myself" \
-  --style vector-icon-text \
+  --style badge \
   --output shared/assets/examples/printify/bella-3001-front-example.png \
   --preview shared/assets/examples/printify/bella-3001-front-preview.png
 ```
@@ -197,12 +197,13 @@ python "$SKILL_DIR/scripts/build_printify_payload.py" \
   --output shared/assets/examples/printify/mug-11oz-payload-template.json
 ```
 
-Create the product after manual review:
+Check the creation request locally. This command is a dry run. Use `--post`
+only when the user has authorized creating the product in the selected shop.
 
 ```bash
 python "$SKILL_DIR/scripts/create_printify_product.py" \
   --payload shared/assets/examples/printify/mug-11oz-payload-template.json \
-  --output shared/assets/examples/printify/mug-11oz-create-response.json
+  --output shared/assets/examples/printify/mug-11oz-dry-run.json
 ```
 
 After POSTing a product, wait for `product.images` before downloading real mockups. In the verified Gildan 5000 API test, `images` was initially empty and later contained front/back/other mockups; front images were 1200x1200 JPEGs from `images-api.printify.com`.

@@ -13,6 +13,20 @@ from playwright.sync_api import sync_playwright
 import build_contract_artifact as builder
 
 
+class NumericContractTests(unittest.TestCase):
+    def test_ambiguous_categories_and_nonfinite_values_are_rejected(self):
+        for kind in ("bar", "lollipop"):
+            for items in [["A=NaN"], ["A=Infinity"], ["A=-1e400"], ["A=2", "A=3"], [" =1"]]:
+                with self.subTest(kind=kind, items=items), self.assertRaises(ValueError):
+                    args = builder.make_parser().parse_args([
+                        "--kind", kind, "--output", "chart.html", "--decision-output", "decision.json",
+                        "--title", "Chart", "--description", "Test", "--route", "chart",
+                        "--colorset", "colorset1", "--pattern-id", "test", "--svg-id", "chart",
+                        "--reason", "Invalid data", *(flag for item in items for flag in ("--item", item)),
+                    ])
+                    builder.build(args)
+
+
 class CompactDiagramTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -144,6 +158,35 @@ class CompactDiagramTests(unittest.TestCase):
         vb=page.locator("svg").get_attribute("viewBox")
         self.assertEqual(vb,"0 0 900 520")
         page.close()
+
+    def test_signed_categories_share_a_zero_baseline(self):
+        items = ["--item", "Loss=-3", "--item", "Flat=0", "--item", "Gain=6"]
+        page = self.render("bar", items)
+        loss, flat, gain = page.locator("rect.data-mark").evaluate_all(
+            "bars => bars.map(b => ({y:+b.getAttribute('y'), h:+b.getAttribute('height')}))")
+        self.assertGreater(loss["h"], 0)
+        self.assertEqual(flat["h"], 0)
+        self.assertAlmostEqual(gain["h"], 2 * loss["h"])
+        self.assertAlmostEqual(gain["y"] + gain["h"], flat["y"])
+        self.assertAlmostEqual(loss["y"], flat["y"])
+        page.close()
+        page = self.render("lollipop", items)
+        stems = page.locator("line.stem").evaluate_all(
+            "lines => lines.map(l => [+l.getAttribute('x1'), +l.getAttribute('x2')])")
+        zero = stems[1][0]
+        self.assertTrue(all(start == zero for start, end in stems))
+        self.assertLess(stems[0][1], zero)
+        self.assertEqual(stems[1][1], zero)
+        self.assertAlmostEqual(stems[2][1] - zero, 2 * (zero - stems[0][1]))
+        page.close()
+
+    def test_zero_data_does_not_invent_lengths(self):
+        for kind, selector, attr1, attr2 in [("bar", "rect.data-mark", "height", None),
+                                             ("lollipop", "line.stem", "x1", "x2")]:
+            page = self.render(kind, ["--item", "Flat=0"])
+            mark = page.locator(selector)
+            self.assertEqual(float(mark.get_attribute(attr1)), float(mark.get_attribute(attr2)) if attr2 else 0)
+            page.close()
 
     def test_single_and_two_node_networks(self):
         for flags in [

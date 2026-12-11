@@ -5,6 +5,11 @@ description: Creates, improves, packages, and validates MCP App interfaces for o
 
 # Claude Desktop Plugin UI
 
+Read [Anthropic's platform and connector guide](references/provider.md) first.
+Identify ordinary Chat, unified Chat and Cowork, or the Code tab. Choose an
+account plugin, a separate Desktop extension, or a remote connector according
+to what the target conversation can load.
+
 Start with the pending human decision. Read
 [micro-decisions.md](references/micro-decisions.md) for the default agent UI:
 one bounded question, only decision-relevant evidence, and a typed result
@@ -21,18 +26,16 @@ Apply its graph/chart recipes, host alternatives, state rules and pixel critique
 For coordinated investigations, dense matrices and reviewed actions, read
 [complex-workspaces.md](references/complex-workspaces.md).
 
-Build for ordinary Claude Desktop Chat. Identify Chat versus the Code tab
-before choosing a runtime. Use [host.md](references/host.md) for transport,
-packaging, current source links, and inherited evidence. Do not load a native
-Claude Code Mod to supply a Chat iframe.
+Use [host.md](references/host.md) for transport, Desktop installation and
+inherited evidence. Keep native Claude Code Mods out of the Chat iframe.
 
 1. Define one complete user task and choose useful text/tools first. Add an MCP
    App when inspection or interaction benefits from UI.
 2. Follow [mcp-apps.md](references/mcp-apps.md) for resources, the bridge, direct
    actions, and state. Keep host-dependent metadata in this adapter.
-3. Use local stdio for local-only Desktop work. Add MCPB only when an installer
-   or typed installation settings are requested. Test the release package
-   using the [fresh Desktop installation procedure](references/host.md#test-a-fresh-desktop-installation).
+3. Use local stdio for local-only Desktop work. For an installer or typed
+   settings, package an MCPB and [test a fresh installation](references/host.md#test-a-fresh-desktop-installation).
+   For remote work, check reachability, authentication and connector enablement.
 4. Apply [interaction-quality.md](references/interaction-quality.md), including
    English copy, Nielsen H1-H10, owned palettes, and host theme boundaries.
 5. Verify server, bridge, and browser behavior. Then verify actual Desktop

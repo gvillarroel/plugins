@@ -11,6 +11,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from printify_paths import check_output
+
 
 API_BASE = "https://api.printify.com"
 
@@ -41,13 +43,14 @@ def post_product(shop_id: str, payload: dict) -> dict:
         raise SystemExit(f"Printify create product failed: HTTP {error.code}\n{body}") from error
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--payload", type=Path, required=True)
     parser.add_argument("--shop-id", default=os.environ.get("PRINTIFY_SHOP_ID"))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--post", action="store_true", help="Actually POST to Printify. Default is dry-run.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    check_output(args.output, args.payload)
 
     if not args.payload.exists():
         raise SystemExit(f"Payload file does not exist: {args.payload}")

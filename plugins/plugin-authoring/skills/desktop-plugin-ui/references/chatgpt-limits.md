@@ -1,8 +1,8 @@
 # ChatGPT plugin UI limits
 
-Snapshot: October 24, 2026. Distinguish ChatGPT web, desktop, Work, mobile,
-Codex, and a standalone browser. A ChatGPT subscription authenticating Codex
-does not make Codex's renderer the ChatGPT renderer.
+Check the [OpenAI delivery route](providers.md#openai) first. Distinguish
+ChatGPT web, desktop, Work, mobile, Codex and a standalone browser. The
+observations below are from October 24, 2026.
 
 ## Contents
 
@@ -17,17 +17,18 @@ Use `_meta.ui.resourceUri`, a `ui://` HTML resource with
 `text/html;profile=mcp-app`, and the MCP Apps bridge. ChatGPT renders the
 component in an iframe. Keep data tools useful when no component renders;
 separate data processing from render tools to avoid unnecessary remounts.
-Detect optional `window.openai` functions before using them. Keep authoritative
-data on the server; widget state is not durable business storage.
+Use OpenAI MCP Extensions for extra surfaces. Feature-detect legacy
+`window.openai` methods only for remaining gaps. Keep authoritative data
+on the server.
 [OpenAI UI architecture](https://developers.openai.com/plugins/build/chatgpt-ui).
 
 ## Host extensions and restrictions
 
 | Area | Documented boundary |
 | --- | --- |
-| Placement | Inline, fullscreen and picture-in-picture exist; declare supported modes and negotiate actual availability. |
+| Placement | ChatGPT supports `inline` and `fullscreen`, excluding `pip`. Declare supported modes on resource contents in `_meta["openai/ui"].availableDisplayModes`. Static entrypoints open fullscreen. |
 | CSP | Separate `connectDomains`, `resourceDomains`, and `frameDomains`. Nested frames are denied by default; submission can require justification/review. |
-| Origin | A unique `_meta.ui.domain` is required when submitting UI; default sandbox is `https://web-sandbox.oaiusercontent.com`. Do not copy Claude's hash rule. |
+| Origin | Set `_meta.ui.domain` to the app origin for UI submission. Check the [remote origin migration](https://developers.openai.com/plugins/guides/widget-origin-migration) against the exact configured MCP endpoint. Direct Codex Desktop origins depend on registration. |
 | External navigation | Legacy `openai/widgetCSP.redirect_domains` remains needed for trusted `window.openai.openExternal` destinations. Standard CSP does not replace it. |
 | Data visibility | `content` and `structuredContent` reach model/component. Result `_meta` goes to component, hidden from the model; it is not an authorization system. |
 | Optional APIs | File selection/upload/download URLs, host modal, widget persistence and checkout require specific feature checks and eligibility. |
@@ -40,18 +41,19 @@ files does not follow from having iframe JavaScript.
 OpenAI extensions add sidebar apps, conversation panels, settings, file viewers,
 deep links, extended context/messages/forms, composer mentions and onboarding.
 These are explicit extension points, not unrestricted host DOM insertion.
-Composer mentions are desktop-only in the snapshot. Web extension rollout for
-Free/Go is described as coming soon; existing plugin functionality is separate.
-Extended forms can add thumbnail options, and OpenAI-registered MCP servers require
-multi-round-trip requests (MRTR).
-[Extension contract and rollout](https://developers.openai.com/plugins/build/extensions).
+The [extension specification](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md)
+lists composer mentions on Desktop and hosted Work on web. Its Desktop 26.1204
+matrix limits file entrypoints and WebMCP to Desktop. Check the current build.
+For [form elicitation](host-prompts.md#protocol-and-host), distinguish registered
+and direct MCP connections.
 
 ## Deployment and empirical boundary
 
-ChatGPT accepts a reachable public HTTPS MCP endpoint or Secure MCP Tunnel.
-Local stdio can be reached through an appropriately configured private tunnel;
-do not declare local stdio universally impossible. Refresh changed metadata and
-test in a new conversation. Account/workspace controls apply.
+For local threads, [desktop-only plugins](https://developers.openai.com/plugins/deploy/desktop-only)
+can bundle stdio servers. Public local MCP submissions require approved-partner
+access. Remote connections use public HTTPS or Secure MCP Tunnel. For public
+remote submission provide public HTTPS. Refresh changed metadata and test in
+a new conversation. Account and workspace controls apply.
 [Connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt).
 
 Private tunnels require a tunnel ID, runtime key, organization/workspace
@@ -109,8 +111,9 @@ platforms or workspaces. Treat uncompleted consent as pending, not refusal.
 ### `chatgpt-ui-private-deployment`
 
 - Trigger/input: private local tools need ChatGPT UI without public ingress.
-- Rule: use the documented Secure MCP Tunnel with correct associations and
-  runtime roles; keep keys out of commands, reports and screenshots.
+- Rule: for local Desktop threads test bundled stdio. For private remote
+  connections check Secure MCP Tunnel associations and runtime roles. Keep
+  keys out of commands, reports and screenshots.
 - Failure/check: verify client readiness and discovery, then one synthetic tool
   and actual widget. A missing role is an access gate, not an HTML limitation.
 

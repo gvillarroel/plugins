@@ -88,6 +88,17 @@ def test_matches_the_paged_reader_byte_for_byte_across_unicode_and_page_boundari
     assert len(answer["excerpt"]) <= 1440
 
 
+@pytest.mark.parametrize("gap", [1, 59, 60, 61, 119])
+def test_page_break_never_crops_context_available_within_the_cited_locator(gap):
+    quote = "conditional result"
+    lead = "x" * (16000 - gap - len(quote))
+    doc = Document([("target", lead + quote + "y" * 200)])
+    result = doc.read(quote)
+    assert result == doc.paged(quote, "target")
+    assert result["excerpt_offset"] == len(lead) - 120
+    assert result["excerpt"] == "x" * 120 + quote + "y" * 120
+
+
 @pytest.mark.parametrize("paragraphs,quote,locator,state", [
     ([("target","banana")],"ana","target","ambiguous_quotation"),
     ([("target","aaaaa")],"aaa","target","ambiguous_quotation"),

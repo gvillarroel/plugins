@@ -94,23 +94,30 @@ def _sha256_file(path: Path) -> str:
 
 
 def _tree_binding(root: Path) -> tuple[str, int]:
+    if root.is_symlink() or getattr(root, "is_junction", lambda: False)():
+        raise ExpertQueryError(f"Embedded knowledge root is a link: {root}")
     if not root.is_dir():
         raise ExpertQueryError(f"Embedded knowledge is absent: {root}")
     paths: list[Path] = []
     for path in root.rglob("*"):
-        if path.is_symlink():
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
             raise ExpertQueryError(f"Embedded knowledge contains a symlink: {path}")
         if path.is_file():
             paths.append(path)
     digest = hashlib.sha256()
     for path in sorted(paths, key=lambda item: item.relative_to(root).as_posix()):
         relative = path.relative_to(root).as_posix().encode("utf-8")
-        data = path.read_bytes()
+        size = path.stat().st_size
         digest.update(relative)
         digest.update(b"\0")
-        digest.update(str(len(data)).encode("ascii"))
+        digest.update(str(size).encode("ascii"))
         digest.update(b"\0")
-        digest.update(data)
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+                size -= len(chunk)
+        if size:
+            raise ExpertQueryError(f"File size changed while hashing: {path}")
         digest.update(b"\0")
     return digest.hexdigest(), len(paths)
 
@@ -200,14 +207,21 @@ def _safe_concept_path(record: Mapping[str, Any]) -> str:
     return raw
 
 
+def _jsonl_lines(path: Path, label: str) -> Iterator[str]:
+    """Read physical lines so Unicode separators inside JSON strings survive."""
+
+    try:
+        with path.open(encoding="utf-8") as handle:
+            yield from handle
+    except (OSError, UnicodeError) as exc:
+        raise ExpertQueryError(f"Cannot read {label}: {exc}") from exc
+
+
 @lru_cache(maxsize=1)
 def _records() -> tuple[dict[str, Any], ...]:
-    try:
-        lines = LEDGER_PATH.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeError) as exc:
-        raise ExpertQueryError(f"Cannot read embedded record ledger: {exc}") from exc
     rows: list[dict[str, Any]] = []
     identities: set[tuple[str, str]] = set()
+    lines = _jsonl_lines(LEDGER_PATH, "embedded record ledger")
     for line_number, line in enumerate(lines, start=1):
         if not line.strip():
             continue
@@ -409,6 +423,8 @@ def verify() -> dict[str, Any]:
         or not isinstance(profile_binding, dict)
     ):
         raise ExpertQueryError("Expert manifest lacks required bindings")
+    if knowledge.get("path") != "references/knowledge":
+        raise ExpertQueryError("Embedded knowledge path drift")
     expected_tree = knowledge.get("tree")
     if not isinstance(expected_tree, dict):
         raise ExpertQueryError("Expert manifest lacks a tree binding")
@@ -419,8 +435,14 @@ def verify() -> dict[str, Any]:
         or knowledge.get("record_count") != len(_records())
     ):
         raise ExpertQueryError("Embedded knowledge binding drift")
-    for key in ("skill_md", "guidance", "query_script", "agents_metadata"):
-        _verify_artifact(artifacts.get(key), label=key)
+    for key, expected_path in (
+        ("skill_md", "SKILL.md"),
+        ("guidance", "references/guidance.md"),
+        ("query_script", "scripts/query_expert_knowledge.py"),
+        ("agents_metadata", "agents/openai.yaml"),
+    ):
+        if _verify_artifact(artifacts.get(key), label=key) != expected_path:
+            raise ExpertQueryError(f"Artifact path drift: {key}")
     support = artifacts.get("query_support")
     if not isinstance(support, list) or len(support) != 1:
         raise ExpertQueryError("Expert must bind exactly one routing index")

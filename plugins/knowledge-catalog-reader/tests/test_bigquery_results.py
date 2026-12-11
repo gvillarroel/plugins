@@ -38,6 +38,37 @@ def test_all_pages_reconcile_with_the_uint64_row_total_and_stable_column_layout(
     assert asyncio.run(coro)==[{"name":x} for x in "abcd"] and len(calls)==2
 
 
+@pytest.mark.parametrize("kind,value", [
+    ("BOOL", 1), ("BOOLEAN", 0.0), ("INT64", True), ("INTEGER", 1.75),
+    ("INT64", "1_000"), ("INTEGER", str(2**63)), ("INT64", -2**63 - 1),
+])
+def test_invalid_scalars_cannot_change_editorial_flags_or_counts(kind, value):
+    schema = {"fields": [{"name": "value", "type": kind}]}
+    _, coro = read((200, page([value], schema=schema)))
+    with pytest.raises(ValueError, match="invalid"):
+        asyncio.run(coro)
+
+
+def test_nested_fields_preserve_int64_boundaries_nulls_and_boolean_values():
+    fields = [{"name": "revision", "type": "INT64"}, {"name": "signed", "type": "INTEGER"},
+              {"name": "flags", "type": "BOOL", "mode": "REPEATED"}]
+    schema = {"fields": [{"name": "entry", "type": "RECORD", "fields": fields}]}
+    row = {"f": [{"v": str(2**63 - 1)}, {"v": -2**63}, {"v": [{"v": "false"}, {"v": True}]}]}
+    _, coro = read((200, page([row, None], schema=schema)))
+    assert asyncio.run(coro) == [{"entry": {"revision": 2**63 - 1, "signed": -2**63,
+                                            "flags": [False, True]}}, {"entry": None}]
+
+
+@pytest.mark.parametrize("broken", [
+    {"schema": {"fields": []}}, {"schema": []}, {"rows": None}, {"rows": [{"f": [{}]}]},
+    {"rows": [{"f": None}]}, {"rows": "missing"}, {"schema": {"fields": "name"}},
+])
+def test_malformed_continuation_is_a_query_error_even_when_an_earlier_schema_exists(broken):
+    _, coro = read((200, page(["a"], pageToken="remaining")), (200, {**page(["b"]), **broken}))
+    with pytest.raises(ValueError, match="BigQuery"):
+        asyncio.run(coro)
+
+
 @pytest.mark.parametrize("last,match", [
     (page(["b"], totalRows="3"), "delivered 2 rows"),
     (page(["b"], totalRows="4"), "inconsistent totalRows"),

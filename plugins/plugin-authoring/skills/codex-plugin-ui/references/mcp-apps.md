@@ -28,8 +28,8 @@ to draw a form. A framework does not grant placement or host permissions.
   the view without another model turn. Test denied and malformed results.
 - State: rehydrate server-authoritative data after mount; retain local drafts
   across recoverable failures; distinguish durable storage from widget state.
-- Presentation: start inline and request other modes only through negotiated
-  capabilities. Test refusal and keep a usable inline or text route.
+- Render in the host's actual display mode. Request changes through negotiated
+  capabilities. Test refusal and keep a usable view or text route.
 - Isolation: declare only the required connect/resource/frame origins. Keep
   nested frames, device access, storage, files, and external navigation behind
   individual host contracts and checks.
@@ -41,11 +41,16 @@ filesystem APIs inside an iframe.
 
 ## Verification
 
-Start the declared command from an extracted/copied package outside the
-author's dependency tree. Require initialize, tools/list, tools/call, and
-resources/read through a real client. Reserve stdio stdout for protocol JSON.
-Check build metadata for unbundled imports rather than grepping bundled SDK
-strings. Then use [browser-validation.md](browser-validation.md) to render
+For local stdio, launch an extracted package outside the author's dependency
+tree, reserve stdout for protocol JSON and check build metadata for unbundled
+imports. For hosted MCP, test the registered endpoint with the intended
+authentication. Follow [MCP versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning).
+For MCP 2026-07-28 or later, send the version on each request and inspect
+`server/discover` for capabilities. For 2025-11-25 or earlier, complete
+`initialize`. Keep MCP transport distinct from the iframe's `ui/initialize`
+and any Codex app-server handshake. Test `tools/list`, `tools/call` and
+`resources/read` through a real client for the UI tool.
+Then use [browser-validation.md](browser-validation.md) to render
 the actual resource in a sandbox through a real standard bridge fixture.
 Check narrow/wide layouts, keyboard, cancellation, recovery, and direct-action
 dispatch. A standalone preview or fake `window.openai` object is insufficient.

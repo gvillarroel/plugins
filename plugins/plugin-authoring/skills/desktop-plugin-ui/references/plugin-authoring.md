@@ -4,7 +4,7 @@ Use this route when asked to create, extend or repair a plugin. Produce working
 source and a runnable local workflow; a capability comparison alone does not
 complete an authoring request. Snapshot: October 25, 2026. The architecture
 choices below are engineering recommendations; linked host contracts establish
-the package and API facts. Recheck the requested host's current contract.
+the package and API facts. Recheck the requested [provider contract](providers.md).
 
 For a shipping or repair task, use the [release workflow](release-verification.md)
 to exercise skill discovery, tool-to-resource binding and active-view routing.
@@ -97,14 +97,14 @@ Copy and adapt the tested starter described in
 event and real native tests prevent a self-consistent mock from hiding a broken
 host command. Keep the matching test contract when changing the sample data.
 
-Keep `.claude-plugin/plugin.json` as the plugin's metadata file when metadata is
-needed; keep components at the plugin root. A native Mod uses a hooks module,
+Keep components at the plugin root. For Mods, include the required
+`.claude-plugin/plugin.json` manifest. A native Mod uses a hooks module,
 not an HTML iframe. Build only the necessary component: a skill for model-led
 instructions, an explicitly invoked native command for deterministic behavior,
 or a pane for persistent interaction. The installed build's declarations and
 native tests determine which controls work on terminal, Desktop and VS Code.
-[Claude plugin overview](https://code.claude.com/docs/en/plugins),
-[manifest reference](https://code.claude.com/docs/en/plugins-reference).
+[Claude plugin overview](https://code.claude.com/docs/en/plugins/overview),
+[manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference).
 
 Validate with `claude plugin validate <plugin-dir> --strict --json` and
 `claude plugin test <plugin-dir>`. Use a task-owned folder with
@@ -155,8 +155,8 @@ change rather than claiming the packaged loader passed.
 1. Create sources, dependency metadata/locks, host adapter and exact requested
    output paths inside the authorized workspace. Include concise run, test and
    local loading instructions with the deliverable. Keep credentials external.
-2. Build or type-check, validate manifests and packaged paths, initialize the
-   protocol if used, and run the main action with synthetic data. Verify an
+2. Build or type-check, validate manifests and packaged paths, check the
+   [protocol revision](providers.md#standards) and run the main action with synthetic data. Verify an
    extracted/copied package can start without depending on the author's checkout.
 3. Exercise idle/loading/success/empty/error/cancel states as applicable. Test
    invalid input, repeated activation and a failed action followed by recovery.

@@ -11,6 +11,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from printify_paths import check_output
+
 
 DEFAULT_SPEC = Path(__file__).resolve().parents[1] / "references" / "product-specs.json"
 
@@ -56,7 +58,10 @@ def font(size: int, bold: bool = False, monospace: bool = False) -> ImageFont.Im
     for candidate in candidates:
         if candidate.exists():
             return ImageFont.truetype(str(candidate), size)
-    return ImageFont.load_default()
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:  # Pillow before 10.1
+        return ImageFont.load_default()
 
 
 def centered_text(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], text: str, typeface: ImageFont.ImageFont, fill: tuple[int, int, int, int]) -> None:
@@ -64,7 +69,13 @@ def centered_text(draw: ImageDraw.ImageDraw, box: tuple[int, int, int, int], tex
     bbox = draw.textbbox((0, 0), text, font=typeface)
     text_width = bbox[2] - bbox[0]
     text_height = bbox[3] - bbox[1]
-    x = left + (right - left - text_width) / 2
+    if hasattr(typeface, "font_variant") and (text_width > right - left or text_height > bottom - top):
+        scale = min((right - left) / max(1, text_width), (bottom - top) / max(1, text_height))
+        typeface = typeface.font_variant(size=max(1, int(typeface.size * scale)))
+        bbox = draw.textbbox((0, 0), text, font=typeface)
+        text_width = bbox[2] - bbox[0]
+        text_height = bbox[3] - bbox[1]
+    x = left + (right - left - text_width) / 2 - bbox[0]
     y = top + (bottom - top - text_height) / 2 - bbox[1]
     draw.text((x, y), text, font=typeface, fill=fill)
 
@@ -215,12 +226,12 @@ def save_preview(image: Image.Image, preview_path: Path, background: tuple[int, 
     preview.alpha_composite(image)
     if preview_width > 0 and preview.size[0] > preview_width:
         ratio = preview_width / preview.size[0]
-        preview = preview.resize((preview_width, int(preview.size[1] * ratio)), Image.Resampling.LANCZOS)
+        preview = preview.resize((preview_width, max(1, round(preview.size[1] * ratio))), Image.Resampling.LANCZOS)
     preview_path.parent.mkdir(parents=True, exist_ok=True)
     preview.save(preview_path, optimize=True)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spec", type=Path, default=DEFAULT_SPEC)
     parser.add_argument("--product-key", required=True)
@@ -237,7 +248,11 @@ def main() -> int:
     transparency = parser.add_mutually_exclusive_group()
     transparency.add_argument("--transparent", action="store_true")
     transparency.add_argument("--opaque", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    check_output(args.output, args.spec)
+    check_output(args.preview, args.spec, args.output)
+    if any(value is not None and value <= 0 for value in (args.width, args.height)):
+        parser.error("Canvas dimensions must be positive.")
 
     spec = load_json(args.spec)
     _, placement = product_and_placement(spec, args.product_key, args.placement)

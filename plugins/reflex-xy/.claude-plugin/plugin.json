@@ -1,6 +1,6 @@
 {
   "name": "reflex-xy",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Create interactive Python XY charts with a local MCP renderer and standalone HTML export.",
   "author": {
     "name": "gvillarroel"

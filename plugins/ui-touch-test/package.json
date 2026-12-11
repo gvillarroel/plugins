@@ -1,0 +1,12 @@
+{
+  "name": "ui-touch-test",
+  "version": "1.0.1",
+  "private": true,
+  "scripts": {
+    "build": "esbuild server.cjs --bundle --platform=node --format=cjs --target=node20 --outfile=runtime/stdio.cjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "esbuild": "0.28.2"
+  }
+}

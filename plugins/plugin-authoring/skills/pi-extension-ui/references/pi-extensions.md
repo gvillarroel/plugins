@@ -1,6 +1,7 @@
 # Build for the actual Pi mode
 
-Inherited baseline: Pi 1.4.0, Node 24.18.0, Windows, October 25, 2026.
+These examples target Pi 1.4.0 and Node 24.18.0 on Windows (October 25, 2026).
+See the [provider guide](provider.md) for current official references and migrations.
 Read installed help/types and matching release docs before using other versions
 only when that source access is allowed by the task.
 [Extensions](https://github.com/earendil-works/pi/blob/v1.4.0/packages/coding-agent/docs/extensions.md),
@@ -39,7 +40,8 @@ regular/fullscreen keyboard behavior and dispose resources on shutdown.
 | --- | --- |
 | `tui` | Native dialogs and supported custom terminal components. |
 | `rpc` | UI requests/responses need client callbacks and matching IDs; custom component factories do not paint. |
-| `json` / print | Accept explicit arguments and return useful text or structured output; no interactive dialog. |
+| `json` | Accept explicit arguments and inspect structured JSONL events. |
+| `print` | Pi owns stdout for the assistant's final text. Offer a human-readable stderr notice and use JSONL for automation. |
 
 `ctx.hasUI` is true in RPC. Use `ctx.mode === "tui"` for terminal factories.
 RPC `custom()` returns undefined and several layout methods are no-ops.
@@ -54,14 +56,16 @@ An in-memory variable resets with the runtime. Do not label it persistent.
 
 Preview with `pi -e ./view-mode.ts`. Project discovery can use
 `.pi/extensions/view-mode.ts` after normal trust resolution; avoid loading the
-same implementation twice. A package declares `pi.extensions` in package.json
-and uses host packages as peer dependencies. `pi install --local ./package`
-references local source; it does not copy it or install its dependencies.
+same implementation twice. A package can use the conventional `extensions/`
+directory or declare `pi.extensions` in package.json. Use host packages as
+peer dependencies. `pi install --local ./package` records a project-level
+reference to that local source. Its dependencies remain the author's responsibility.
 [Packages](https://github.com/earendil-works/pi/blob/v1.4.0/packages/coding-agent/docs/packages.md).
 
 Keep test state inside the workspace with task-local `PI_CODING_AGENT_DIR`.
 Load explicitly with `--offline --mode rpc --no-session --no-context-files
---no-extensions --no-skills --no-prompt-templates --no-themes --no-mcp -e
+--no-extensions --no-skills --no-prompt-templates --no-themes --no-mcp
+--no-tools --no-approve -e
 ./view-mode.ts`. On Windows spawn Node with the installed JS CLI entry rather
 than executing a PowerShell wrapper as a subprocess.
 
@@ -89,6 +93,15 @@ Historical RPC checks passed command discovery, selection, cancellation,
 argument recovery, and zero model turns. That does not establish actual TUI
 pixels, focus, resize, screen-reader behavior, or a custom RPC client's paint.
 
+On Pi 1.4.0, `pi.sendMessage` with `triggerTurn: false` produced a JSONL
+message event but left plain `--print` stdout empty. Pi redirected both
+`console.log` and `process.stdout.write` to stderr. The examples send a
+notice to stderr only for `ctx.mode === "print"`. With the same isolation flags
+above, replace `--mode rpc` with `--print` and append `"/view-mode detailed"`.
+Expect one `Output mode: detailed` line on stderr and empty stdout for this
+deterministic command. Repeat with `--mode json --print`
+and parse every line as JSON, including the message carrying that text.
+
 ## Reuse the real RPC checker
 
 Run `python <bundle>/scripts/check_rpc_command.py --extension view.ts
@@ -96,8 +109,9 @@ Run `python <bundle>/scripts/check_rpc_command.py --extension view.ts
 --expect-print "180 ms" --report rpc-review.json` for an authored deterministic
 command. Keep paths/output outside the read-only bundle. The checker uses the
 installed JS entry from the bundled runtime probe, disables ambient resources,
-and verifies real registration, matching dialog IDs, handled responses, exact
-notifications and inference-free JSON print. It does not read installed docs.
+and checks registration, matching selector IDs, handled responses, expected
+notification substrings and JSONL output without observed model turns.
+It does not read installed docs or check plain-text print output.
 
 Use a workspace-local steps array; adapt actual offered choices and expected
 text to the extension:

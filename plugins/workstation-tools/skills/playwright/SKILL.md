@@ -11,25 +11,13 @@ Treat this skill as CLI-first automation. Do not pivot to `@playwright/test` unl
 
 ## Prerequisite check (required)
 
-Before proposing commands, check whether `npx` is available (the wrapper depends on it):
+The wrapper uses an installed `playwright-cli` first and falls back to `npx`. Check the available launcher in the project's shell.
 
 ```bash
-command -v npx >/dev/null 2>&1
+command -v playwright-cli || command -v npx
 ```
 
-If it is not available, pause and ask the user to install Node.js/npm (which provides `npx`). Provide these steps verbatim:
-
-```bash
-# Verify Node/npm are installed
-node --version
-npm --version
-
-# If missing, install Node.js/npm, then:
-npm install -g @playwright/cli@latest
-playwright-cli --help
-```
-
-Once `npx` is present, proceed with the wrapper script. A global install of `playwright-cli` is optional.
+If neither is present, check the project's local `node_modules/.bin` or use the project's Node.js environment. A global install is optional.
 
 ## Skill path (set once)
 
@@ -120,10 +108,11 @@ bash "$PWCLI" snapshot
 
 ## Wrapper script
 
-The wrapper script uses `npx --package @playwright/cli playwright-cli` so the CLI can run without a global install:
+Check the active CLI and use a separate session for each independent browser task. An explicit `-s=name` or `--session name` takes precedence over `PLAYWRIGHT_CLI_SESSION`.
 
 ```bash
 bash "$PWCLI" --help
+bash "$PWCLI" -s=review snapshot
 ```
 
 Prefer the wrapper unless the repository already standardizes on a global install.

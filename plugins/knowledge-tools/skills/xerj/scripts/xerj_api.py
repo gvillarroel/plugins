@@ -8,10 +8,12 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -71,6 +73,18 @@ def read_body(path: Path | None) -> bytes | None:
     return json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
+def write_output(path: Path, data: bytes) -> None:
+    """Replace a prior result only after the complete response is on disk."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with handle:
+            handle.write(data)
+        os.replace(handle.name, path)
+    finally:
+        Path(handle.name).unlink(missing_ok=True)
+
+
 def request_json(
     base: str,
     method: str,
@@ -94,7 +108,7 @@ def request_json(
     except urllib.error.HTTPError as exc:
         # Server bodies and URLs can contain private text; keep errors minimal.
         raise ApiError(f"XERJ returned HTTP {exc.code}.", status=exc.code) from None
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
         raise ApiError("Cannot reach XERJ; check the node URL, TLS, and server logs.") from None
     if not raw.strip():
         return None
@@ -114,7 +128,7 @@ def wait_ready(base: str, *, seconds: float, timeout: float, auth: str | None) -
             health = request_json(
                 base, "GET", "/_cluster/health", auth=auth, timeout=min(timeout, remaining)
             )
-            if isinstance(health, dict) and health.get("status") in {"green", "yellow"}:
+            if isinstance(health, dict) and health.get("status") in ("green", "yellow"):
                 return health
         except ApiError as exc:
             if exc.status is not None and exc.status < 500 and exc.status != 429:
@@ -148,12 +162,11 @@ def main(argv: list[str] | None = None) -> int:
                 args.url, args.method, args.path, body=read_body(args.body_file),
                 auth=auth, timeout=args.timeout,
             )
-        rendered = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+        rendered = (json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
         if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(rendered, encoding="utf-8")
+            write_output(args.output, rendered)
         else:
-            sys.stdout.buffer.write(rendered.encode("utf-8"))
+            sys.stdout.buffer.write(rendered)
         return 0
     except (ApiError, ValueError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

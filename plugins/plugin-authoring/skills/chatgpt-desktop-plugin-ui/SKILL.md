@@ -5,6 +5,10 @@ description: Creates, packages, and validates ChatGPT Desktop plugin interfaces 
 
 # ChatGPT Desktop Plugin UI
 
+Read [OpenAI capabilities and sources](references/provider.md) first. Select
+the installation route and target thread, then check the relevant UI and
+distribution requirements against the actual build.
+
 Start with the pending human decision. Read
 [micro-decisions.md](references/micro-decisions.md) for the default agent UI:
 one bounded question, only decision-relevant evidence, and a typed result
@@ -31,8 +35,9 @@ ChatGPT web/mobile, and Desktop rendering claims scoped to their actual host.
 2. Use [portable-packaging.md](references/portable-packaging.md) for a local
    package and fresh extracted-runtime verification. A desktop-only local
    stdio route and a remote HTTPS/tunnel connection have different gates.
-3. Add optional OpenAI extensions only for the requested capability and feature
-   detect each method. Keep a usable standard/text route when absent.
+3. Check the OpenAI MCP Extensions specification for additional surfaces.
+   Feature-detect legacy `window.openai` methods only for remaining gaps.
+   Keep a usable standard or text route when an extension is absent.
 4. Apply [interaction-quality.md](references/interaction-quality.md), preserving
    native permissions, host theme, authored English copy, and owned palettes.
 5. For local Work, follow the [first-install and chat checks](references/host.md#first-install-in-work).

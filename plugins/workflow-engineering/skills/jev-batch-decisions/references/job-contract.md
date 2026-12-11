@@ -58,10 +58,11 @@ code change. A single request may contain many questions about one item and
 many independently located items. `max_questions` counts the expanded total.
 
 `max_requests` caps actual HTTP attempts across resumes, including retries and
-reduce stages. Planning refuses when map requests alone exceed it. Reduction
-size depends on actual decisions, so the plan's reduce bound is deliberately
-loose. A run can exhaust its cap during reduction; its report then remains
-failed. Set an adequate finite cap before running a large collection.
+reduce stages. Planning checks that the map requests plus the fewest possible
+reduce requests fit the cap and that full groups can finish within `max_levels`.
+The `reduce_call_lower_bound` assumes every group can accept up to `fan_in`
+children. Byte limits can force smaller groups, and retries also consume the
+cap. Inspect both bounds in `plan.json` before running a large collection.
 
 ## Inputs and output files
 

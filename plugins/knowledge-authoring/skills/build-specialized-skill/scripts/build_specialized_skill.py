@@ -25,6 +25,7 @@ from _specialized_skill import (
     SCHEMA_VERSION,
     SpecializedSkillError,
     normalize_text,
+    reject_link,
     sha256_file,
     tree_binding,
     validate_generated_skill,
@@ -113,8 +114,7 @@ def _assert_profile_questions_not_evaluation_only(questions: Path) -> None:
 def _copy_regular_tree(source: Path, target: Path) -> None:
     target.mkdir(parents=True)
     for path in source.rglob("*"):
-        if path.is_symlink():
-            raise SpecializedSkillError(f"Symlinks are not allowed: {path}")
+        reject_link(path)
         relative = path.relative_to(source)
         destination = target / relative
         if path.is_dir():
@@ -159,11 +159,11 @@ def _copy_query_support(
                 f"Query support must be a regular file: {source}"
             )
         name = source.name
-        if name in seen_names:
+        if name.casefold() in seen_names:
             raise SpecializedSkillError(
                 f"Duplicate or reserved query-support basename: {name}"
             )
-        seen_names.add(name)
+        seen_names.add(name.casefold())
         destination = scripts_root / name
         shutil.copyfile(source, destination)
         bindings.append(
@@ -398,7 +398,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 / "query_expert_knowledge.py"
             )
         )
-    query_support = [path.resolve() for path in args.query_support]
+    # Resolving here would hide symlinks from the regular-file check.
+    query_support = [path.absolute() for path in args.query_support]
     profile_questions = (
         args.profile_questions.resolve()
         if args.profile_questions is not None
@@ -406,6 +407,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     try:
         validate_skill_name(args.name)
+        for path in (args.knowledge, args.output, args.guidance, args.query_template, args.profile_questions):
+            if path is not None:
+                reject_link(path)
         profile_values = (
             args.profile_dataset_id,
             profile_questions,

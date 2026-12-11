@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import contextlib
+import http.client
 import io
 import json
 import os
@@ -22,6 +23,43 @@ from pathlib import Path
 from unittest.mock import patch
 
 import xerj_api as api
+
+
+class OfflineTests(unittest.TestCase):
+    def test_invalid_utf8_response_cannot_truncate_previous_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "previous.json"
+            output.write_bytes(b"{}")
+            with patch.object(api, "request_json", return_value={"hit": chr(0xD800)}), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(api.main(["--output", str(output), "request", "GET"]), 1)
+            self.assertEqual(output.read_bytes(), b"{}")
+
+    def test_interrupted_replace_preserves_original_and_leaves_no_temp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "previous.json"
+            output.write_bytes(b"{}")
+            with patch.object(api.os, "replace", side_effect=PermissionError), self.assertRaises(PermissionError):
+                api.write_output(output, b"[]")
+            self.assertEqual(output.read_bytes(), b"{}")
+            self.assertEqual(list(output.parent.iterdir()), [output])
+            api.write_output(output, b"[]")
+            self.assertEqual(output.read_bytes(), b"[]")
+
+    def test_incomplete_response_has_no_body_in_error_and_is_not_retried(self):
+        with patch.object(api.urllib.request, "build_opener") as opener:
+            connection = opener.return_value.open
+            connection.return_value.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b"private")
+            with self.assertRaises(api.ApiError) as caught:
+                api.request_json("http://localhost", "POST", "/write")
+            self.assertNotIn("private", str(caught.exception))
+            connection.assert_called_once()
+
+    def test_malformed_health_has_no_false_success(self):
+        with patch.object(api, "request_json", side_effect=[{"status": []}, {"status": "yellow"}]), \
+                patch.object(api.time, "sleep"):
+            result = api.wait_ready("http://localhost", seconds=1, timeout=1, auth=None)
+        self.assertEqual(result["status"], "yellow")
 
 
 class Handler(BaseHTTPRequestHandler):
