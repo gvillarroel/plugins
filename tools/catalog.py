@@ -81,6 +81,8 @@ def check_skill_links(entry, body, plugin_root):
 
 def skill_names(folder, directory="skills"):
     skills = folder / directory
+    # Compare physical paths on both sides, including Windows short path aliases.
+    plugin_root = folder.resolve()
     names = []
     for child in sorted(skills.iterdir()):
         if child.name.startswith(".") or child.is_file():
@@ -98,9 +100,9 @@ def skill_names(folder, directory="skills"):
             raise ValueError(f"Invalid skill name in {entry.relative_to(ROOT)}")
         if not isinstance(description, str) or not 1 <= len(description.strip()) <= 1024:
             raise ValueError(f"Invalid skill description in {entry.relative_to(ROOT)}")
-        if child.is_symlink() or not entry.resolve().is_relative_to(folder):
+        if child.is_symlink() or not entry.resolve().is_relative_to(plugin_root):
             raise ValueError(f"Expected an independent skill copy at {entry.relative_to(ROOT)}")
-        check_skill_links(entry, text[match.end():], folder)
+        check_skill_links(entry, text[match.end():], plugin_root)
         names.append(name)
     if not names:
         raise ValueError(f"No skills in {folder.relative_to(ROOT)}")
@@ -135,6 +137,8 @@ def build(root=ROOT):
     if unknown := set(overrides) - {p.name for p in folders}:
         raise ValueError(f"Unknown plugin in marketplace.toml: {sorted(unknown)}")
     for folder in folders:
+        if folder.is_symlink() or not folder.resolve().is_relative_to((root / "plugins").resolve()):
+            raise ValueError(f"Expected an independent plugin directory at {folder.relative_to(ROOT)}")
         plugin = read_manifest(folder / "plugin.json")
         key, version, desc = plugin["name"], plugin["version"], plugin["description"]
         if (key != folder.name or not ID.fullmatch(key) or not isinstance(desc, str) or not desc.strip()
@@ -161,7 +165,7 @@ def build(root=ROOT):
             raise ValueError(f"Copilot discovers only skills/ in portable packages: {key}")
         extra_skills = {}
         for directory in extra_roots:
-            if not (folder / directory).resolve().is_relative_to(folder):
+            if not (folder / directory).resolve().is_relative_to(folder.resolve()):
                 raise ValueError(f"Skill directory is outside {key}: {directory}")
             for skill in skill_names(folder, directory):
                 if skill in names or skill in extra_skills:

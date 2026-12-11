@@ -97,6 +97,16 @@ class PackageMetadataTest(unittest.TestCase):
                      "skills": ["./skills/", "./extra/"]}
         self.manifest.write_text(json.dumps(self.data), encoding="utf-8")
 
+    def test_equivalent_root_spelling_for_skill_and_link_checks(self):
+        # Temporary paths on Windows runners may use short names like RUNNER~1.
+        # An equivalent non-canonical path exercises the same check on every OS.
+        entry = self.plugin / "skills/main/SKILL.md"
+        with entry.open("a", encoding="utf-8") as stream:
+            stream.write("\n[Example](../../extra/example/SKILL.md)\n")
+        alias = self.root / "plugins" / ".."
+        with patch.object(catalog, "ROOT", alias):
+            catalog.build(alias)
+
     def test_pi_paths_match_regardless_of_order_or_trailing_slash(self):
         self.package.write_text('{"version":"1.2.3","pi":{"skills":["extra","skills/"]}}')
         catalog.build(self.root)
