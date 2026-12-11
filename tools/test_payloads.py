@@ -37,7 +37,8 @@ def verify_slidev(work):
     (target / obsolete).write_bytes(b"review before removal")
     (target / custom).write_bytes(b"skill-specific version")
 
-    problems = synchronize(skills)
+    # Exercise an alternate spelling of the temporary workspace, as on Windows.
+    problems = synchronize(skills / "slidev-animejs" / "..")
     for path in (missing, changed, obsolete):
         if not any(path.as_posix() in problem for problem in problems):
             raise ValueError(f"Slidev check missed {path}")

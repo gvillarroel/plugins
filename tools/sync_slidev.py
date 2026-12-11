@@ -26,6 +26,10 @@ def template_files(root, tree):
 
 
 def synchronize(skills, write=False):
+    # Canonicalize the workspace before checking that each template is standalone.
+    if skills.is_symlink():
+        raise ValueError(f"Expected a standalone skills directory at {skills}")
+    skills = skills.resolve(strict=True)
     source = skills / "slidev-animejs"
     target = skills / "slidev-echarts"
     expected = {Path("scripts") / name for name in SHARED_SCRIPTS}
