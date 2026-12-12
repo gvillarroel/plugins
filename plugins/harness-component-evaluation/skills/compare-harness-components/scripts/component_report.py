@@ -98,7 +98,11 @@ class _Brief(RateBrief):
         total = details["overall"]
         exclusive = (a["label"] + " only", b["label"] + " only")
         self.task_columns = ("Task group", "Tasks", "Both passed", *exclusive, "Neither passed")
+        # Suppress the whole partition so subtraction cannot recover a lone task.
+        development = s["split"] == "development"
         groups = details["categories"] or details["suites"]
+        if not development or any(group["total"] < 2 for group in groups):
+            groups = []
         self.tasks = [(r["label"], str(r["total"]), *_counts(r)) for r in [total, *groups]]
         self.fail_columns = ("Outcome or check", "Both failed", *exclusive, "Neither failed")
         self.fail_title = f'Failures across {details["failed_attempts"]["total"]:,} paired attempts'
@@ -120,17 +124,29 @@ class _Brief(RateBrief):
         ]
         if s["repeats"] == 1:
             self.rows = self.rows[3:]
-        missing = [name for name, row in zip(("cost", "latency", "tokens"), self.rows[-3:])
-                   if row[1] == row[2] == "N/A"]
+        attempts = details["failed_attempts"]["total"]
+        missing, partial = [], []
+        for field, name, row in zip(("cost_usd", "latency_s", "tokens"),
+                                    ("cost", "latency", "tokens"), self.rows[-3:]):
+            if "N/A" not in row[1:3]:
+                continue
+            counts = [arm.get("usage_counts", {}).get(field) for arm in (a, b)]
+            if counts == [0, 0]:
+                missing.append(name)
+            elif None not in counts and min(counts) < attempts:
+                partial.append(f"{name} {counts[0]}/{attempts} and {counts[1]}/{attempts}")
         self.rows = [row for row in self.rows if row[1] != "N/A" or row[2] != "N/A"]
         self.note = "pp = percentage points. Differences use unrounded values."
         if missing:
             names = " and ".join([", ".join(missing[:-1]), missing[-1]]) if len(missing) > 1 else missing[0]
             self.note += f" Neither configuration recorded {names}."
+        if partial:
+            self.note += " Recorded attempts in chart order for " + ", ".join(partial) + "."
+            self.note += " Estimates require complete coverage."
         if any("N/A" in row for row in self.rows):
             self.note += " N/A means data were unavailable."
         self.suite = ""
-        if details["categories"]:
+        if groups and details["categories"] and all(r["total"] >= 2 for r in details["suites"]):
             regression = next((r for r in details["suites"] if r["label"] == "Regression"), None)
             if regression:
                 na = regression["both"] + regression["baseline_only"]

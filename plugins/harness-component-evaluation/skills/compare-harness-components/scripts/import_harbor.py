@@ -7,7 +7,9 @@ import argparse
 import hashlib
 import json
 import math
+import statistics
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 from compare_components import ARMS, index_results, number, read_json, require, verify_schedule
@@ -18,7 +20,8 @@ def decode(raw):
 
 
 def identifier(value):
-    require(isinstance(value, str) and value.strip() and value != "unknown",
+    require(isinstance(value, str) and value and value == value.strip()
+            and value.isprintable() and value.casefold() != "unknown",
             "Missing or unknown Harbor identifier.")
     return value
 
@@ -38,6 +41,26 @@ def usage(trial):
     return {"cost_usd": cost, "latency_s": None if latency is None else latency / 1000, "tokens": total}
 
 
+def check_summary(summary, trials, passed):
+    """Cross-check the native rate and metric coverage against individual observations."""
+    require(number(summary["passRate"], 0, 1) == passed / len(trials),
+            "Harbor pass rate disagrees with trials.")
+    for field in ("reward", "costUsd", "agentLatencyMs", "totalTokens"):
+        values = [t["tokens"]["total"] if field == "totalTokens" else t[field] for t in trials]
+        measured = [float(number(v, -math.inf)) for v in values if v is not None]
+        metric = summary[field]
+        if not measured:
+            require(metric is None, "Harbor summary reports unmeasured usage.")
+            continue
+        require(isinstance(metric, dict) and type(metric["count"]) is int
+                and metric["count"] == len(measured), "Harbor metric coverage disagrees with trials.")
+        for name, expected in (("total", sum(measured)), ("average", statistics.fmean(measured)),
+                               ("stddev", statistics.pstdev(measured)),
+                               ("minimum", min(measured)), ("maximum", max(measured))):
+            require(math.isclose(number(metric[name], -math.inf), expected, rel_tol=1e-12),
+                    "Harbor metric summary disagrees with trials.")
+
+
 def inspect_report(report, plan, arm):
     """Check the measured settings, including the one axis allowed to differ."""
     controls = plan["controls"]
@@ -52,6 +75,11 @@ def inspect_report(report, plan, arm):
     trials = job["trials"]
     require(job["complete"] is True and job["completenessProblems"] == [] and job["finishedAt"]
             and isinstance(trials, list) and trials, "Incomplete Harbor job.")
+    try:
+        require(datetime.fromisoformat(job["startedAt"]) <= datetime.fromisoformat(job["finishedAt"]),
+                "Reversed Harbor job timestamps.")
+    except (TypeError, ValueError):
+        raise ValueError("Invalid Harbor job timestamps.") from None
     harness = plan[arm]["value"] if plan["kind"] == "harness" else controls["harness"]
     model = plan[arm]["value"] if plan["kind"] == "model" else controls["model"]
     passed = 0
@@ -69,6 +97,7 @@ def inspect_report(report, plan, arm):
     for field, expected in counts.items():
         count = job["summary"][field]
         require(type(count) is int and count == expected, "Harbor summary disagrees with trials.")
+    check_summary(job["summary"], trials, passed)
     return job
 
 
@@ -81,8 +110,9 @@ def prepare(schedule, reports):
     measurements, task_names, versions = {}, {}, set()
     for arm in ARMS:
         raw = reports[arm]
-        job = inspect_report(decode(raw), plan, arm)
-        versions.add(identifier(job["harborVersion"]))
+        report = decode(raw)
+        job = inspect_report(report, plan, arm)
+        versions.add((identifier(report["harborVersion"]), identifier(job["harborVersion"])))
         review[arm] = {"value": plan[arm]["value"], "job_id": identifier(job["jobId"]),
                        "report_sha256": hashlib.sha256(raw).hexdigest()}
         counts = Counter()

@@ -35,9 +35,16 @@ def read_text(path: Path) -> str:
         raise ValueError(f"Required Harbor artifact is missing: {path}") from error
 
 
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate field in Harbor artifact.")
+    return result
+
+
 def read_json(path: Path) -> dict[str, Any]:
     try:
-        value = json.loads(read_text(path))
+        value = json.loads(read_text(path), object_pairs_hook=unique_fields)
     except json.JSONDecodeError as error:
         raise ValueError(f"Invalid JSON in Harbor artifact {path}: {error}") from error
     if not isinstance(value, dict):
@@ -63,6 +70,14 @@ def validate_native_numbers(value: Any, location: str) -> None:
     if isinstance(value, float):
         finite_number(value, location)
     elif isinstance(value, dict):
+        context = value.get("agent_result")
+        if isinstance(context, dict):
+            for field in ("n_input_tokens", "n_output_tokens", "n_cache_tokens", "cost_usd"):
+                usage = context.get(field)
+                if usage is not None:
+                    finite_number(usage, f"{location}.agent_result.{field}")
+                    if usage < 0 or (field != "cost_usd" and type(usage) is not int):
+                        raise ValueError("Invalid Harbor usage count or cost.")
         verifier = value.get("verifier_result")
         rewards = verifier.get("rewards") if isinstance(verifier, dict) else None
         if isinstance(rewards, dict):
@@ -108,12 +123,32 @@ def model_identifier(trial: TrialResult) -> str:
 
 def exception_message(trial: TrialResult) -> str | None:
     if trial.exception_info is None:
+        if any(step.exception_info is not None for step in (trial.step_results or ())):
+            return "Step execution error"
         return None
     details = [
         trial.exception_info.exception_type,
         trial.exception_info.exception_message,
     ]
     return ": ".join(part for part in details if part)
+
+
+def complete_usage(trial: TrialResult):
+    """Harbor sums known steps. A trial total requires every step for that field."""
+    steps = trial.step_results
+    if not steps:
+        return trial.compute_token_cost_totals()
+    contexts = [step.agent_result for step in steps]
+    for ctx in contexts:
+        if ctx is not None and ctx.n_input_tokens is not None and ctx.n_cache_tokens is not None:
+            if ctx.n_cache_tokens > ctx.n_input_tokens:
+                raise ValueError("Cached input exceeds total input tokens in a step.")
+
+    def total(field):
+        values = [getattr(ctx, field, None) for ctx in contexts]
+        return None if None in values else sum(values)
+
+    return tuple(total(key) for key in ("n_input_tokens", "n_cache_tokens", "n_output_tokens", "cost_usd"))
 
 
 def trial_record(
@@ -136,7 +171,7 @@ def trial_record(
     passed = (
         error is None and isinstance(reward, (int, float)) and reward >= pass_threshold
     )
-    n_input, n_cache, n_output, cost = trial.compute_token_cost_totals()
+    n_input, n_cache, n_output, cost = complete_usage(trial)
     for name, value in (
         ("input tokens", n_input),
         ("cached input tokens", n_cache),
@@ -311,6 +346,12 @@ def load_job(
     job_result = JobResult.model_validate(read_json(result_path))
     loaded_trials = load_trials(directory, job_result)
 
+    # TrialResult defaults a missing ID to a new UUID on every parse.
+    for trial, _ in loaded_trials:
+        if "id" not in trial.model_fields_set:
+            raise ValueError("Native trial ID missing from Harbor result.")
+        if trial.config.job_id is not None and trial.config.job_id != job_result.id:
+            raise ValueError("Harbor trial belongs to a different job.")
     ids = [str(trial.id) for trial, _ in loaded_trials]
     names = [trial.trial_name for trial, _ in loaded_trials]
     duplicate_ids = [value for value, count in Counter(ids).items() if count > 1]

@@ -256,10 +256,12 @@ def aggregate(plan, indexed, arm):
         "any_pass": statistics.mean(any(r["passed"] for r in group) for group in groups),
         "success": statistics.mean(r["passed"] for r in attempts),
         "critical": sum(r["critical"] for r in attempts),
+        "usage_counts": {},
     }
     for field in ("cost_usd", "latency_s", "tokens"):
         values = [r[field] for r in attempts]
         metric = "p95_s" if field == "latency_s" else field
+        stats["usage_counts"][field] = sum(value is not None for value in values)
         stats[metric] = None
         if None not in values:
             stats[metric] = (sorted(values)[math.ceil(0.95 * len(values)) - 1]

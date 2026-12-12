@@ -6,7 +6,10 @@
 """Offline tests for pairing, accounting and partial data in Harbor reports."""
 
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 from types import SimpleNamespace
 import unittest
 
@@ -25,6 +28,79 @@ def job(label, *records):
         "label": label, "trials": records, "_lock": None,
         "summary": dict(passRate=1.0, reward=None, totalTokens=None, agentLatencyMs=None),
     }
+
+
+class NativeArtifactTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / "config.json").write_text("{}", encoding="utf-8")
+        self.now = "2026-12-12T12:00:00Z"
+        self.job = dict(id=str(uuid4()), started_at=self.now, finished_at=self.now,
+                        n_total_trials=1, stats=dict(n_completed_trials=1))
+        self.record = dict(
+            id=str(uuid4()), task_name="sample", task_checksum="a" * 64,
+            trial_name="sample-1", trial_uri="file:///sample", task_id=dict(path="sample"),
+            config=dict(task=dict(path="sample"), job_id=self.job["id"]),
+            agent_info=dict(name="runner", version="1", model_info=dict(name="model")),
+            verifier_result=dict(rewards=dict(reward=1)),
+            step_results=[
+                dict(step_name="one", agent_result=dict(n_input_tokens=10, n_output_tokens=5,
+                                                         n_cache_tokens=3, cost_usd=0.2)),
+                dict(step_name="two", agent_result=dict(n_input_tokens=4, n_output_tokens=0)),
+            ],
+        )
+
+    def load(self, embedded=False):
+        if embedded:
+            self.job["trial_results"] = [self.record]
+        else:
+            (self.root / "trial").mkdir(exist_ok=True)
+            (self.root / "trial/result.json").write_text(json.dumps(self.record), encoding="utf-8")
+        (self.root / "result.json").write_text(json.dumps(self.job), encoding="utf-8")
+        return reporter.load_job(self.root, reward_key="reward", pass_threshold=1, allow_incomplete=False)
+
+    def test_partial_step_totals_preserve_only_complete_fields(self):
+        job = self.load()
+        self.assertEqual(job["trials"][0]["tokens"], dict(input=14, output=5, cachedInput=None, total=19))
+        self.assertIsNone(job["summary"]["costUsd"])
+        del self.record["step_results"][1]["agent_result"]
+        job = self.load()
+        self.assertIsNone(job["summary"]["totalTokens"])
+        self.assertEqual(job["summary"]["passedTrials"], 1)
+
+    def test_step_error_precludes_success_without_exposing_exception(self):
+        self.record["step_results"][0]["exception_info"] = dict(
+            exception_type="Error", exception_message="private", exception_traceback="private",
+            occurred_at=self.now)
+        job = self.load(embedded=True)
+        self.assertEqual(job["summary"]["erroredTrials"], 1)
+        self.assertEqual(job["summary"]["passedTrials"], 0)
+        self.assertNotIn("private", json.dumps(job))
+
+    def test_missing_or_unrelated_trial_identity(self):
+        self.record["config"]["job_id"] = str(uuid4())
+        with self.assertRaisesRegex(ValueError, "different job"):
+            self.load(embedded=True)
+        del self.record["id"]
+        with self.assertRaisesRegex(ValueError, "trial ID missing"):
+            self.load(embedded=True)
+
+    def test_bad_step_usage_cannot_be_hidden_by_other_steps(self):
+        for bad in (-1, True, "4", 0.5):
+            self.record["step_results"][1]["agent_result"]["n_input_tokens"] = bad
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.load()
+        self.record["step_results"][1]["agent_result"].update(n_input_tokens=4, n_cache_tokens=5)
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            self.load()
+
+    def test_duplicate_fields_are_rejected_before_parsing(self):
+        path = self.root / "result.json"
+        path.write_text('{"rewards":{"score":0,"score":1}}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Duplicate field"):
+            reporter.read_json(path)
 
 
 class ReporterTests(unittest.TestCase):
@@ -173,7 +249,7 @@ class ReporterTests(unittest.TestCase):
     def test_invalid_usage_stops_before_aggregation(self):
         for usage in [(10, 11, 5, 0), (10, 2, -1, 0), (10, 2, 1, -0.1)]:
             record = SimpleNamespace(
-                verifier_result=None, exception_info=None, compute_token_cost_totals=lambda: usage
+                verifier_result=None, exception_info=None, step_results=None, compute_token_cost_totals=lambda: usage
             )
             with self.subTest(usage=usage), self.assertRaisesRegex(ValueError, "negative|exceeds"):
                 reporter.trial_record(

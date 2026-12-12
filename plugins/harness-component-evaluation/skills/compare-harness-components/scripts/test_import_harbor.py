@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,13 @@ def fixture():
         for i in (1, 2) for arm in ("baseline", "candidate")
     ]
     return {"plan": plan, "runs": runs, "digest": "test"}
+
+
+def metrics(values):
+    if not values:
+        return None
+    return dict(count=len(values), total=sum(values), average=sum(values) / len(values),
+                minimum=min(values), maximum=max(values), stddev=statistics.pstdev(values))
 
 
 def native_reports(plan):
@@ -44,13 +52,17 @@ def native_reports(plan):
                 })
         successes = len(plan["cases"])
         reports[arm] = {
-            "schemaVersion": 1, "source": "harbor", "passThreshold": 0.8, "rewardKey": "score",
+            "schemaVersion": 1, "source": "harbor", "harborVersion": "0.18.0", "passThreshold": 0.8, "rewardKey": "score",
             "jobs": [{
                 "jobId": arm, "complete": True, "completenessProblems": [], "harborVersion": "0.18.0",
+                "startedAt": "2026-01-02T03:00:00Z",
                 "finishedAt": "2026-01-02T03:04:05Z", "trials": trials,
                 "summary": {"completedTrials": len(trials), "requestedTrials": len(trials),
                             "passedTrials": successes, "verifierFailedTrials": len(trials) - successes,
-                            "erroredTrials": 0},
+                            "erroredTrials": 0, "passRate": successes / len(trials),
+                            "reward": metrics([t["reward"] for t in trials]), "costUsd": None,
+                            "totalTokens": metrics([60] * len(trials)),
+                            "agentLatencyMs": metrics([1200] * len(trials))},
             }],
         }
     return reports
@@ -87,6 +99,8 @@ class HarborImportTests(unittest.TestCase):
         trial = reports["candidate"]["jobs"][0]["trials"][0]
         trial["tokens"].update(total=None, output=None)
         trial["agentLatencyMs"] = None
+        reports["candidate"]["jobs"][0]["summary"].update(
+            totalTokens=metrics([60]), agentLatencyMs=metrics([1200]))
         raw = encode(reports)
         rows = convert(self.schedule, raw, annotate(prepare(self.schedule, raw)[0]))
         self.assertIsNone(rows[-1]["tokens"])
@@ -124,6 +138,23 @@ class HarborImportTests(unittest.TestCase):
                 targets[level][field] = invalid
                 with self.subTest(field=field), self.assertRaises(ValueError):
                     prepare(self.schedule, encode(reports))
+
+    def test_native_summary_and_runtime_metadata_must_agree(self):
+        for level, field, value in [
+            ("report", "harborVersion", "0.19.0"), ("job", "jobId", "UNKNOWN"),
+            ("job", "finishedAt", "private-invalid-date"), ("job", "startedAt", "2027-01-01T00:00:00Z"),
+            ("summary", "passRate", 1), ("summary", "costUsd", metrics([0, 0])),
+            ("summary", "totalTokens", metrics([120])), ("summary", "agentLatencyMs", metrics([0, 2400])),
+            ("summary", "reward", metrics([0.2, 0.2])), ("trial", "id", " id "),
+        ]:
+            reports = native_reports(self.schedule["plan"])
+            report = reports["candidate"]
+            job = report["jobs"][0]
+            targets = dict(report=report, job=job, summary=job["summary"], trial=job["trials"][0])
+            targets[level][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError) as caught:
+                prepare(self.schedule, encode(reports))
+            self.assertNotIn("private-", str(caught.exception))
 
     def test_incomplete_or_mismatched_review_fails_closed(self):
         template, _ = prepare(self.schedule, self.raw)

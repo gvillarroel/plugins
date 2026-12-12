@@ -77,6 +77,43 @@ class ComponentReportTests(unittest.TestCase):
             self.assertNotIn("Synthetic example", text)
             self.assertNotIn("Correct tool and arguments", text)
 
+    def test_partial_coverage_is_distinct_from_unmeasured_usage(self):
+        plan = cmp.read_json((cmp.EXAMPLES / "plugin.json").read_bytes())
+        schedule = cmp.make_schedule(plan)
+        rows = list(cmp.demo_rows(schedule))
+        for row in rows:
+            row["latency_s"] = None
+            if row["repeat"] == 1:
+                row["tokens"] = None
+            if row["arm"] == "candidate" and row["case"] == "t01":
+                row["cost_usd"] = None
+        data = cmp.compare(schedule, rows)
+        self.assertIsNone(data["candidate"]["cost_usd"])
+        self.assertFalse(data["meets_gates"])
+        for text in self.render(data):
+            self.assertIn("Neither configuration recorded latency.", text)
+            self.assertIn("tokens 24/36 and 24/36", text)
+            self.assertIn("cost 36/36 and 33/36", text)
+            self.assertNotIn("Mean tokens", text)
+
+    def test_singletons_and_private_splits_suppress_whole_partitions(self):
+        for field in ("category", "suite", "split"):
+            plan = cmp.read_json((cmp.EXAMPLES / "plugin.json").read_bytes())
+            if field == "category":
+                plan["cases"][0]["category"] = "Sensitive singleton"
+            elif field == "suite":
+                for i, case in enumerate(plan["cases"]):
+                    case["suite"] = "capability" if i else "regression"
+            schedule = cmp.make_schedule(plan)
+            data = cmp.compare(schedule, list(cmp.demo_rows(schedule)))
+            if field == "split":
+                data["split"] = "holdout"  # Even with precomputed development groups.
+            for text in self.render(data):
+                self.assertNotIn("On the regression suite", text)
+                self.assertNotIn("Sensitive singleton", text)
+                self.assertEqual("Missing filters" in text, field == "suite")
+                self.assertIn("All tasks", text)
+
     def test_whiskers_match_rates_and_predeclared_confidence(self):
         data = example("harness", alpha=0.1)
         md, pdf = self.render(data)

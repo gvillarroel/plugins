@@ -102,7 +102,10 @@ uvx --from harbor==0.18.0 harbor view <jobs-directory>
   explicitly labeled partial diagnostic report.
 - Use Harbor input-token counts as totals that already include cached input;
   never add cached input a second time.
-- Report total tokens only when input and output counts both exist.
+- Require a recorded trial ID and check the owning job ID when present.
+  For multi-step trials, count a step exception as an execution error. Sum
+  each usage field only when every step supplies it. Report total tokens
+  only when both input and output counts are complete.
 - Measure agent latency from agent_execution; for multi-step trials, sum only
   complete per-step agent timings.
 - Use lock.json skill digests and task provenance when available. State the
