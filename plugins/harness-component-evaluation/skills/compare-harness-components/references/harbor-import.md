@@ -9,6 +9,8 @@ Use this adapter when each arm has a complete, single-job `final-report.json` fr
 3. Retain a launch record linking each scheduled case, arm and repeat to its native trial ID before scoring. Keep the seed, order, isolation probes, budgets and any overrides in the private ledger. Plan one evaluable attempt per slot. Leave automatic retries disabled.
 4. Generate one report per arm with the bundled `harbor-run-results` reporter. Pass the same reward key and threshold to each invocation. Use the native `--compare` additionally when its contract applies, for example when changing only skill provenance. It requires matched agents and versions. A deliberate harness comparison uses the two individual reports and its own controlled study.
 
+For harness and model comparisons, the adapter checks the reported skill names for each task across repeats and arms. It also compares the job-level sets of skill names and digests. Export both jobs with the bundled reporter to include `skills` and `skillProvenance`. A null digest identifies an unverified version. Matching inventories alone cannot establish which version a trial loaded. Check the trial locks separately. Skill and plugin experiments allow these inventories to differ.
+
 For Harbor 0.18.0, obtain the plan checksum from the exact local task directory with the same bytes used for execution. The legacy trial checksum covers the directory via `dirhash`. Compare the separate packager digests in the native locks as part of the review.
 
 ~~~sh

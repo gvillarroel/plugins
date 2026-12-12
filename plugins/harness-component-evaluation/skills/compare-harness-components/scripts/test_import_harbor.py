@@ -45,7 +45,7 @@ def native_reports(plan):
                 trials.append({
                     "id": f"private-id-{arm}-{case['id']}-{i}",
                     "taskName": "private-task-" + case["id"], "taskChecksum": "sha256:" + case["checksum"],
-                    "agent": agent, "agentVersion": version, "model": model,
+                    "agent": agent, "agentVersion": version, "model": model, "skills": [],
                     "reward": score, "rewards": {"score": score}, "passed": i == 1, "error": None,
                     "tokens": {"input": 56, "output": 4, "cachedInput": 15, "total": 60},
                     "costUsd": None, "agentLatencyMs": 1200, "resultPath": "private-path",
@@ -54,7 +54,7 @@ def native_reports(plan):
         reports[arm] = {
             "schemaVersion": 1, "source": "harbor", "harborVersion": "0.18.0", "passThreshold": 0.8, "rewardKey": "score",
             "jobs": [{
-                "jobId": arm, "complete": True, "completenessProblems": [], "harborVersion": "0.18.0",
+                "jobId": arm, "skillProvenance": [], "complete": True, "completenessProblems": [], "harborVersion": "0.18.0",
                 "startedAt": "2026-01-02T03:00:00Z",
                 "finishedAt": "2026-01-02T03:04:05Z", "trials": trials,
                 "summary": {"completedTrials": len(trials), "requestedTrials": len(trials),
@@ -117,6 +117,35 @@ class HarborImportTests(unittest.TestCase):
         reports["candidate"]["jobs"][0]["trials"][0]["agent"] = "pi"
         with self.assertRaises(ValueError):
             prepare(self.schedule, encode(reports))
+
+    def test_harness_and_model_comparisons_detect_skill_drift(self):
+        for kind in ("harness", "model"):
+            plan = fixture()["plan"]
+            if kind == "model":
+                plan.update(kind=kind, baseline={"value": "a"}, candidate={"value": "b"})
+                plan["controls"].pop("model")
+                plan["controls"]["harness"] = "runner@1"
+            schedule = dict(self.schedule, plan=plan)
+            reports = native_reports(plan)
+            for arm, report in reports.items():
+                job = report["jobs"][0]
+                names = ["private-a", "private-b"]
+                if arm == "candidate":
+                    names.reverse()
+                job["skillProvenance"] = [dict(name=n, digest="sha256:" + "a"*64) for n in names]
+                for trial in job["trials"]:
+                    trial["skills"] = names
+            prepare(schedule, encode(reports))
+            candidate = reports["candidate"]["jobs"][0]
+            candidate["skillProvenance"][0]["digest"] = None
+            with self.assertRaisesRegex(ValueError, "skills differ across arms"):
+                prepare(schedule, encode(reports))
+            candidate["trials"][0]["skills"] = []
+            with self.assertRaisesRegex(ValueError, "skills differ across repeats"):
+                prepare(schedule, encode(reports))
+            candidate.pop("skillProvenance")
+            with self.assertRaisesRegex(ValueError, "Missing Harbor skill"):
+                prepare(schedule, encode(reports))
 
     def test_bad_evidence_fails_before_mapping(self):
         for level, fields in [

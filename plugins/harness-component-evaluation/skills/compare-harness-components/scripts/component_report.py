@@ -48,6 +48,22 @@ def _latency(a, b):
                 None if b is None else b * multiplier, unit)
 
 
+def _p_comparison(p, alpha):
+    """Keep a rounded p-value on the same side of the declared threshold."""
+    if p < 0.001 and alpha >= 0.001:
+        return "< 0.001"
+    if p == 0:
+        # The exact binomial tail is positive even when it underflows a float.
+        return f"< {alpha}"
+    for digits in range(3, 10):
+        value = f"{p:.{digits}f}"
+        rounded = float(value)
+        if (rounded == p or (0 < rounded < alpha and p < alpha)
+                or (alpha < rounded < 1 and p > alpha)):
+            return "= " + value
+    return f"= {p}"
+
+
 def _counts(row):
     return tuple(str(row[key]) for key in ("both", "baseline_only", "candidate_only", "neither"))
 
@@ -166,8 +182,8 @@ class _Brief(RateBrief):
         if p is None:
             self.test = "The exact McNemar test requires independent task pairs."
         else:
-            comparison = "< 0.001" if p < 0.001 else f"= {p:.3f}"
-            self.test = f"Exact McNemar test, p {comparison} (threshold {alpha:g})."
+            comparison = _p_comparison(p, alpha)
+            self.test = f"Exact McNemar test, p {comparison} (threshold {alpha})."
         if ci is not None:
             self.test = ("Whiskers show one bootstrap standard deviation of each rate. "
                          "The paired score interval is approximate. " + self.test)

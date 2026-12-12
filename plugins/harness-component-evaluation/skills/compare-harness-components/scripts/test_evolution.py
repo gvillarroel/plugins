@@ -82,6 +82,23 @@ class EvolutionTests(unittest.TestCase):
         self.assertEqual(result["focus"]["failure"]["after"]["passes"], 3)
         self.assertEqual(result["focus"]["failure"]["after"]["check_misses"], {})
 
+    def test_same_totals_different_trace_locations_stay_private(self):
+        failure = self.change["failure"]
+        for row in self.rerun:
+            if row["arm"] == "candidate" and row["case"] == failure:
+                row["checks"]["tool"] = row["repeat"] == 2
+        data = evolution.compare_rounds(self.first, iter(self.rows), self.change, self.second, iter(self.rerun))
+        focus = data["focus"]["failure"]
+        before, after = focus["before"], focus["after"]
+        self.assertEqual(before["check_misses"], after["check_misses"])
+        self.assertEqual(before["failed_attempts"], [2, 3])
+        self.assertEqual(before["failed_checks"]["tool"], [2, 3])
+        self.assertEqual(after["failed_checks"]["tool"], [1, 3])
+        self.assertEqual(data["transitions"]["candidate"]["changed_measurements"], [focus])
+        self.assertNotIn("failed_checks", cmp.canonical(data["aggregate"]))
+        self.assertNotIn(failure, cmp.canonical(data["aggregate"]))
+        self.assertEqual(data, self.compare())
+
     def test_reject_mismatched_lineage_and_rebuilt_controls(self):
         for field, new in (("study", "other-id"), ("seed", 7),
                            ("controls", dict(self.first["plan"]["controls"], model="other"))):

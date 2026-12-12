@@ -37,6 +37,20 @@ class ComponentReportTests(unittest.TestCase):
                 self.assertEqual(len(pdf.pages), pages)
             return markdown, " ".join(" ".join(page.extract_text() for page in pdf.pages).split())
 
+    def test_displayed_exact_test_preserves_threshold_relation(self):
+        plan = cmp.read_json((cmp.EXAMPLES / "plugin.json").read_bytes())
+        plan["cases"] = [dict(id=f"t{i}", family=f"f{i}", checksum=f"{i:064x}", suite="capability")
+                         for i in range(32)]
+        schedule = cmp.make_schedule(plan)
+        rows = list(cmp.demo_rows(schedule))
+        for row in rows:
+            row["passed"] = (int(row["case"][1:]) < 22) == (row["arm"] == "candidate")
+        summary = cmp.compare(schedule, rows)
+        self.assertGreater(summary["p_value"], 0.05)
+        self.assertLess(summary["p_value"], 0.0505)
+        for text in self.render(summary):
+            self.assertIn("p = 0.0501 (threshold 0.05)", text)
+
     def test_overview_precedes_breakdown_and_evidence(self):
         data = example()
         md, pdf = self.render(data)

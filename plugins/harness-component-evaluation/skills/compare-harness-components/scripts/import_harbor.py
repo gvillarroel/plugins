@@ -101,6 +101,28 @@ def inspect_report(report, plan, arm):
     return job
 
 
+def task_checksum(trial):
+    return identifier(trial["taskChecksum"]).lower().removeprefix("sha256:")
+
+
+def fixed_skill_signature(job):
+    """Compare observed skill names per task and lock digests across harness/model arms."""
+    provenance = job.get("skillProvenance")
+    require(isinstance(provenance, list), "Missing Harbor skill provenance.")
+    inventory = set()
+    for entry in provenance:
+        digest = entry["digest"]
+        inventory.add((identifier(entry["name"]), None if digest is None else identifier(digest)))
+    tasks = {}
+    for trial in job["trials"]:
+        skills = trial.get("skills")
+        require(isinstance(skills, list), "Missing Harbor trial skills.")
+        names = tuple(sorted(identifier(name) for name in skills))
+        checksum = task_checksum(trial)
+        require(tasks.setdefault(checksum, names) == names, "Harbor skills differ across repeats.")
+    return inventory, tasks
+
+
 def prepare(schedule, reports):
     """Return a private review template and measurements keyed by trial ID, never by order."""
     plan = schedule["plan"]
@@ -108,10 +130,15 @@ def prepare(schedule, reports):
     require(len(by_checksum) == len(plan["cases"]), "Each Harbor case needs a distinct task checksum.")
     review = {"digest": schedule["digest"], "reviewed_controls": False, "trials": []}
     measurements, task_names, versions = {}, {}, set()
+    fixed_skills = None
     for arm in ARMS:
         raw = reports[arm]
         report = decode(raw)
         job = inspect_report(report, plan, arm)
+        if plan["kind"] in ("model", "harness"):
+            observed = fixed_skill_signature(job)
+            require(fixed_skills is None or observed == fixed_skills, "Harbor skills differ across arms.")
+            fixed_skills = observed
         versions.add((identifier(report["harborVersion"]), identifier(job["harborVersion"])))
         review[arm] = {"value": plan[arm]["value"], "job_id": identifier(job["jobId"]),
                        "report_sha256": hashlib.sha256(raw).hexdigest()}
@@ -119,7 +146,7 @@ def prepare(schedule, reports):
         for trial in job["trials"]:
             tid = identifier(trial["id"])
             require(tid not in measurements, "Reused trial ID.")
-            checksum = identifier(trial["taskChecksum"]).lower().removeprefix("sha256:")
+            checksum = task_checksum(trial)
             require(checksum in by_checksum, "Task checksum differs from the plan.")
             case = by_checksum[checksum]
             name = identifier(trial["taskName"])

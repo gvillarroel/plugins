@@ -32,6 +32,9 @@ def _measure(schedule, rows):
             record = case[arm]
             counts[arm][case["case"]] = {
                 "passes": record["passed"],
+                "failed_attempts": record["failed_attempts"],
+                "critical_attempts": record["critical_attempts"],
+                "failed_checks": record["failed_checks"],
                 "critical": len(record["critical_attempts"]),
                 "check_misses": {c["id"]: len(record["failed_checks"].get(c["id"], ()))
                                  for c in plan["checks"]},
@@ -57,6 +60,7 @@ def _partition(before, after, repeats):
 def compare_rounds(first, first_rows, change, second, second_rows):
     """Return descriptive transitions, with case identifiers, for private diagnosis only."""
     _development(first, second)
+    first_rows = list(first_rows)
     expected = cmp.next_round(first, first_rows, change)
     cmp.require(cmp.canonical(expected) == cmp.canonical(second),
                 "Second schedule does not match the previous schedule, evidence and change")

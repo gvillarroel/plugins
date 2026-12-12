@@ -329,15 +329,17 @@ def _compare_indexed(schedule, indexed):
 
 def next_round(schedule, rows, change):
     """Create a new development round, leaving past artifacts and frozen controls untouched."""
-    summary = compare(schedule, rows)
-    require(summary["split"] == "development", "Private evaluation cannot drive another iteration")
+    require(schedule["plan"]["split"] == "development", "Private evaluation cannot drive another iteration")
+    verify_schedule(schedule)
+    indexed = index_results(schedule, rows)
+    summary = _compare_indexed(schedule, indexed)
     require(change.keys() == {"study", "hypothesis", "candidate", "failure", "preserve"},
             "Declare the study, hypothesis, candidate, failure and preserve case IDs")
     plan = schedule["plan"]
     require(change["study"] != plan["study"] and change["candidate"]["value"] != plan["candidate"]["value"],
             "Use a new study ID and a changed candidate")
     for name, passed in (("failure", False), ("preserve", True)):
-        sample = [row for row in rows if row["case"] == change[name] and row["arm"] == "candidate"]
+        sample = [row for (arm, case, _), row in indexed.items() if case == change[name] and arm == "candidate"]
         require(sample and all(row["passed"] and not row["critical"] and all(row["checks"].values())
                                for row in sample) == passed, f"Missing development evidence for {name}")
     parent = digest({"protocol": schedule["digest"], "results": summary["evidence_digest"], "change": change})
@@ -346,10 +348,13 @@ def next_round(schedule, rows, change):
 
 def validation_schedule(schedule, rows, private_bytes):
     """Bind the qualifying frozen pair to an independently held cohort."""
-    summary = compare(schedule, rows)
     plan = schedule["plan"]
-    require(plan["split"] == "development" and summary["meets_gates"],
-            "Only a qualifying development result can advance")
+    require(plan["split"] == "development", "Only a development schedule can advance")
+    summary = compare(schedule, rows)
+    require(summary["meets_gates"], "Only a qualifying development result can advance")
+    require("validation_lock" in plan["controls"], "No private cohort digest was predeclared")
+    if isinstance(private_bytes, Path):
+        private_bytes = private_bytes.read_bytes()
     require(hashlib.sha256(private_bytes).hexdigest() == plan["controls"].get("validation_lock"),
             "Private case file differs from the predeclared SHA-256 or no lock was supplied")
     private = read_json(private_bytes)
@@ -427,12 +432,15 @@ def main():
         report(schedule, rows, args.out)
     else:
         schedule = read_json(args.schedule.read_bytes())
+        if args.cmd in ("iterate", "validate"):
+            require(schedule["plan"]["split"] == "development", "Expected a development schedule")
+            verify_schedule(schedule)
         with args.results.open(encoding="utf-8-sig") as f:
             rows = [read_json(line) for line in f if line.strip()]
         if args.cmd == "iterate":
             write_new(args.out, next_round(schedule, rows, read_json(args.change.read_bytes())))
         elif args.cmd == "validate":
-            write_new(args.out, validation_schedule(schedule, rows, args.private_cases.read_bytes()))
+            write_new(args.out, validation_schedule(schedule, rows, args.private_cases))
         else:
             report(schedule, rows, args.out)
 

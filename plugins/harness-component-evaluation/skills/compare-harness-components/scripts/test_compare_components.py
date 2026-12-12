@@ -174,6 +174,32 @@ class PairedTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cmp.next_round(schedule, rows, self.change)
 
+    def test_cli_rejects_ineligible_inputs_before_opening_private_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def rejected(command, plan, reason, critical=False):
+                schedule = cmp.make_schedule(plan)
+                cmp.write_new(root / "schedule.json", schedule)
+                if plan["split"] == "development":
+                    rows = list(cmp.demo_rows(schedule))
+                    next(r for r in rows if r["arm"] == "candidate")["critical"] = critical
+                    (root / "results").write_text("\n".join(map(cmp.canonical, rows)), encoding="utf-8")
+                result = subprocess.run([sys.executable, "-X", "utf8", cmp.__file__, command,
+                                         "schedule.json", "results", "sealed.json", "--out", "out"],
+                                        cwd=root, capture_output=True, encoding="utf-8")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stderr)
+                self.assertNotIn("sealed.json", result.stderr)
+                self.assertFalse((root / "out").exists())
+                (root / "schedule.json").unlink()
+
+            for split in ("validation", "holdout"):
+                for command in ("iterate", "validate"):
+                    rejected(command, dict(self.plan, split=split), "development schedule")
+            rejected("validate", self.plan, "No private cohort digest")
+            self.plan["controls"]["validation_lock"] = "a" * 64
+            rejected("validate", self.plan, "qualifying development", critical=True)
+
     def test_validation_seal_freezes_candidate_and_blocks_leakage(self):
         fresh = {"id": "v1", "family": "independent", "checksum": "b" * 64, "suite": "capability"}
         for shared in (None, "family", "checksum", "id"):
