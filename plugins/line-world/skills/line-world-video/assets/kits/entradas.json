@@ -1,0 +1,10 @@
+{
+  "brief": "¿De dónde llegan las señales al panel de control?",
+  "intent": "relationships",
+  "duration": 4,
+  "rows": [
+    {"source": "Temperatura", "target": "Panel de control"},
+    {"source": "Humedad", "target": "Panel de control"},
+    {"source": "Presión", "target": "Panel de control"}
+  ]
+}

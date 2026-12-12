@@ -5,6 +5,7 @@
 """Exercise authored mark, paint and movement at intermediate browser timestamps."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -35,8 +36,10 @@ class DirectiveAppearance(unittest.TestCase):
 """,
                 encoding="utf-8",
             )
+            executable = os.environ.get("LINE_WORLD_BROWSER") or None
             browser = pw.chromium.launch(
-                channel="msedge" if sys.platform == "win32" else None
+                executable_path=executable,
+                channel="msedge" if not executable and sys.platform == "win32" else None,
             )
             page = browser.new_page(viewport={"width": 512, "height": 288})
             partial = {}

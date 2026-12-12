@@ -28,11 +28,15 @@ class NumericTimelineTest(unittest.TestCase):
         rows = [{"día": t, "lectura": value} for t, value in [(24, 5), (3, 8), (17, None), (10, 7)]]
         fields = columns_for(rows, {})
         spec = dated_chart(rows, fields, {"timeUnit": "día del mes", "unit": "cm"})
-        self.assertEqual(spec["observations"], [{"t": 3, "value": 8}, {"t": 10, "value": 7},
-                                              {"t": 17, "value": None}, {"t": 24, "value": 5}])
+        self.assertEqual(spec["observations"], [
+            {"t": 3, "value": 8, "sourceRow": rows[1]},
+            {"t": 10, "value": 7, "sourceRow": rows[3]},
+            {"t": 17, "value": None, "sourceRow": rows[2]},
+            {"t": 24, "value": 5, "sourceRow": rows[0]}])
         self.assertEqual(video_chart.check_data(spec)["timeUnit"], "día del mes")
         for row in rows:
             row["time_unit"] = "día del mes"
+        self.assertTrue(all("time_unit" not in point["sourceRow"] for point in spec["observations"]))
         fields = columns_for(rows, {"value":"lectura"})
         self.assertEqual(dated_chart(rows, fields, {"unit": "cm"})["timeUnit"], "día del mes")
         with self.assertRaises(ValueError):

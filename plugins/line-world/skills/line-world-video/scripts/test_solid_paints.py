@@ -52,10 +52,11 @@ class SolidPaintReview(unittest.TestCase):
     def setUpClass(cls):
         cls.runtime = sync_playwright().start()
         cls.addClassCleanup(cls.runtime.stop)
+        executable = os.environ.get("LINE_WORLD_BROWSER") or None
         try:
-            cls.browser = cls.runtime.chromium.launch()
+            cls.browser = cls.runtime.chromium.launch(executable_path=executable)
         except BrowserError as error:
-            if os.name != "nt" or "Executable doesn't exist" not in str(error):
+            if executable or os.name != "nt" or "Executable doesn't exist" not in str(error):
                 raise
             cls.browser = cls.runtime.chromium.launch(channel="msedge")
         cls.addClassCleanup(cls.browser.close)

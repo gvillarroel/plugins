@@ -2,6 +2,8 @@
 
 Lee primero la última afirmación que el espectador debe poder verificar. Vuelve al guion para identificar quién cambia, qué lo relaciona con las otras entidades y qué dato o forma permitiría comprobarlo sin voz. Si hay dos preguntas con evidencias distintas, prepara un plano por pregunta.
 
+Para un porcentaje conjunto, un traslado con piezas que se quedan o dos series con horas de inicio distintas, copia la [solicitud de uno de estos tres planos](../../line-world-video/references/primer-plano.md). Sustituye las filas y ejecuta el director para obtener la película.
+
 | Pregunta del guion | Cómo asignar la fuente a la escena |
 |---|---|
 | ¿En qué grupo ocurre con más frecuencia? | Conserva las filas originales. Mapea `fields.category`, `numerator` y `denominator` a grupo, casos y total expuesto. El productor calcula el porcentaje por fila y deja visibles los dos recuentos. Una base cero deja el porcentaje sin dato. Para cantidades absolutas usa `category,value,unit`. |

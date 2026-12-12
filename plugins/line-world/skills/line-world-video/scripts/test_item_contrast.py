@@ -20,7 +20,8 @@ class ItemContrastTests(unittest.TestCase):
     def setUpClass(cls):
         cls.pw = sync_playwright().start()
         bins = sorted((Path(os.environ.get('LOCALAPPDATA', ''))/'ms-playwright').glob('chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe'), reverse=True)
-        cls.browser = cls.pw.chromium.launch(executable_path=str(bins[0]) if bins else None, headless=True)
+        executable = os.environ.get('LINE_WORLD_BROWSER') or (str(bins[0]) if bins else None)
+        cls.browser = cls.pw.chromium.launch(executable_path=executable, headless=True)
         cls.page = cls.browser.new_page(viewport={'width': 800, 'height': 450})
 
     @classmethod

@@ -7,17 +7,19 @@
 from __future__ import annotations
 
 import argparse
-import functools
 import hashlib
 import html
-import http.server
 import json
 import math
 import os
 import re
 import subprocess
-import threading
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import quote
+from caption_tracks import write_atomic
+from frame_notes import movie_clock
+from local_scene import open_local_scene
 
 from PIL import Image, ImageDraw, ImageFont
 from content_scan import scan as scan_content
@@ -26,20 +28,38 @@ SKILL = Path(__file__).resolve().parent.parent
 
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def save(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_atomic(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 
 def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def key(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def read_cache(path):
+    """Reject truncated, edited or incompatible receipts as cache misses."""
+    if not path.is_file():
+        return {}
+    try:
+        record = read(path)
+    except (UnicodeError, json.JSONDecodeError):
+        return {}
+    if not isinstance(record, dict):
+        return {}
+    receipt = record.pop("cacheSha256", None)
+    return record if receipt == key([sha(Path(__file__)), record]) else {}
+
+
+def write_cache(path, record):
+    save(path, {**record, "cacheSha256": key([sha(Path(__file__)), record])})
 
 
 def run(args, **kwargs):
@@ -91,7 +111,19 @@ def plan(story, timing, cues, fps, frame_count):
 def extract(video, video_sha, samples, output, previous):
     records = previous.get("frames", {}) if previous.get("videoSha256") == video_sha else {}
     wanted = sorted(set(s["frame"] for s in samples))
-    missing = [n for n in wanted if str(n) not in records or not (output/records[str(n)]["path"]).is_file() or sha(output/records[str(n)]["path"]) != records[str(n)]["sha256"]]
+    frames = output / "frames"
+    if frames.resolve().parent != output.resolve() or frames.is_symlink():
+        raise ValueError("Use a local frames directory inside the review.")
+    frames.mkdir(exist_ok=True)
+    missing = []
+    for n in wanted:
+        target = frames / f"{video_sha[:12]}-{n:06d}.jpg"
+        item = records.get(str(n), {})
+        if target.is_symlink():
+            raise ValueError("Review frames must not redirect to another file.")
+        if (item.get("path") != target.relative_to(output).as_posix() or not target.is_file()
+                or item.get("sha256") != sha(target)):
+            missing.append(n)
     decoded = previous.get("decoded") if previous.get("videoSha256") == video_sha else None
     if missing or decoded is None:
         # Including the final requested frame forces decoding through the movie tail.
@@ -104,32 +136,30 @@ def extract(video, video_sha, samples, output, previous):
             middle = len(numbers)//2
             return "("+expression(numbers[:middle])+"+"+expression(numbers[middle:])+")"
         expr = expression(chosen)
-        batch = output / ("capture-"+video_sha[:12]); batch.mkdir(exist_ok=True)
         vf = "scale=640:-2,signalstats,metadata=mode=print:file=frame-stats.txt,select="+expr
-        _, errors = run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-an", "-sn", "-vf", vf, "-fps_mode", "vfr", "-q:v", "3", str(batch / "%06d.jpg")], cwd=batch)
-        minima = []; maxima = []
-        for line in (batch / "frame-stats.txt").read_text(encoding="utf-8").splitlines():
-            if line.startswith("lavfi.signalstats.YMIN="):
-                minima.append(float(line.split("=")[1]))
-            if line.startswith("lavfi.signalstats.YMAX="):
-                maxima.append(float(line.split("=")[1]))
+        with TemporaryDirectory(prefix=".capture-", dir=output) as folder:
+            batch = Path(folder)
+            _, errors = run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(video), "-map", "0:v:0",
+                             "-an", "-sn", "-vf", vf, "-fps_mode", "passthrough", "-q:v", "3", "%06d.jpg"],
+                            cwd=batch)
+            minima = []; maxima = []
+            with (batch / "frame-stats.txt").open(encoding="utf-8") as stats:
+                for line in stats:
+                    if line.startswith("lavfi.signalstats.YMIN="):
+                        minima.append(float(line.split("=")[1]))
+                    if line.startswith("lavfi.signalstats.YMAX="):
+                        maxima.append(float(line.split("=")[1]))
+            for i, n in enumerate(chosen, 1):
+                source = batch / f"{i:06d}.jpg"
+                target = frames / f"{video_sha[:12]}-{n:06d}.jpg"
+                if not source.is_file():
+                    raise ValueError("Missing encoded sample frame " + str(n))
+                source.replace(target)
+                records[str(n)] = {"path": target.relative_to(output).as_posix(), "sha256": sha(target)}
         decoded = {"frames": len(minima), "whiteFrames": [i for i, v in enumerate(minima) if v >= 235], "blackFrames": [i for i, v in enumerate(maxima) if v <= 24], "decoderErrors": errors.strip()}
-        frames = output / "frames"; frames.mkdir(exist_ok=True)
-        for i, n in enumerate(chosen, 1):
-            source = batch / f"{i:06d}.jpg"
-            target = frames / f"{video_sha[:12]}-{n:06d}.jpg"
-            if not source.is_file():
-                raise ValueError("Missing encoded sample frame " + str(n))
-            target.write_bytes(source.read_bytes())
-            records[str(n)] = {"path": target.relative_to(output).as_posix(), "sha256": sha(target)}
     for sample in samples:
         sample["image"] = records[str(sample["frame"])]["path"]
     return records, decoded, len(wanted)-len(missing), len(missing)
-
-
-class Quiet(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *_):
-        pass
 
 
 def browser_path():
@@ -139,23 +169,32 @@ def browser_path():
     return next((str(p) for p in options if str(p) and Path(p).is_file()), None)
 
 
-def source_review(document, scenes, clock, fps, width, height, output, extra, guide_selector='#guide'):
+def source_fingerprint(document, scenes, clock, fps, width, height, output, extra, guide_selector, *, manual=None):
+    # Different entry points can share an identical directory of source files.
+    extensions = {".html", ".htm", ".js", ".mjs", ".css", ".json", ".csv", ".tsv", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".otf", ".ttf", ".woff", ".woff2"}
+    files = sorted(p for p in document.parent.rglob("*") if p.is_file() and p.suffix.lower() in extensions
+                   and not p.resolve().is_relative_to(output) and p.resolve() != manual)
+    return key({"entry": document.name, "files": [(p.relative_to(document.parent).as_posix(), sha(p)) for p in files],
+                "extra": [(str(p), sha(p)) for p in extra], "runtime": sha(SKILL/"assets/runtime/visual-review.js"),
+                "focus": sha(SKILL/"assets/runtime/focus.js"), "script": sha(Path(__file__)), "scenes": scenes,
+                "clock": clock, "guideSelector": guide_selector, "fps": fps, "size": [width, height]})
+
+
+def source_review(document, scenes, clock, fps, width, height, output, extra, guide_selector='#guide', *, manual=None):
     from playwright.sync_api import sync_playwright
-    extensions = {".html", ".js", ".css", ".json", ".csv", ".tsv", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".ttf", ".woff", ".woff2"}
-    files = sorted(p for p in document.parent.rglob("*") if p.is_file() and p.suffix.lower() in extensions and not p.resolve().is_relative_to(output))
-    fingerprint = key({"files": [(p.relative_to(document.parent).as_posix(), sha(p)) for p in files], "extra": [(str(p), sha(p)) for p in extra], "runtime": sha(SKILL/"assets/runtime/visual-review.js"), "focus": sha(SKILL/"assets/runtime/focus.js"), "script": sha(Path(__file__)), "scenes": scenes, "clock": clock, "guideSelector":guide_selector, "fps": fps, "size": [width, height]})
+    fingerprint = source_fingerprint(document, scenes, clock, fps, width, height, output, extra, guide_selector,
+                                     manual=manual)
     cache = output / ("source-"+fingerprint+".json")
-    if cache.is_file():
-        result = read(cache); result["reused"] = True; return result
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(document.parent)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    result = read_cache(cache)
+    if result.get("sourceSha256") == fingerprint and not result.get("browserErrors"):
+        return {**result, "reused": True}
     result = {"sourceSha256": fingerprint, "reused": False, "clock": clock, "trajectoryFps": fps, "scenes": [], "browserErrors": []}
-    try:
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch(executable_path=browser_path(), headless=True)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=browser_path(), headless=True)
+        try:
             page = browser.new_page(viewport={"width": width, "height": height})
             page.on("pageerror", lambda e: result["browserErrors"].append(str(e)))
-            page.goto(f"http://127.0.0.1:{server.server_port}/{document.name}")
+            open_local_scene(page, document, result["browserErrors"])
             page.evaluate("async()=>{await document.fonts.ready;if(window.ready?.then)await window.ready}")
             page.add_script_tag(path=str(SKILL/"assets/runtime/focus.js")); page.add_script_tag(path=str(SKILL/"assets/runtime/visual-review.js"))
             for scene in scenes:
@@ -184,16 +223,15 @@ def source_review(document, scenes, clock, fps, width, height, output, extra, gu
                         grouped[identity]["lastSeconds"] = reading["seconds"]; grouped[identity]["samples"] += 1
                 record["readingIssues"] = list(grouped.values())
                 result["scenes"].append(record)
+        finally:
             browser.close()
-        save(cache, result)
-    finally:
-        server.shutdown(); server.server_close()
+    write_cache(cache, result)
     return result
 
 
 def gallery(report, output, video):
     font = ImageFont.load_default(size=18)
-    movie = Path(os.path.relpath(video, output)).as_posix()
+    movie = quote(Path(os.path.relpath(video, output)).as_posix(), safe="/")
     cards = []
     for scene in report["scenes"]:
         samples = [s for s in report["samples"] if s["scene"] == scene["id"]]
@@ -221,7 +259,8 @@ def manual_review(path, video_sha, source, scenes):
     if record.get('videoSha256') != video_sha or record.get('sourceSha256') != (source['sourceSha256'] if source else None):
         raise ValueError('The visual review record belongs to different movie/source bytes.')
     reviewed = record.get('scenes', [])
-    if sorted(s.get('id','') for s in reviewed) != sorted(s['id'] for s in scenes) or any(s.get('reviewed') is not True or not s.get('notes') for s in reviewed):
+    if sorted(s.get('id','') for s in reviewed) != sorted(s['id'] for s in scenes) or any(
+            s.get('reviewed') is not True or not isinstance(s.get('notes'), str) or not s['notes'].strip() for s in reviewed):
         raise ValueError('Record explicit visual notes for every current scene.')
     return 'recorded'
 
@@ -230,6 +269,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--video", type=Path, required=True); p.add_argument("--story", type=Path, required=True); p.add_argument("--timing", type=Path); p.add_argument("--cues", type=Path); p.add_argument("--html", type=Path); p.add_argument("--clock", choices=["global", "scene-local"], default="global"); p.add_argument("--trajectory-fps", type=float, default=30); p.add_argument("--input", type=Path, action="append", default=[]); p.add_argument("--manual-review", type=Path); p.add_argument("--output", type=Path, required=True)
     p.add_argument('--guide-selector', default='#guide', help='Actual SVG guide selector; included in the source fingerprint.')
+    p.add_argument('--run-id', help=argparse.SUPPRESS)
     args = p.parse_args(); output = args.output.resolve()
     if output.is_relative_to(SKILL): p.error("Keep generated review files outside the skill.")
     if args.html and args.html.resolve().parent.is_relative_to(output): p.error("Use a separate review directory that does not contain the authored HTML.")
@@ -239,9 +279,9 @@ def main():
         video = args.video.resolve(); probe = json.loads(run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(video)])[0]); stream = next(s for s in probe["streams"] if s["codec_type"] == "video")
         numerator, denominator = map(int, stream["r_frame_rate"].split("/")); fps = numerator/denominator
         frames = int(stream["nb_frames"]); story = read(args.story); scenes, samples = plan(story, read(args.timing) if args.timing else None, read(args.cues) if args.cues else None, fps, frames)
-        video_sha = sha(video); cache_file = output/"cache.json"; old = read(cache_file) if cache_file.is_file() else {}
+        video_sha = sha(video); cache_file = output/"cache.json"; old = read_cache(cache_file)
         content = scan_content(video, cache=output/'content-scan.json', video_sha=video_sha)
-        source = source_review(args.html.resolve(), scenes, args.clock, args.trajectory_fps, stream["width"], stream["height"], output, [p.resolve() for p in args.input],args.guide_selector) if args.html else None
+        source = source_review(args.html.resolve(), scenes, args.clock, args.trajectory_fps, stream["width"], stream["height"], output, [p.resolve() for p in args.input],args.guide_selector, manual=args.manual_review.resolve() if args.manual_review else None) if args.html else None
         extra=[(content['lowestInkFrame']['frame'],'lowest-content')]
         for interval in content['intervals']:
             extra.extend((n,'insufficient-content') for n in [interval['firstFrame'],(interval['firstFrame']+interval['lastFrame'])//2,interval['lastFrame']])
@@ -268,12 +308,16 @@ def main():
                 if any(i.get("severity") != "advisory" for r in scene["readingSamples"] for i in r["issues"]): failures.append(scene["id"]+":reading-clearance")
         manual = manual_review(args.manual_review, video_sha, source, scenes)
         report = {"ok": not failures, "manualReview": manual, "deliveryReady": not failures and manual=='recorded', "videoSha256": video_sha, "video": str(video), "scenes": scenes, "samples": samples, "encoded": decoded, "content":content, "source": source, "failures": failures, "cache": {"reusedFrames": reused, "capturedFrames": captured}, "scope": "Actual encoded frame/decode samples and optional authored SVG geometry. Source trajectory sampling is separate from encoded-pixel or speech verification. Operator visual decisions remain explicit."}
+        if args.run_id:
+            report["runId"] = args.run_id
         save(output/"report.json", report); gallery(report, output, video)
         save(output/"findings.json", [{"id": s["id"], "emptySourceIntervals": s['content']['emptyIntervals'], "emptyEncodedIntervals":[v for v in content['intervals'] if v['start']<s['start']+s['duration'] and v['end']>s['start']], "guideIssues": s["guideIssues"], "readingIssues": s["readingIssues"], "repeatSeek": s["repeatSeek"]} for s in source["scenes"]] if source else [{'id':'encoded','emptyEncodedIntervals':content['intervals']}])
-        save(cache_file, {"videoSha256": video_sha, "frames": frame_records, "decoded": decoded})
+        write_cache(cache_file, {"videoSha256": video_sha, "frames": frame_records, "decoded": decoded})
         summary = {"ok": report["ok"], "manualReview": manual, "deliveryReady": report['deliveryReady'], "scenes": len(scenes), "encodedSamples": len(samples), "decodedFrames": decoded["frames"], "guideFrames": sum(s["trajectoryFrames"] for s in source["scenes"]) if source else 0, "guideEvents": sum(len(s["guideIssues"]) for s in source["scenes"]) if source else 0, "advisories": sum(len(s["readingIssues"]) for s in source["scenes"]) if source else 0, "cache": report["cache"], "sourceReused": source["reused"] if source else None, "report": str(output/"report.json"), "findings": str(output/"findings.json"), "gallery": str(output/"index.html"), "failures": failures}
         summary.update({'contentFrames':content['frames'],'insufficientContentFrames':content['insufficientFrames'],'emptySourceIntervals':sum(len(s['content']['emptyIntervals']) for s in source['scenes']) if source else None,'contentReused':content['reused']})
         summary['rapidAlternations'] = content['cadence']['intervals']
+        if args.run_id:
+            summary["runId"] = args.run_id
         save(output/"summary.json", summary); print(json.dumps(summary)); return 0 if report["ok"] else 2
     except Exception as error:
         print(json.dumps({"ok": False, "error": str(error)})); return 2

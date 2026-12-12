@@ -5,6 +5,7 @@ import hashlib
 from io import BytesIO
 import json
 import math
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -13,7 +14,7 @@ import numpy as np
 from PIL import Image
 from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout, sync_playwright
 
-from caption_tracks import extract, write_atomic
+from caption_tracks import extract, vtt_cues, write_atomic
 from frame_notes import movie_clock
 
 
@@ -124,6 +125,7 @@ def wait_for_paint(page, mode, ms):
 
 
 def inspect(page, movie, cues, clock, regions, step_ms):
+    cues=vtt_cues(cues)
     page.evaluate(SETUP,{"url":movie.resolve().as_uri(),"cues":cues})
     page.wait_for_function("document.querySelector('video').readyState>=2",timeout=20000)
     player=page.locator("video")
@@ -175,10 +177,11 @@ def review(movie,regions,language=None,browser_name=None,step_ms=None,display_wi
     with TemporaryDirectory() as directory, sync_playwright() as runtime:
         page_file=Path(directory)/"subtitles.html"
         page_file.write_text(PLAYER,encoding="utf-8")
+        executable=None if browser_name else os.environ.get("LINE_WORLD_BROWSER")
         try:
-            browser=runtime.chromium.launch(channel=browser_name)
+            browser=runtime.chromium.launch(channel=browser_name,executable_path=executable)
         except BrowserError as error:
-            if browser_name or sys.platform!="win32" or "Executable doesn't exist" not in str(error):
+            if browser_name or executable or sys.platform!="win32" or "Executable doesn't exist" not in str(error):
                 raise
             browser=runtime.chromium.launch(channel="msedge")
         try:

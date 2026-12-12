@@ -7,6 +7,12 @@ materialized from the current general D3, Mermaid, Iconify and HyperFrames
 Explainer runtime bundles. Keep the general canonical sources intact; apply
 video changes only to the distributable copies.
 
+The [Three.js producer](../../line-world-threejs/SKILL.md) is native to this plugin.
+Keep its two bundled Three.js modules at the same revision. It shares the video
+palette, browser discovery and transparent export code with this orchestrator.
+Run its [render tests](../../line-world-threejs/scripts/test_three_shot.py) after
+changing any of these resources. It has no generated profile copy.
+
 ## Profile sources
 
 - [Shared video contract](../assets/plugin-profiles/video-contract.md)
@@ -15,7 +21,7 @@ video changes only to the distributable copies.
 - [Icon instructions](../assets/plugin-profiles/line-world-icons.md.in)
 - [HyperFrames instructions](../assets/plugin-profiles/line-world-hyperframes.md.in)
 - [Native Mermaid video finish](../assets/plugin-profiles/video_style.py)
-- [Shipping D3 builder](../../line-world-d3/scripts/video_chart.py), its [responsive scene](../../line-world-d3/assets/templates/video-chart.html), [geometry checks](../../line-world-d3/scripts/video_chart_audit.js) and [timed attention check](../../line-world-d3/scripts/video_chart_motion_audit.js). Copy the four together when materializing a producer. The historical single-file profile predates responsive charts.
+- [Shipping D3 builder](../../line-world-d3/scripts/video_chart.py), [palette selector](../../line-world-d3/scripts/palette_policy.py), [responsive scene](../../line-world-d3/assets/templates/video-chart.html), [geometry checks](../../line-world-d3/scripts/video_chart_audit.js) and [timed attention check](../../line-world-d3/scripts/video_chart_motion_audit.js). Copy all five together when materializing a producer.
 - [D3 operations](../assets/plugin-profiles/d3-operations.md.in)
 - [Mermaid operations](../assets/plugin-profiles/mermaid-operations.md.in)
 - [Icon operations](../assets/plugin-profiles/icons-operations.md.in)
@@ -36,8 +42,10 @@ closing slogans, promotional cards, decorative gradients, drop shadows, stock
 embellishments and standalone preview chrome. Preserve actual data marks,
 essential legends, units, notation and useful entity labels.
 
-Give red the leading role and light/medium grays the secondary role. Keep
-charcoal for text and fine detail; reserve black for a last contrast need.
+Give red the leading role and use light or medium grays for context. For D3
+and Three.js categories in colorset1, alternate from opposite ends of the gray
+scale after red (900, 100, 800, 200, 700, 300, 600, 400, 500). Keep charcoal
+for text and fine detail. Reserve black for a last contrast need.
 Every materialized copy receives the private red/gray-first palette and records
 its hash. Avoid large dark neutral fills, including imported quantitative bands.
 
@@ -50,10 +58,10 @@ documented category distinction.
 
 Run `python scripts/sync_producer_profiles.py --write` from the video skill
 after editing these producers. Its read-only default detects stale copies.
-The shipping D3 skill owns its builder, chart HTML, and two browser audits.
-The four paths and their fingerprints are listed in its `video-profile.json`.
+The shipping D3 skill owns its builder, palette selector, chart HTML and two browser audits.
+The five paths and their fingerprints are listed in its `video-profile.json`.
 A packager using the older `video_chart.py.in` entry point must bring the
-HTML and both audit scripts to those same relative locations.
+HTML, palette selector and both audit scripts to those same relative locations.
 
 Record original skill name, source digest, profile digest, shared-contract
 digest and any executable patch in each copied skill's `video-profile.json`.

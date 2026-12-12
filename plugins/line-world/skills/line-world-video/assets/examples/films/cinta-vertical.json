@@ -1,0 +1,30 @@
+{
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "totalDuration": 16,
+  "locale": "es-ES",
+  "shots": [
+    {
+      "three": {"scene": "conveyor", "labels": ["Entrada", "Lector", "Salida"]},
+      "totalDuration": 6
+    },
+    {
+      "concepts": ["Entrada", "Lector", "Salida"],
+      "conceptRelation": "sequence",
+      "focus": "Lector"
+    },
+    {
+      "title": "Tiempo por etapa",
+      "intent": "compare-categories",
+      "colorset": "auto",
+      "unit": "s",
+      "focus": "Lector",
+      "rows": [
+        {"category": "Entrada", "value": 1.5},
+        {"category": "Lector", "value": 4},
+        {"category": "Salida", "value": 2}
+      ]
+    }
+  ]
+}

@@ -4,7 +4,6 @@
 # dependencies = ["Pillow>=11,<13", "playwright>=1.51,<2"]
 # ///
 """Verify original-color focus, neutral recovery, aligned geometry and native pixels."""
-import functools
 import hashlib
 import io
 import json
@@ -12,13 +11,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from PIL import Image, ImageOps
 from playwright.sync_api import sync_playwright
-from inspect_focus import Quiet, browser_path
+from inspect_focus import browser_path
+from local_scene import open_local_scene
 from photo_focus import normalize, plan
 
 SKILL = Path(__file__).resolve().parent.parent
@@ -32,7 +30,8 @@ class PhotoFixture(unittest.TestCase):
         ImageOps.grayscale(image).save(self.root / 'neutral.png')
         shutil.copyfile(SKILL / 'assets/runtime/photo-focus.js', self.root / 'photo-focus.js')
         self.binding = {'id': 'card', 'target': '#card', 'neutral': 'neutral.png', 'color': 'original.png', 'windows': [{'start': 1, 'end': 4}], 'transition': .4}
-        self.html = self.root / 'scene.html'
+        # The hash belongs to the filename, not a browser fragment.
+        self.html = self.root / 'composición #1.html'
         self.html.write_text('''<!doctype html><style>body{margin:0;background:white}</style><svg width="1920" height="1080"><g transform="translate(20 30)"><image id="card" data-documentary-id="card" href="neutral.png" x="80" y="90" width="320" height="200" preserveAspectRatio="xMidYMid meet"/></g></svg><script src="photo-focus.js"></script><script>window.PHOTO_FOCUS_PLAN=PLAN;window.photos=LineWorldPhotoFocus.attach(document.querySelector('svg'),PHOTO_FOCUS_PLAN.bindings);window.renderAt=t=>photos.render(t);window.ready=photos.ready.then(()=>renderAt(0));</script>'''.replace('PLAN;', json.dumps({'bindings': [self.binding]}) + ';'), encoding='utf-8')
 
 
@@ -46,13 +45,12 @@ class PhotoFocusTests(PhotoFixture):
 
     def setUp(self):
         super().setUp()
-        self.server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(self.root)))
-        self.addCleanup(self.server.server_close)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.shutdown)
         self.page = self.browser.new_page(viewport={'width': 1920, 'height': 1080})
         self.addCleanup(self.page.close)
-        self.page.goto(f'http://127.0.0.1:{self.server.server_port}/scene.html'); self.page.evaluate('async()=>await window.ready')
+        errors = []
+        open_local_scene(self.page, self.html, errors)
+        self.page.evaluate('async()=>await window.ready')
+        self.assertEqual(errors, [])
 
     def image(self, time):
         self.page.evaluate('t=>renderAt(t)', time)

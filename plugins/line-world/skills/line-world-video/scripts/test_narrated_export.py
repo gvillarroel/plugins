@@ -17,6 +17,7 @@ class NarratedExportTests(unittest.TestCase):
         self.assertEqual(cues(styled), cues(source))
         self.assertNotEqual(cues(styled), cues(source.replace("cambia.", "cambió.")))
         self.assertNotEqual(cues(styled), cues(source.replace(",100", ",200")))
+        self.assertNotEqual(cues(styled), cues(source.replace("escena cambia.", "escena\ncambia.")))
 
     def test_subtitle_clock_and_delayed_voice(self):
         with tempfile.TemporaryDirectory() as d:
@@ -44,6 +45,20 @@ class NarratedExportTests(unittest.TestCase):
             encode([])
             original=verify(movie,wav_path,srt,scenes,24,"spa",rate)
             self.assertTrue(original["ok"],original)
+            self.assertEqual(original["audioClock"]["maxDriftMs"],0)
+            # Move presentation timestamps only. The decoded signal and total
+            # duration are unchanged, yet a player will deliver words late.
+            encode(["-af","asetpts='PTS+if(between(N,24000,72000),0.01/TB,0)'"])
+            shifted=verify(movie,wav_path,srt,scenes,24,"spa",rate)
+            self.assertTrue(shifted["fullBandChannels"]["ok"])
+            self.assertEqual(shifted["audioClock"]["durationDifferenceMs"],0)
+            self.assertEqual(shifted["audioClock"]["maxDriftMs"],10)
+            self.assertFalse(shifted["ok"])
+            encode(["-vf","trim=end=1"])
+            short=verify(movie,wav_path,srt,scenes,24,"spa",rate)
+            self.assertFalse(short["videoClockMatches"])
+            self.assertFalse(short["ok"])
+            encode([])
             srt.write_text("1\n00:00:00,400 --> 00:00:01,800\nLa escena cambia.\n",encoding="utf-8")
             self.assertFalse(verify(movie,wav_path,srt,scenes,24,"spa",rate)["captionsMatch"])
             encode(["-af","adelay=80,atrim=end=2"])

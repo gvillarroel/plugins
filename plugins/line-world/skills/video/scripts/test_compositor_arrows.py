@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["playwright", "pillow"]
+# dependencies = ["playwright>=1.55,<2", "pillow"]
 # ///
 """Verify compositor arrow direction, independent lanes and token clearance."""
 import argparse
@@ -9,7 +9,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-from video_browser import launch_browser
+from video_browser import launch_browser, script_command
 import tempfile
 import unittest
 import subprocess
@@ -97,7 +97,8 @@ class CompositorTest(unittest.TestCase):
             build_composite_scene.build(argparse.Namespace(output=output,contract=source,project_root=folder,
                 force=False,allow_missing_hashes=False,require_producer_reports=False,report=None))
             report=folder/"arrows.json"
-            result=subprocess.run(["uv","run","--script",str(Path(__file__).with_name("arrow_quality.py")),
+            command = script_command(Path(__file__).with_name("arrow_quality.py"), "playwright")
+            result=subprocess.run([*command,
                 str(output),"--selector","#stage","--width","640","--height","360","--time","2.5",
                 "--report",str(report)],capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr+result.stdout)

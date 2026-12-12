@@ -55,6 +55,39 @@ class DiagramIntegrationTests(unittest.TestCase):
         png = self.direct_frame(kind, props, progress * props["duration"], (960, 540))
         return Image.open(io.BytesIO(png)).convert("RGB")
 
+    def test_concept_parent_shrinks_stays_put_and_returns_from_the_margin(self):
+        from adapt_motion import adapt
+        source = ROOT.parent / "line-world-video/assets/examples/briefs/desglose.json"
+        scene, _ = adapt(json.loads(source.read_text(encoding="utf-8")))
+        props = scene["scenes"][0]["props"]
+        poses = self.page.evaluate("""p => {
+          const g=document.createElement("canvas").getContext("2d");
+          const paint=g.fillText.bind(g);
+          let marks;
+          g.fillText=(text,x,y,...rest)=>{
+            const t=g.getTransform();
+            marks[text]=[t.e,t.f,t.a];
+            paint(text,x,y,...rest);
+          };
+          const seek=seconds=>{
+            marks={};
+            LineWorldPresets.drawArtifact(g,"staged-network",seconds,p,{width:960,height:540});
+            return marks;
+          };
+          const times=p.conceptPath.beats.map(b=>b.at);
+          return [0,times[1]-.4,times[1],times[2],times.at(-1),times[1]].map(seek);
+        }""", props)
+        opening, moving, first, second, closing, replay = poses
+        for index in range(3):
+            self.assertLess(first["Caché"][index], moving["Caché"][index])
+            self.assertLess(moving["Caché"][index], opening["Caché"][index])
+        self.assertIn("Búsqueda", moving)
+        self.assertEqual(first["Búsqueda"], opening["Caché"])
+        self.assertEqual(first["Caché"], second["Caché"])
+        self.assertNotIn("Búsqueda", second)
+        self.assertEqual(opening, closing)
+        self.assertEqual(first, replay)
+
     def test_worker_overrun_preserves_ui_cadence_and_skips_one_dispatch(self):
         before, after = (self.stage("split-clock", p) for p in (.57, .86))
         muted, accent = (105, 105, 105), (158, 27, 50)

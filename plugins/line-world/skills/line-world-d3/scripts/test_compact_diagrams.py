@@ -5,6 +5,7 @@
 # ///
 """Render diagram defaults and check readable geometry and visible terminals."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -21,6 +22,8 @@ class CompactDiagramTests(unittest.TestCase):
         cls.runtime = sync_playwright().start()
         executable = cls.runtime.chromium.executable_path
         options = {} if Path(executable).is_file() else {"channel": "msedge"}
+        if configured := os.environ.get("LINE_WORLD_BROWSER"):
+            options = {"executable_path": configured}
         cls.browser = cls.runtime.chromium.launch(**options)
         cls.directory = tempfile.TemporaryDirectory(prefix=".d3-compact-test-", dir=Path.cwd())
 

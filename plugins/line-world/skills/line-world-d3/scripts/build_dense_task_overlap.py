@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 import sys
 
-from colorset_adapter import adapt_artifact
+from colorset_adapter import COLORSET_CHOICES, active_colorset, adapt_artifact, category_palette
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 PATTERN = SKILL_ROOT / "references/patterns/task-overlap-dense.md"
@@ -103,15 +103,16 @@ def script_json(value: object) -> str:
     return encoded
 
 
-def build_document(payload: dict, *, colorset: str = "colorset1", title: str = "Dense task overlap") -> str:
+def build_document(payload: dict, *, colorset: str = "auto", title: str = "Dense task overlap") -> str:
     validate_layout(payload)
     title = text(title, "Title")
-    if colorset not in PALETTES: raise ValueError("Select colorset1 or colorset2")
+    palettes = json.loads((SKILL_ROOT / "assets/palettes/video-colors.json").read_text(encoding="utf-8"))["colorsets"]
+    decision, contract = category_palette(colorset, palettes, len(payload["saturated"]["circles"]))
+    colorset = decision["selected"]
     match = re.search(r"```js\s*\n(function renderAsymmetricTaskOverlapSaturated\(\)[\s\S]*?)\n```", PATTERN.read_text(encoding="utf-8"))
     if not match: raise ValueError("The bundled dense-overlap renderer excerpt is missing")
     palette = dict(PALETTES[colorset], surface="#ffffff", ink="#333e48", gray700="#4f4f4f", gray200="#cfcfcf")
-    contract = json.loads((SKILL_ROOT / "assets/palettes/video-colors.json").read_text(encoding="utf-8"))["colorsets"][colorset]
-    config = dict(title=title, colorset=colorset, palette=palette,
+    config = dict(title=title, colorset=colorset, palette=palette, paletteDecision=decision,
                   categoryColors=[paint for paint in contract["solidSequence"] if paint != palette["surface"]],
                   patternId="d3-task-overlap-dense-cs1" if colorset == "colorset1" else "d3-task-overlap-dense-cs2")
     template = r'''<!doctype html>
@@ -176,7 +177,7 @@ def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Build offline dense overlap from the generated layout. Keep final radius attributes and place captions on a separate rail; export through render_d3_svg.py.")
     parser.add_argument("--layout", type=Path, required=True, help="JavaScript JSON assignment from layout_task_overlap_labels.py")
     parser.add_argument("--output", type=Path, required=True, help="Exact HTML output outside the read-only skill resource")
-    parser.add_argument("--colorset", choices=tuple(PALETTES), default="colorset1")
+    parser.add_argument("--colorset", choices=COLORSET_CHOICES, default="auto")
     parser.add_argument("--title", default="Dense task overlap")
     parser.add_argument("--force", action="store_true", help="Replace an existing output outside the skill resource")
     return parser
@@ -195,7 +196,7 @@ def main() -> int:
     except (OSError, ValueError, TypeError, OverflowError) as error:
         print(f"[ERROR] {error}", file=sys.stderr)
         return 1
-    print(json.dumps(dict(output=str(output), colorset=args.colorset, regions=9, tasks=100, opacity=.28)))
+    print(json.dumps(dict(output=str(output), colorset=active_colorset(document), regions=9, tasks=100, opacity=.28)))
     return 0
 
 

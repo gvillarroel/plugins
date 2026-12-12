@@ -1,0 +1,12 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "shots": [
+    {
+      "title": "Mar de puntos",
+      "ocean": {"density": "sparse", "seed": 7, "sun": "right"},
+      "totalDuration": 12
+    }
+  ]
+}

@@ -6,7 +6,7 @@
 """Check measured scene topology, complete motion geometry and refusal bounds."""
 import json
 from pathlib import Path
-from video_browser import launch_browser
+from video_browser import launch_browser, script_command
 import subprocess
 import tempfile
 import unittest
@@ -20,7 +20,7 @@ SCRIPT = Path(__file__).with_name("scaffold_compact_scene.py")
 
 class CompactSceneTest(unittest.TestCase):
     def create(self, folder, nodes, *extra, width=960, height=540):
-        command = ["uv", "run", "--script", str(SCRIPT)]
+        command = script_command(SCRIPT, "PIL", "playwright")
         for identity, label in nodes:
             command.extend(["--node", f"{identity}={label}"])
         command.extend([*extra, "--width", str(width), "--height", str(height),

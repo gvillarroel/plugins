@@ -1,0 +1,9 @@
+{
+  "brief": "¿Qué porcentaje de las piezas superó la revisión de los dos turnos juntos?",
+  "intent": "pooled-rate",
+  "title": "Piezas aprobadas",
+  "rows": [
+    {"category": "Mañana", "numerator": 8, "denominator": 10},
+    {"category": "Tarde", "numerator": 4, "denominator": 20}
+  ]
+}

@@ -16,6 +16,8 @@ from tempfile import NamedTemporaryFile
 STAMP = r"(\d+):([0-5]\d):([0-5]\d)[,.](\d{3})"
 TIMING = re.compile(rf"{STAMP}\s+-->\s+{STAMP}(?:\s+.*)?")
 STYLE = re.compile(r"</?(?:b|i|u|font)(?:\s+[^>]*)?>", re.IGNORECASE)
+# Han and kana can wrap without spaces. Keep adjacent Latin words and decimal values intact.
+UNSPACED = re.compile(r"[\u3041-\u3096\u30a1-\u30fa\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002a6df]")
 
 
 def milliseconds(parts):
@@ -28,7 +30,7 @@ def parse_srt(text):
     text = text.lstrip("\ufeff").replace("\r\n","\n").replace("\r","\n").strip()
     if not text:
         return result
-    for index, block in enumerate(re.split(r"\n[ \t]*\n+",text),1):
+    for index, block in enumerate(re.split(r"\n(?:[ \t]*\n)+",text),1):
         lines = block.splitlines()
         if lines[0].strip().isdigit():
             lines = lines[1:]
@@ -37,7 +39,9 @@ def parse_srt(text):
             raise ValueError(f"Subtitle block {index} has an unreadable time interval.")
         start, end = milliseconds(match.groups()[:4]), milliseconds(match.groups()[4:])
         body = "\n".join(lines[1:]).strip()
-        if end <= start or not body:
+        if any(TIMING.fullmatch(line.strip()) for line in lines[1:]):
+            raise ValueError(f"Subtitle block {index} contains another interval. Add a blank separator between cues.")
+        if end <= start or not plain(body).strip():
             raise ValueError(f"Subtitle block {index} needs text and a positive duration.")
         if result and start < result[-1]["startMs"]:
             raise ValueError(f"Subtitle block {index} is out of chronological order.")
@@ -69,7 +73,8 @@ def reading_summary(rows):
 def words(text):
     # Keep signs, decimal separators, units and currency symbols. Ignore case and ordinary sentence punctuation.
     clean=unicodedata.normalize("NFC",plain(text)).casefold().replace("−","-")
-    return re.findall(r"\d+(?:[.,]\d+)*|[^\W\d_]+|[^\w\s.,:;¡!¿?…«»“”\"'()]",clean)
+    clean=UNSPACED.sub(r" \g<0> ",clean)
+    return re.findall(r"\d+(?:[.,]\d+)*|[^\W\d_]+|[^\w\s.,:;¡!¿?…«»“”\"'()、。，！？：；]",clean)
 
 
 def compare_speech(rows, scenes, rate, tolerance_ms=100):
@@ -115,7 +120,9 @@ def compare_speech(rows, scenes, rate, tolerance_ms=100):
             sound_start,sound_end=a["startMs"],b["endMs"]
             start_error=row["startMs"]-sound_start
             end_error=row["endMs"]-sound_end
+            # A cue carrying parts of two phrases must still reach both recordings.
             if (start_error < -tolerance_ms or end_error > tolerance_ms or
+                    row["startMs"] > a["endMs"]+tolerance_ms or row["endMs"] < b["startMs"]-tolerance_ms or
                     first==a["firstWord"] and abs(start_error)>tolerance_ms or
                     end==b["endWord"] and abs(end_error)>tolerance_ms):
                 report["issues"].append({"code":"phrase-clock","cue":n,"firstScene":a["scene"],"firstSentence":a["sentence"],
@@ -150,7 +157,7 @@ def languages(spec):
     return pair
 
 
-def extract(video, language=None):
+def extract(video, language=None, stream_index=None):
     metadata = json.loads(subprocess.check_output(["ffprobe","-v","error","-threads","1","-select_streams","s","-show_entries",
         "stream=index,codec_name:stream_tags=language:stream_disposition=default","-of","json",str(video)]))
     streams = metadata.get("streams",[])
@@ -160,11 +167,17 @@ def extract(video, language=None):
             raise ValueError(f"Missing subtitle track with language {language}.")
     text_codecs={"mov_text", "subrip", "webvtt", "ass", "ssa", "text"}
     available=[stream for stream in streams if stream.get("codec_name") in text_codecs]
-    if not available:
+    if stream_index is not None:
+        selected=next((stream for stream in available if stream["index"]==stream_index),None)
+        if selected is None:
+            raise ValueError(f"No matching text subtitle at stream {stream_index}. "
+                             f"Available stream indices: {[stream['index'] for stream in available]}.")
+    elif not available:
         if language:
             raise ValueError("The selected subtitle stream does not contain decodable timed text.")
         return None
-    selected=max(available,key=lambda stream:stream.get("disposition",{}).get("default",0))
+    else:
+        selected=max(available,key=lambda stream:stream.get("disposition",{}).get("default",0))
     encoded=subprocess.check_output(["ffmpeg","-v","error","-nostdin","-copyts","-threads","1","-vn","-an","-dn","-i",str(video),"-map",f"0:{selected['index']}",
                                      "-f","srt","pipe:1"])
     rows=parse_srt(encoded.decode("utf-8-sig"))
@@ -191,13 +204,18 @@ def compare_authored_srt(rows, path):
             "extractedCues": len(rows), "differences": differences, "ok": not differences}
 
 
+def vtt_cues(rows):
+    """Escape plain extracted dialogue for both VTTCue and the WebVTT sidecar."""
+    return [{**row,"text":html.escape(row["text"],quote=False)} for row in rows]
+
+
 def webvtt(rows):
     def stamp(ms):
         seconds, fraction=divmod(ms,1000)
         minutes, seconds=divmod(seconds,60)
         hours, minutes=divmod(minutes,60)
         return f"{hours:02}:{minutes:02}:{seconds:02}.{fraction:03}"
-    blocks=[f'{stamp(r["startMs"])} --> {stamp(r["endMs"])}\n{html.escape(r["text"], quote=False)}' for r in rows]
+    blocks=[f'{stamp(r["startMs"])} --> {stamp(r["endMs"])}\n{r["text"]}' for r in vtt_cues(rows)]
     return "WEBVTT\n\n"+"\n\n".join(blocks)+"\n"
 
 
@@ -206,6 +224,7 @@ def main():
     parser.add_argument("video",type=Path)
     parser.add_argument("output",type=Path)
     parser.add_argument("--language",help="MP4 subtitle stream language, e.g. spa")
+    parser.add_argument("--stream-index",type=int,help="Select a text track by its absolute ffprobe index, including non-default tracks.")
     parser.add_argument("--compare-voice",type=Path,help="Compare the subtitles with the text and measured samples in this audio timeline.")
     parser.add_argument("--compare-srt",type=Path,help="Exit 2 if any selected cue differs from this authored SRT in text, line breaks or timing.")
     parser.add_argument("--require-default",action="store_true",help="Require one default text stream in the selected language or set.")
@@ -218,7 +237,7 @@ def main():
         parser.error("Choose separate inputs, a .vtt output and an optional JSON report.")
     if args.require_verbatim and not args.compare_voice:
         parser.error("--require-verbatim needs --compare-voice.")
-    track=extract(args.video,args.language)
+    track=extract(args.video,args.language,args.stream_index)
     if not track or not track["cues"]:
         raise ValueError("The video has no timed text to export.")
     report={"language":track["language"],"streamIndex":track["index"],"default":track["default"],
@@ -228,7 +247,7 @@ def main():
         report["speech"]=compare_speech(track["cues"],timeline["scenes"],timeline["sample_rate"])
     if args.compare_srt:
         report["authoredSrt"]=compare_authored_srt(track["cues"],args.compare_srt)
-    unique_default=sum(s["default"] for s in track["candidates"])==1
+    unique_default=track["default"] and sum(s["default"] for s in track["candidates"])==1
     report["ok"]=(not args.require_verbatim or report["speech"]["ok"]) and (
         not args.compare_srt or report["authoredSrt"]["ok"]) and (not args.require_default or unique_default)
     write_atomic(args.output,webvtt(track["cues"]))

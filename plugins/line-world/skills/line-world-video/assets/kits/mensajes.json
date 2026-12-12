@@ -1,0 +1,11 @@
+{
+  "brief": "¿Qué mensajes confirman una reserva?",
+  "intent": "relationships",
+  "duration": 6,
+  "rows": [
+    {"order": 1, "source": "Cliente", "target": "Hotel", "message": "Consulta de cupo"},
+    {"order": 2, "source": "Hotel", "target": "Cliente", "message": "Habitación libre"},
+    {"order": 3, "source": "Cliente", "target": "Hotel", "message": "Solicitud de reserva"},
+    {"order": 4, "source": "Hotel", "target": "Cliente", "message": "Reserva confirmada"}
+  ]
+}

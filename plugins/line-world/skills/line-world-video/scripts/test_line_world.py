@@ -31,11 +31,15 @@ class StoryContract(unittest.TestCase):
 
     def test_video_palettes_put_red_first_and_black_last(self):
         palettes=json.loads((Path(__file__).resolve().parent.parent/'assets/palettes/video-colors.json').read_text())
-        for palette in palettes['colorsets'].values():
+        for name, palette in palettes['colorsets'].items():
             for key in ('sequence','solidSequence'):
                 sequence=palette[key]
                 self.assertEqual(sequence[0],'#9e1b32')
                 self.assertEqual(sequence[-1],'#000000')
+                if name == "colorset1":
+                    self.assertEqual(sequence[1:10], ["#1c1c1c","#e7e7e7","#363636","#cfcfcf",
+                                                     "#4f4f4f","#b5b5b5","#696969","#9c9c9c","#828282"])
+                    continue
                 self.assertNotIn('#1c1c1c',sequence[:8])
                 for token in sequence[1:8]:
                     channels=[int(token[i:i+2],16) for i in (1,3,5)]

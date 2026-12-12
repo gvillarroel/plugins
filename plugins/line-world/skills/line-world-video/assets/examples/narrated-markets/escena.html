@@ -356,7 +356,8 @@ function mobileHeader(shot,u){
   }else if(shot.view==="coupon"){
     if(metric!=="question"){text(bondExample().discount,22,248,21,{limit:346});text(bondExample().value,22,277,21,{limit:346});}
   }else{
-    if(k==="tlt")text(unit(k),22,218,15,{color:muted,limit:346});
+    // A ranking labels percentages, while the two closing values are in the asset's units.
+    if(shot.view==="ranking" && metric!=="level")text(unit(k),22,218,15,{color:muted,limit:346});
     if(metric==="yield" && shot.yieldUnit==="percentage-points")text(yieldMeasure,22,219,15,{color:muted,limit:346});
     [0,z.length-1].forEach((j,i)=>{
       const x=i?210:22;text(dateLabel(S[k].fechas[j]),x,244,16,{color:muted});

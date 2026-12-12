@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; frame-src 'self' about:; media-src 'self' file:; font-src data:; img-src data:; base-uri 'none'">
+<title>Line World · Vista previa</title>
+<style>
+*{box-sizing:border-box}
+:root{--red:#9e1b32;--ink:#333e48;--quiet:#606974;--line:#dfe1e3}
+body{margin:0;background:#f7f7f7;color:var(--ink);font:15px/1.4 system-ui,sans-serif}
+main{width:min(96%,1376px);margin:auto;padding:clamp(12px,3vh,36px) 8px}
+header,.controls,.meta{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;margin-bottom:20px}
+h1{font-size:19px;letter-spacing:-.6px;margin:0;display:flex;align-items:center;gap:10px}
+h1::before{content:"";width:30px;height:10px;background:radial-gradient(circle at 5px 5px,var(--red) 5px,transparent 5px),linear-gradient(var(--red),var(--red)) center/100% 2px no-repeat}
+small,.meta,footer{font-size:13px;color:var(--quiet)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(242px,24vw,324px);gap:18px;align-items:start}
+section,nav{background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0}
+#stage{--height:max(44dvh,min(72dvh,100dvh - 228px));width:min(100%,calc(var(--height) * var(--ratio)));position:relative;overflow:hidden;cursor:pointer;margin:auto}
+#picture,canvas,iframe{position:absolute;inset:0;border:0;pointer-events:none}
+canvas{width:100%;height:100%}
+video{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+iframe{transform-origin:0 0;transform:scale(var(--scale));visibility:hidden}
+.transport{padding:10px 18px 14px;border-top:1px solid var(--line)}
+input{display:block;width:100%;height:26px;margin:0 0 6px;accent-color:var(--red);cursor:pointer}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:white}
+button:hover{background:#f2f2f2}
+:focus-visible{outline:2px solid var(--red);outline-offset:-3px}
+button:disabled{opacity:.38;cursor:default}
+.controls button{width:40px;height:40px;border-radius:50%;display:grid;place-items:center}
+svg{width:20px;height:20px;fill:currentColor}
+#play{background:var(--red);color:white}
+#play:hover{background:#77152a}
+#play:focus-visible{outline-color:white}
+#play[aria-pressed=false] .pause,#play[aria-pressed=true] .start{display:none}
+.meta{margin-left:auto;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+time,.meta{font:13px/1.4 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#clock{font-weight:700;color:var(--ink)}
+h2{margin:0;padding:15px 16px;font-size:14px;font-weight:600}
+#shots{position:relative;max-height:65vh;overflow-y:auto}
+#shots button{display:grid;width:100%;text-align:left;grid-template-columns:24px 1fr;gap:4px 8px;padding:13px 14px;border-top:1px solid var(--line)}
+#shots button[aria-current=true]{color:var(--red);box-shadow:inset 3px 0 var(--red);background:#fcf4f5}
+#shots strong{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+#shots time{grid-column:2;color:var(--quiet);font-size:12px}
+#shots span{font-size:13px;padding-top:1px;font-variant-numeric:tabular-nums}
+#error{color:var(--red);padding:10px 18px;margin:0;overflow-wrap:anywhere}
+footer{margin:14px auto;line-height:1.8}
+@media(max-width:850px){
+  header{margin-bottom:12px}
+  main{padding:12px 4px}
+  .layout{gap:12px}
+  .layout:not(.portrait){grid-template-columns:1fr}
+}
+@media(max-width:640px){
+  .layout{grid-template-columns:1fr}
+  #stage{--height:max(40dvh,100dvh - 310px)}
+  #shots{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity}
+  #shots button{flex:0 0 min(70vw,224px);scroll-snap-align:start;padding:9px;grid-template-columns:20px minmax(0,1fr);gap:3px 6px}
+  #shots strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  h2{padding:10px 12px}
+  #shots button[aria-current=true]{box-shadow:inset 0 3px 0 var(--red)}
+  footer{line-height:1.35;font-size:12px}
+}
+@media(max-width:490px){main{padding-inline:2px}.transport{padding:6px 10px 10px}.controls,.meta{gap:3px}.meta{font-size:11px}h1{font-size:16px}small{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Line World</h1><small>Vista previa · Sin audio</small></header>
+  <div class="layout">
+    <section aria-label="Reproductor">
+      <div id="stage" role="img"><div id="picture"></div></div>
+      <p id="error" role="alert" hidden></p>
+      <div class="transport">
+        <input id="scrub" type="range" min="0" value="0" step="1" aria-label="Fotograma">
+        <div class="controls">
+          <button id="prev" aria-label="Fotograma anterior" title="Fotograma anterior (←)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2v14H5zM19 5 9 12l10 7z"/></svg>
+          </button>
+          <button id="play" aria-label="Reproducir" aria-pressed="false" title="Reproducir (espacio)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="start" d="M6 3v18l15-9z"/><path class="pause" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>
+          </button>
+          <button id="next" aria-label="Fotograma siguiente" title="Fotograma siguiente (→)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5h2v14h-2zM5 5l10 7-10 7z"/></svg>
+          </button>
+          <div class="meta"><span id="clock"></span><span id="duration"></span></div>
+        </div>
+      </div>
+    </section>
+    <nav aria-label="Ir a un plano"><h2 id="heading">Planos</h2><div id="shots"></div></nav>
+  </div>
+  <footer>Espacio para reproducir o pausar · ← → para revisar cuadro a cuadro · Inicio y Fin para ir a los extremos</footer>
+</main>
+<script>__MOTION_ENGINE__</script>
+<script>
+(() => {
+  "use strict";
+  const {fps, width, height, shots, locale} = __FILM_PAYLOAD__;
+  const byId = id => document.getElementById(id);
+  const stage = byId("stage"), picture = byId("picture"), scrub = byId("scrub");
+  const play = byId("play"), prev = byId("prev"), next = byId("next"), error = byId("error");
+  const en = locale === "en-US";
+  if (en) {
+    document.documentElement.lang="en";
+    document.title="Line World · Preview";
+    document.querySelector("header small").textContent="Preview · No audio";
+    document.querySelector("section").setAttribute("aria-label","Player");
+    document.querySelector("nav").setAttribute("aria-label","Go to shot");
+    scrub.setAttribute("aria-label","Frame");
+    for (const [element,label,key] of [[prev,"Previous frame","←"],[play,"Play","space"],[next,"Next frame","→"]]) {
+      element.setAttribute("aria-label",label);
+      element.title=label+" ("+key+")";
+    }
+  }
+  const pad = n => String(n).padStart(2,"0");
+  const clock = f => [Math.floor(f/(60*fps)), Math.floor(f/fps)%60, f%fps].map(pad).join(":");
+  let total = 0;
+  const buttons = shots.map((shot,i) => {
+    shot.start = total;
+    total += shot.frames;
+    const button = document.createElement("button");
+    button.dataset.shot = i;
+    const number = document.createElement("span"), title = document.createElement("strong"), time = document.createElement("time");
+    number.textContent = pad(i+1);
+    title.textContent = shot.title || shot.pattern;
+    time.textContent = clock(shot.start)+" · "+(shot.frames/fps).toLocaleString(locale,{maximumFractionDigits:2})+" s";
+    button.title = title.textContent;
+    button.append(number,title,time);
+    button.onclick = () => seek(shot.start);
+    byId("shots").append(button);
+    return button;
+  });
+  const noun = en ? "shot" : "plano";
+  byId("heading").textContent = shots.length+" "+noun+(shots.length===1?"":"s")+" · "+width+" × "+height+" · "+fps+" fps";
+  byId("duration").textContent = "/ " + clock(total);
+  scrub.max = total-1;
+  stage.style.aspectRatio = width + " / " + height;
+  stage.style.setProperty("--ratio",width/height);
+  document.querySelector(".layout").classList.toggle("portrait",height>=width);
+  const resize = () => stage.style.setProperty("--scale",stage.getBoundingClientRect().width / width);
+  new ResizeObserver(resize).observe(stage);
+  resize();
+
+  // Use the delivery viewport for SVG layout even on a phone. Keep only the
+  // active chart and its immediate successor once a new shot is on screen.
+  const charts = new Map();
+  function chart(i) {
+    if (charts.has(i)) return charts.get(i).ready;
+    const frame = document.createElement("iframe");
+    frame.width = width;
+    frame.height = height;
+    frame.tabIndex = -1;
+    frame.title = shots[i].title || shots[i].pattern;
+    frame.dataset.shot = i;
+    const ready = new Promise((resolve,reject) => {
+      const timer = setTimeout(() => reject(Error(en?"The graphic took too long to load.":"El gráfico tardó demasiado en cargar.")),15000);
+      frame.onerror = () => { clearTimeout(timer); reject(Error(en?"Could not load the graphic.":"No se pudo cargar el gráfico.")); };
+      frame.onload = async () => {
+        try {
+          await frame.contentDocument.fonts.ready;
+          if (shots[i].model) {
+            await frame.contentWindow.ready;
+            frame.contentWindow.renderAt(0);
+          }
+          if (typeof frame.contentWindow.renderAt !== "function") throw Error(en?"The graphic has no playback clock.":"Falta el reloj del gráfico.");
+          resolve(frame);
+        } catch (cause) { reject(cause); }
+        finally { clearTimeout(timer); }
+      };
+    });
+    charts.set(i,{ready,frame});
+    frame.srcdoc = shots[i].html;
+    stage.append(frame);
+    return ready;
+  }
+
+  const footage = document.createElement("video");
+  footage.playsInline = true;
+  footage.hidden = footage.muted = true;
+  stage.append(footage);
+  let currentClip=-1, clipReady;
+  function clipEvent(name) {
+    return new Promise((resolve,reject) => {
+      const timer = setTimeout(fail,15000);
+      function stop() {
+        clearTimeout(timer);
+        footage.removeEventListener(name,done);
+        footage.removeEventListener("error",fail);
+        footage.removeEventListener("emptied",cancel);
+      }
+      function done() { stop(); resolve(); }
+      function cancel() { stop(); reject(Error(en?"The shot changed.":"Se cambió el plano.")); }
+      function fail() { stop(); reject(Error(en?"Could not open the clip. Keep the media folder next to the preview.":"No se pudo abrir el recorte. Conserva la carpeta media junto a la vista previa.")); }
+      footage.addEventListener(name,done);
+      footage.addEventListener("error",fail);
+      if (name === "seeked") footage.addEventListener("emptied",cancel);
+    });
+  }
+  let playing = false, origin, tickId, target = 0, active = -1, loaded = -1, loading, revision = 0;
+  async function paint(f) {
+    const version = ++revision;
+    target = f;
+    const i = shots.findIndex(s => f < s.start + s.frames);
+    const shot = shots[i], local = f-shot.start;
+    try {
+      // A seek during font loading supersedes the pending draw. Keep the last
+      // complete view visible until its replacement has painted successfully.
+      if (!shot.video) footage.pause();
+      if (shot.video) {
+        if(currentClip!==i) {
+          currentClip=i;
+          clipReady=clipEvent("loadeddata");
+          footage.src=shot.video;
+        }
+        await clipReady;
+        if (version !== revision) return;
+        const t=(local+.25)/fps;
+        if (!playing || Math.abs(footage.currentTime-t)>.10) {
+          const ready=clipEvent("seeked");
+          footage.currentTime=t;
+          await ready;
+          if (version !== revision) return;
+        }
+        if (playing && footage.paused) await footage.play();
+      } else if (shot.html) {
+        const frame = await chart(i);
+        if (version !== revision) return;
+        frame.contentWindow.renderAt(local/fps);
+      } else {
+        if (loaded !== i) {
+          if (!picture.firstChild) picture.append(MotionRecipe.canvas);
+          loaded = i;
+          loading = MotionRecipe.load(shot.plan,{});
+        }
+        await loading;
+        if (version !== revision) return;
+        await MotionRecipe.draw(local);
+      }
+      if (version !== revision) return;
+      error.hidden = true;
+      for (const [index,{frame}] of charts) {
+        if (index !== i && index !== i+1) { frame.remove(); charts.delete(index); }
+      }
+      if (active !== i) {
+        picture.style.visibility = shot.html || shot.video ? "hidden" : "visible";
+        footage.hidden = !shot.video;
+        for (const [index,{frame}] of charts) {
+          frame.style.visibility = index === i ? "visible" : "hidden";
+        }
+        if (active >= 0) buttons[active].removeAttribute("aria-current");
+        active = i;
+        buttons[i].setAttribute("aria-current","true");
+        const list = byId("shots"), top = buttons[i].offsetTop, bottom = top + buttons[i].offsetHeight;
+        if (list.scrollWidth>list.clientWidth) {
+          const left=buttons[i].offsetLeft, end=left+buttons[i].offsetWidth;
+          if(left<list.scrollLeft || end>list.scrollLeft+list.clientWidth) list.scrollLeft=left;
+        } else if (top < list.scrollTop) list.scrollTop = top;
+        else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+        stage.setAttribute("aria-label",shot.title || shot.pattern);
+        if (shots[i+1]?.html) chart(i+1).catch(() => {}); // Report if selected.
+      }
+      stage.dataset.shot = i;
+      stage.dataset.localFrame = local;
+      stage.dataset.frame = f;
+      scrub.value = f;
+      scrub.setAttribute("aria-valuetext",clock(f));
+      byId("clock").textContent = clock(f);
+      prev.disabled = f===0;
+      next.disabled = f===total-1;
+    } catch (cause) {
+      if (version !== revision) return;
+      pause(false);
+      error.textContent = (en?"Shot ":"Plano ") + (i+1) + " · " + (shot.title || shot.pattern) + " · " + clock(f) + " — " + cause.message;
+      error.hidden = false;
+    }
+  }
+  function setPlaying(value) {
+    playing = value;
+    play.setAttribute("aria-pressed",String(value));
+    play.setAttribute("aria-label",en ? (playing?"Pause":"Play") : (playing?"Pausar":"Reproducir"));
+    play.title = play.getAttribute("aria-label") + (en?" (space)":" (espacio)");
+  }
+  function pause(syncFrame=true) {
+    const wasPlaying=playing;
+    cancelAnimationFrame(tickId);
+    footage.pause();
+    setPlaying(false);
+    // A video element runs on its own clock between playback ticks. Resolve
+    // the selected frame exactly on pause, including at the final cut.
+    if (syncFrame && wasPlaying && shots.find(s=>target<s.start+s.frames)?.video) paint(target);
+  }
+  function seek(f) {
+    pause(false);
+    paint(Math.max(0,Math.min(total-1,f)));
+  }
+  function tick(now) {
+    const elapsed = Math.floor(Math.max(0, now-origin)*fps/1000);
+    const f = Math.min(total-1, elapsed);
+    if (f!==target) paint(f);
+    if (elapsed>=total) pause();
+    else if (playing) tickId = requestAnimationFrame(tick);
+  }
+  function toggle() {
+    if (playing) return pause();
+    if (target===total-1) seek(0);
+    origin = performance.now() - target*1000/fps;
+    setPlaying(true);
+    tickId = requestAnimationFrame(tick);
+  }
+  play.onclick = stage.onclick = toggle;
+  prev.onclick = () => seek(target-1);
+  next.onclick = () => seek(target+1);
+  scrub.oninput = () => seek(scrub.valueAsNumber);
+  document.addEventListener("visibilitychange",() => { if(document.hidden) pause(); });
+  document.addEventListener("keydown",event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    switch(event.key) {
+      case " ": case "k": case "K": if (!event.repeat) toggle(); break;
+      case "ArrowLeft": seek(target-1); break;
+      case "ArrowRight": seek(target+1); break;
+      case "Home": seek(0); break;
+      case "End": seek(total-1); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+  paint(0);
+})();
+</script>
+</body>
+</html>

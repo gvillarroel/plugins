@@ -4,9 +4,10 @@
 # dependencies = ["playwright>=1.51,<2"]
 # ///
 """Inspect a standalone local narrated scene without scaffolding a demo project."""
-import argparse,functools,http.server,json,math,os,threading
+import argparse,http.server,json,math,os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from local_scene import open_local_scene
 SKILL=Path(__file__).resolve().parent.parent
 class Quiet(http.server.SimpleHTTPRequestHandler):
  def log_message(self,*args):pass
@@ -21,11 +22,11 @@ def main():
  for output in [a.output,a.screenshot]:
   if output.resolve().is_relative_to(SKILL):p.error('Keep generated outputs outside the skill.')
   output.parent.mkdir(parents=True,exist_ok=True)
- server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(html.parent)));threading.Thread(target=server.serve_forever,daemon=True).start()
  report={'ok':False,'samples':[],'browserErrors':[],'scope':'Local authored HTML; supplied cue times do not prove independently measured audio.'}
  try:
   with sync_playwright() as pw:
-   browser=pw.chromium.launch(executable_path=browser_path(),headless=True);page=browser.new_page(viewport={'width':1920,'height':1080});page.on('pageerror',lambda e:report['browserErrors'].append(str(e)));page.goto(f'http://127.0.0.1:{server.server_port}/{html.name}')
+   browser=pw.chromium.launch(executable_path=browser_path(),headless=True);page=browser.new_page(viewport={'width':1920,'height':1080});page.on('pageerror',lambda e:report['browserErrors'].append(str(e)))
+   open_local_scene(page,html,report['browserErrors'])
    page.evaluate('async()=>{await document.fonts.ready;if(window.ready?.then)await window.ready;else if(typeof window.prepareFocus==="function")window.prepareFocus()}')
    page.add_script_tag(path=str(SKILL/'assets/runtime/focus.js'))
    render=lambda t:page.evaluate('([t,i])=>i===null?window.renderAt(t):typeof window.renderClip==="function"?window.renderClip(i,t):window.renderAt(i,t)',[t,a.scene_index])
@@ -36,6 +37,5 @@ def main():
     report['samples'].append({'seconds':t,'state':state,'audit':audit,'surfaces':surfaces})
    render(times[0]);repeat=render(times[-1]);report['repeatSeek']=repeat==report['samples'][-1]['state'];page.screenshot(path=str(a.screenshot.resolve()));report['ok']=not report['browserErrors'] and report['repeatSeek'] and all(x['audit']['ok'] and (x['surfaces'] is None or x['surfaces']['ok']) for x in report['samples']);browser.close()
  except Exception as e:report['browserErrors'].append(str(e))
- finally:server.shutdown();server.server_close()
  a.output.write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n',encoding='utf-8');print(json.dumps({'ok':report['ok'],'samples':len(report['samples']),'output':str(a.output)}));return 0 if report['ok'] else 2
 if __name__=='__main__':raise SystemExit(main())

@@ -9,12 +9,24 @@ TRACE = """({kind,props,width,height,fps,frames}) => {
   const c=document.createElement('canvas'); c.width=width; c.height=height;
   const ctx=c.getContext('2d'); let bars,labels,circles; let labelWidth=0;
   const fill=ctx.fillRect, text=ctx.fillText, arc=ctx.arc;
+  const {neutral,accent,muted}=LineWorldMotion.theme;
+  let pending=null;
+  // Use the source row only for identity. Measure the actual painted rectangle
+  // before any signed-zero tick, including bars growing leftwards from zero.
+  const onChartRow=(_focus,index)=>{
+    if(pending!==null||!Number.isInteger(index)) throw Error("Missing or unbound data bar");
+    pending=index;
+  };
   ctx.fillRect=function(x,y,w,h){
-    if(['#b5b5b5','#9e1b32'].includes(this.fillStyle)){
-      const point=new DOMPoint(x+w/2,0).matrixTransform(this.getTransform());
+    const card=kind==="dashboard-stack"&&[neutral,accent].includes(this.fillStyle);
+    if(pending!==null||card){
+      if(![neutral,accent,muted].includes(this.fillStyle)) throw Error("Unexpected bar paint");
       const matrix=this.getTransform();
-      const id=[matrix.e.toFixed(1),matrix.f.toFixed(1),point.x.toFixed(1)].join('/');
-      bars[id]=[y,w,h];
+      const point=new DOMPoint(x+w/2,0).matrixTransform(matrix);
+      const id=card?[matrix.e.toFixed(1),matrix.f.toFixed(1),point.x.toFixed(1)].join('/'):String(pending);
+      if(id in bars) throw Error("Duplicate data bar");
+      bars[id]=[x,y,w,h];
+      pending=null;
     }
     return fill.apply(this,arguments);
   };
@@ -24,17 +36,20 @@ TRACE = """({kind,props,width,height,fps,frames}) => {
     return text.apply(this,arguments);
   };
   ctx.arc=function(x,y,r,a,b){circles.push([x,y,r,a,b]);return arc.apply(this,arguments);};
-  const digits=new Set(), activeCounts=[];
+  const digits=new Set(), activeCounts=[], moving=new Set();
   let last=null,lastLabels=[],first=null,currentArcs=[],seenMarker=false,firstTip=null;
   for(let frame=0;frame<frames;frame++){
     bars={};labels=[];circles=[];
-    LineWorldMotion.artifact(ctx,kind,frame/fps,props,{width,height,mode:'solid'});
+    LineWorldMotion.artifact(ctx,kind,frame/fps,props,{width,height,mode:'solid',onChartRow});
+    if(pending!==null) throw Error("Unpainted data bar");
     for(const t of labels) if(t.includes('%')) digits.add(t);
     if(last){
       let active=0;
       for(const id of new Set([...Object.keys(bars),...Object.keys(last)])){
-        const a=last[id] || [0,0,0], b=bars[id] || [0,0,0];
-        if((a[1]*a[2] || b[1]*b[2]) && a.some((v,k)=>Math.abs(v-b[k])>.0001)) active++;
+        const a=last[id] || [0,0,0,0], b=bars[id] || [0,0,0,0];
+        if((a[2]*a[3] || b[2]*b[3]) && a.some((v,k)=>Math.abs(v-b[k])>.0001)){
+          active++;moving.add(id);
+        }
       }
       activeCounts.push(active);
     }
@@ -45,7 +60,7 @@ TRACE = """({kind,props,width,height,fps,frames}) => {
     last=bars;lastLabels=labels;currentArcs=circles;
   }
   return {distinctNumbers:[...digits],labelWidth,first,final:lastLabels,arcs:currentArcs,seenMarker,peak:Math.max(0,...activeCounts),
-          counts:[...new Set(activeCounts)],finalBars:last};
+          counts:[...new Set(activeCounts)],moving:[...moving],finalBars:last};
 }"""
 
 
@@ -85,16 +100,30 @@ class ChartAttention(unittest.TestCase):
                     self.assertLessEqual(data["peak"],3)
                     self.assertGreaterEqual(data["peak"],min(2,n-int(focus)))
                     self.assertEqual(len(data["finalBars"]),n)
+                    expected=set(range(n)) - ({n//2} if focus else set())
+                    self.assertEqual(set(map(int,data["moving"])),expected)
+                    bars=[data["finalBars"][str(i)] for i in range(n)]
+                    self.assertEqual(len({y+h/2 for x,y,w,h in bars}),n)
+                    self.assertTrue(all(w>0 and h>0 for x,y,w,h in bars))
+                    zero,scale=bars[0][0],bars[0][2]/values[0]
+                    for (x,y,w,h),value in zip(bars,values):
+                        self.assertAlmostEqual(x if value>0 else x+w,zero)
+                        self.assertAlmostEqual(w,abs(value)*scale)
                     self.assertTrue(set(labels).issubset(data["final"]))
                     self.assertTrue({str(v) for v in values}.issubset(data["final"]))
 
     def test_group_boundaries_are_settled_at_delivery_rates(self):
         props={"title":"Lecturas","values":[5,8,11,2,4,1,6,3],"labels":list("ABCDEFGH"),"duration":.85}
-        for fps in (12,15,24,25,30,50,60):
-            with self.subTest(fps=fps):
-                result=self.sample("data-chart",props,(640,360),fps)
-                self.assertEqual(result["peak"],3)
-                self.assertEqual(set(result["counts"]),{0,2,3})
+        for size in ((640,360),(360,640),(360,360)):
+            for fps in (12,15,24,25,30,50,60):
+                with self.subTest(fps=fps,size=size):
+                    result=self.sample("data-chart",props,size,fps)
+                    self.assertEqual(result["peak"],3)
+                    self.assertEqual(set(result["counts"]),{0,2,3})
+                    self.assertEqual(set(map(int,result["moving"])),set(range(8)))
+                    bars=result["finalBars"].values()
+                    centers={x+w/2 if size[0]>size[1] else y+h/2 for x,y,w,h in bars}
+                    self.assertEqual(len(centers),8)
 
     def test_two_dashboard_cards_complete_their_comparisons_in_order(self):
         for n in (4,7,11):

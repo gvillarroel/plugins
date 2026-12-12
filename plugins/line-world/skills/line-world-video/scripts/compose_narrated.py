@@ -115,7 +115,7 @@ def master_plan(path):
     audio_language,subtitle_language=languages(spec)
     caption_mode=spec.get("captionMode","authored")
     required(caption_mode in ("authored","verbatim"),"captionMode must be authored or verbatim.")
-    rows=parse_srt(captions.read_text(encoding="utf-8-sig"))
+    rows=mov_text_cues(captions)
     required(rows and max(row["endMs"] for row in rows)<=math.ceil(1000*frames/fps)+1,
              "The subtitle cues must fit the measured film.")
     captions_review={"mode":caption_mode,"audioLanguage":audio_language,"subtitleLanguage":subtitle_language,
@@ -129,6 +129,8 @@ def master_plan(path):
 
 async def launch(runtime,channel):
     if channel: return await runtime.chromium.launch(channel=channel)
+    if executable := os.environ.get("LINE_WORLD_BROWSER"):
+        return await runtime.chromium.launch(executable_path=executable)
     try: return await runtime.chromium.launch()
     except BrowserError as exc:
         if os.name!="nt" or "Executable doesn't exist" not in str(exc): raise
@@ -185,6 +187,15 @@ async def timed_capture(page, t, frame, canvas, timeout):
     raise TimeoutError
 
 
+def mov_text_cues(captions):
+    """A single MP4 text track cannot represent simultaneous caption packets."""
+    rows=parse_srt(captions.read_text(encoding="utf-8-sig"))
+    for i,(previous,current) in enumerate(zip(rows,rows[1:]),1):
+        required(previous["endMs"]<=current["startMs"],
+                 f"Subtitle blocks {i} and {i+1} overlap. Merge or retime them before MP4 export.")
+    return rows
+
+
 def prepare_caption_track(captions, destination):
     """Encode styled SubRip on its packet clock, with the decoder's style header alive."""
     try:
@@ -192,8 +203,22 @@ def prepare_caption_track(captions, destination):
     except ModuleNotFoundError as exc:
         if exc.name != "av":
             raise
-        raise RuntimeError('Rendering captions needs PyAV. Run the composer with uv run --script '
-                           'or install it in this Python environment with python -m pip install "av>=18,<20".') from exc
+        # Direct Python installs can be offline. FFmpeg builds differ in style
+        # handling, so require an exact round trip before rendering any frames.
+        expected=mov_text_cues(captions)
+        # Some builds intermittently inject a zero-size font on short files.
+        # Retry only this small track. Never accept even a single altered cue.
+        with tempfile.TemporaryDirectory(dir=destination.parent) as folder:
+            track=Path(folder)/"captions.mp4"
+            for _ in range(4):
+                subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-xerror","-f","srt","-i",str(captions),
+                                "-map","0:s:0","-c:s","mov_text","-f","mp4",str(track)],check=True)
+                decoded=subprocess.check_output(["ffmpeg","-nostdin","-v","error","-xerror","-copyts",
+                                                 "-i",str(track),"-map","0:s:0","-f","srt","pipe:1"])
+                if parse_srt(decoded.decode("utf-8-sig"))==expected:
+                    track.rename(destination)
+                    return
+        raise ValueError("FFmpeg changed subtitle timing, text or styling. Run the composer with uv run --script for PyAV.")
 
     with av.open(str(captions), format="srt") as source, av.open(str(destination), "w", format="mp4") as target:
         source_track = source.streams.subtitles[0]

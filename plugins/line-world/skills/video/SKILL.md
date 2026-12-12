@@ -1,11 +1,23 @@
 ---
 name: video
-description: "Compose and render specialist-produced charts, diagrams, footage and audio when a Line World film needs a mixed-media sequence. Handles placement, synchronized timing, deterministic frame capture, encoding and verification. Use line-world-video to plan and direct the complete film."
+description: "Compose and render mixed-media Line World sequences with charts, footage, audio, one-bit backgrounds and isolated intro artwork. Includes an animated monochrome sea for one pixel style, mar con pocos puntos or Obra Dinn requests. Handles placement, synchronized timing, deterministic capture and verification."
 ---
 
 # Video
 
-Read [palette-policy.md](references/palette-policy.md) before authoring or composing visuals. Apply one exact colorset to authored content and report preserved source media separately.
+For requests in Spanish or English, [identify the inputs and the requested result](../line-world-video/references/rutas-de-solicitud.md). For cuts between local clips, diagrams, 3D models, animated seas and data charts, use [the film manifest and offline preview](../line-world-video/references/pelicula-local.md). Keep the same width, height and frame rate throughout. For overlays or interactions between simultaneous layers, follow the composition steps below.
+
+For “show me examples” or “usa el ejemplo «…»”, use the [offline gallery and editable projects](../line-world-video/references/pelicula-local.md#elegir-un-ejemplo-editable). Match the selected example by name. Replace illustrative records and labels with the user's actual material before export. When several aspect ratios are requested, recompose each from the same source manifest and check that the cuts and audio still align.
+
+When explaining a concept in parts, [plan the hierarchy and focus changes](../line-world-video/references/desglose.md) before composing the scene. Keep one main idea in focus. Retain only the context needed to understand it.
+
+For a sea in motion, start with [the sparse red loop](../line-world-video/assets/examples/films/mar.json) in colorset1 red `#9e1b32`. Use the [bundled one-bit ocean](../line-world-video/references/one-bit-sea.md) for custom layers.
+For a single image or an intro, [place one layer](../line-world-video/references/documentary-images.md#one-bit-artwork).
+Keep the requested treatment local. Preserve live titles, data and other footage.
+
+For reusable lower thirds, callouts, step markers or data graphics over a local video, use [the transparent overlays and timeline composer](../line-world-video/references/insertar-graficos.md). Keep the original master and apply all non-overlapping placements in one encode.
+
+Read [palette-policy.md](references/palette-policy.md) before authoring or composing visuals. Use one exact colorset per shot. Start D3 and Three.js in automatic mode unless explicitly pinned. Check their palette decisions at each cut and report preserved source media separately.
 Read [solid-surfaces.md](references/solid-surfaces.md) for solid-first category fills, black/white text on the actual fill, and palette exhaustion before border variants.
 
 Use the story, palette and timing from `line-world-video` when assembling a Line World sequence. Own the source contract, output format, scene composition, cross-asset interaction, master timeline, final renderer, audio mux, review loop, and delivery gate. Do not recreate diagrams, charts, illustrations, 3D scenes, or standalone SVG-only video rendering that an available specialist skill owns.
@@ -79,11 +91,11 @@ Keep the fallback at native size while comparing scene placement.
 
 ## Routing map
 
-- D3: bespoke SVG/data geometry, joins, simulations, linked views, or custom interaction.
+- [Line World D3](../line-world-d3/SKILL.md) for SVG data geometry, comparisons, time series, targets and linked views.
 - ECharts: conventional chart grammar and chart-specific SVG animation.
 - PlantUML: UML, architecture, deployment, cloud, and notation-led technical diagrams.
 - Mermaid: flow, sequence, state, relationship, schedule, and other Mermaid-native diagrams.
-- Three.js: meaningful depth, camera motion, particles, materials, or WebGL interaction.
+- [Line World Three.js](../line-world-threejs/SKILL.md) for meaningful depth, exploded views, camera motion and WebGL overlays.
 - Image generation: raster illustration, texture, cutout, or visual plate.
 - Manim SVG video: standalone SVG-only sequencing and rendering; return an MP4 and composition manifest for optional downstream use here.
 - Animated SVG to GIF: GIF conversion only; the video skill owns placement and synchronization afterward.

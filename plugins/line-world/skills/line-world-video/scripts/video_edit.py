@@ -185,6 +185,19 @@ def changed_plan(root,patch):
   if key=='id':raise ValueError('Stable IDs are immutable in field patches; author a deliberate structural revision instead.')
   if 'expect' in op and old!=op['expect']:raise ValueError('Expected prior value differs at '+op['path'])
   if old!=op['value']:parent[key]=copy.deepcopy(op['value']);changes.append({'file':alias,'path':op['path'],'before':old,'after':op['value']})
+ # A generated project has one palette, even when a patch targets its theme.
+ if 'palette' in after['story']:
+  explicit={op.get('file','story'):after[op.get('file','story')]['palette']
+            for op in patch['changes'] if op.get('file','story') in ('story','theme') and op['path']=='palette'}
+  if len(explicit)==2 and explicit['story']!=explicit['theme']:
+   raise ValueError('Story and theme must use the same palette.')
+  if explicit:
+   selected=next(iter(explicit.values()))
+   for alias in ('story','theme'):
+    old=after[alias]['palette']
+    if old!=selected:
+     after[alias]['palette']=selected
+     changes.append({'file':alias,'path':'palette','before':old,'after':selected})
  for kind,value in after.items():validate_document(value,kind)
  # Existing aligned cues cannot extend beyond a revised scene budget.
  by_id={s['id']:s for s in after['story'].get('scenes',[])}

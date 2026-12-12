@@ -13,6 +13,7 @@ import re
 import subprocess
 
 from build_composite_scene import build
+from video_browser import script_command
 
 
 def main():
@@ -76,10 +77,10 @@ def main():
     if source_dir.exists() and any(source_dir.iterdir()) and not args.force:
         parser.error("The asset folder is not empty; use fresh paths or --force for an authorized rebuild.")
     source_dir.mkdir(parents=True, exist_ok=True)
+    asset_command = script_command(Path(__file__).with_name("scaffold_connected_asset.py"), "playwright")
     for node in nodes:
         svg, report = source_dir / f"{node['id']}.svg", source_dir / f"{node['id']}.json"
-        subprocess.run(["uv", "run", "--script", str(Path(__file__).with_name("scaffold_connected_asset.py")),
-                        "--label", node["label"], "--output", str(svg), "--report", str(report)], check=True,
+        subprocess.run([*asset_command, "--label", node["label"], "--output", str(svg), "--report", str(report)], check=True,
                        stdout=subprocess.DEVNULL)
         meta = json.loads(report.read_text(encoding="utf-8"))
         node.update({"width": meta["width"], "height": meta["height"], "svg": svg, "report": report})

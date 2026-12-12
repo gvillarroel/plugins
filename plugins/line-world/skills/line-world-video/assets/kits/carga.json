@@ -1,0 +1,14 @@
+{
+  "brief": "¿En qué etapa pasa más tiempo un pedido?",
+  "intent": "compare-categories",
+  "title": "Tiempo por pedido",
+  "unit": "min",
+  "focus": "Búsqueda",
+  "duration": 2,
+  "rows": [
+    {"category": "Registro", "value": 1},
+    {"category": "Búsqueda", "value": 8},
+    {"category": "Embalaje", "value": 3},
+    {"category": "Despacho", "value": 2}
+  ]
+}

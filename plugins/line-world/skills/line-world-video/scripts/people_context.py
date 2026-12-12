@@ -5,12 +5,9 @@
 # ///
 """Check that every portrait has a spoken name, contribution, caption and cue."""
 import argparse
-import functools
-import http.server
 import json
 import math
 import re
-import threading
 import unicodedata
 from pathlib import Path
 from urllib.parse import urlparse
@@ -82,25 +79,23 @@ def review(story, media=None, cues=None, visible=None, require_observed=False):
 
 
 def inspect_html(html, story, screenshot=None):
-    from inspect_focus import browser_path, Quiet
+    from inspect_focus import browser_path
+    from local_scene import open_local_scene
     from playwright.sync_api import sync_playwright
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(html.resolve().parent)))
-    threading.Thread(target=server.serve_forever, daemon=True).start(); scenes = []; errors = []
-    try:
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch(executable_path=browser_path(), headless=True)
-            page = browser.new_page(viewport={'width': 1920, 'height': 1080}); page.on('pageerror', lambda e: errors.append(str(e)))
-            page.goto(f'http://127.0.0.1:{server.server_port}/{html.name}?capture=1')
-            page.evaluate('async()=>{await document.fonts.ready;if(window.ready?.then)await window.ready;}')
-            for i, scene in enumerate(story['scenes']):
-                if not scene.get('people'): continue
-                page.evaluate('s=>{const f=window.renderClip||window.renderAt;f(s.i,s.at);}', {'i': i, 'at': scene.get('clipSeconds', scene.get('duration'))/2})
-                people = page.evaluate('''sid=>{const frame=document.querySelector('#stage').getBoundingClientRect(),inside=(a,b)=>a.left>=b.left-1&&a.right<=b.right+1&&a.top>=b.top-1&&a.bottom<=b.bottom+1,hit=(a,b,p=3)=>a.left<b.right+p&&a.right>b.left-p&&a.top<b.bottom+p&&a.bottom>b.top-p;return [...document.querySelectorAll('[data-person-id]')].filter(g=>g.dataset.personScene===sid||g.closest('#scene-'+sid)||g.closest('[data-scene-id="'+sid+'"]')).map(g=>{const name=g.querySelector('[data-person-name]'),caption=[...g.querySelectorAll('[data-person-caption]')],photo=g.querySelector('image')?.getBoundingClientRect(),labels=[name,...caption].filter(Boolean);return{id:g.dataset.personId,name:name?.textContent||'',caption:caption.map(t=>t.textContent),legible:!!name&&!!photo&&caption.length>0&&labels.every((t,i)=>{const b=t.getBoundingClientRect();return inside(b,frame)&&!hit(b,photo)&&b.height>=19&&+getComputedStyle(t).opacity>.01&&labels.every((other,j)=>i===j||!hit(b,other.getBoundingClientRect()));})}});}''', scene['id'])
-                scenes.append({'id': scene['id'], 'people': people})
-            if screenshot:
-                screenshot.parent.mkdir(parents=True, exist_ok=True); page.screenshot(path=str(screenshot.resolve()))
-            browser.close()
-    finally: server.shutdown(); server.server_close()
+    scenes, errors = [], []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=browser_path(), headless=True)
+        page = browser.new_page(viewport={'width': 1920, 'height': 1080}); page.on('pageerror', lambda e: errors.append(str(e)))
+        open_local_scene(page, html, errors, query='capture=1')
+        page.evaluate('async()=>{await document.fonts.ready;if(window.ready?.then)await window.ready;}')
+        for i, scene in enumerate(story['scenes']):
+            if not scene.get('people'): continue
+            page.evaluate('s=>{const f=window.renderClip||window.renderAt;f(s.i,s.at);}', {'i': i, 'at': scene.get('clipSeconds', scene.get('duration'))/2})
+            people = page.evaluate('''sid=>{const frame=document.querySelector('#stage').getBoundingClientRect(),inside=(a,b)=>a.left>=b.left-1&&a.right<=b.right+1&&a.top>=b.top-1&&a.bottom<=b.bottom+1,hit=(a,b,p=3)=>a.left<b.right+p&&a.right>b.left-p&&a.top<b.bottom+p&&a.bottom>b.top-p;return [...document.querySelectorAll('[data-person-id]')].filter(g=>g.dataset.personScene===sid||g.closest('#scene-'+sid)||g.closest('[data-scene-id="'+sid+'"]')).map(g=>{const name=g.querySelector('[data-person-name]'),caption=[...g.querySelectorAll('[data-person-caption]')],photo=g.querySelector('image')?.getBoundingClientRect(),labels=[name,...caption].filter(Boolean);return{id:g.dataset.personId,name:name?.textContent||'',caption:caption.map(t=>t.textContent),legible:!!name&&!!photo&&caption.length>0&&labels.every((t,i)=>{const b=t.getBoundingClientRect();return inside(b,frame)&&!hit(b,photo)&&b.height>=19&&+getComputedStyle(t).opacity>.01&&labels.every((other,j)=>i===j||!hit(b,other.getBoundingClientRect()));})}});}''', scene['id'])
+            scenes.append({'id': scene['id'], 'people': people})
+        if screenshot:
+            screenshot.parent.mkdir(parents=True, exist_ok=True); page.screenshot(path=str(screenshot.resolve()))
+        browser.close()
     if errors: raise ValueError('Source browser errors: '+str(errors))
     return {'observed': True, 'evidence': 'Actual loaded local SVG, rendered reading poses, measured label/image bounds.', 'scenes': scenes}
 

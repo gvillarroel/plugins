@@ -13,7 +13,9 @@ import json
 from pathlib import Path
 import re
 import sys
-from colorset_adapter import adapt_artifact, category_style
+from colorset_adapter import CONTRACT, COLORSET_CHOICES, adapt_artifact, category_palette, category_style
+
+PALETTES = json.loads(CONTRACT.read_text(encoding="utf8"))["colorsets"]
 
 
 COLORSET1 = {
@@ -238,7 +240,7 @@ def network_script(args: argparse.Namespace, palette: dict[str, str]) -> str:
         "nodeClass": args.node_class, "linkClass": args.link_class,
         "width": args.width, "height": args.height, "palette": palette,
         "autoWidth": getattr(args, "auto_width", False), "autoHeight": getattr(args, "auto_height", False),
-        "textOnFill": json.loads((Path(__file__).resolve().parents[1] / "assets/palettes/video-colors.json").read_text(encoding="utf-8"))["colorsets"][args.colorset]["textOnFill"],
+        "textOnFill": PALETTES[args.colorset]["textOnFill"],
     }
     return """
 (()=>{const spec=__SPEC__,svg=d3.select(`#${CSS.escape(spec.svgId)}`),defs=svg.append("defs");
@@ -271,7 +273,7 @@ groups.transition().duration(360).delay((d,i)=>120+i*55).attr("opacity",1);})();
 """.replace("__SPEC__", json_script(spec)).replace("__FIT__", diagram_fit_script())
 
 
-def flow_script(args: argparse.Namespace, palette: dict[str, str]) -> str:
+def flow_script(args: argparse.Namespace, palette: dict[str, str], paint_contract=None) -> str:
     node_labels = list(args.flow_node)
     if not node_labels and args.node:
         node_labels = [label for label, _ in args.node]
@@ -291,7 +293,7 @@ def flow_script(args: argparse.Namespace, palette: dict[str, str]) -> str:
         except ValueError as error:
             raise ValueError(f"Flow link value must be numeric: {source}->{target}={display}") from error
         links.append({"source": source, "target": target, "value": numeric, "display": display})
-    paint_contract = json.loads((Path(__file__).resolve().parents[1] / "assets/palettes/video-colors.json").read_text(encoding="utf-8"))["colorsets"][args.colorset]
+    paint_contract = paint_contract or PALETTES[args.colorset]
     node_styles = [category_style(index, paint_contract, palette["surface"]) for index in range(len(node_labels))]
     spec = {
         "svgId": args.svg_id, "nodes": [{"id": label, "color": style["fill"], **style}
@@ -346,7 +348,7 @@ rects.transition().duration(360).delay((d,i)=>80+i*55).ease(d3.easeCubicOut).att
 def logo_script(args: argparse.Namespace, palette: dict[str, str]) -> str:
     if not args.brand or not args.tagline:
         raise ValueError("Logo artifacts require --brand and --tagline")
-    paint_contract = json.loads((Path(__file__).resolve().parents[1] / "assets/palettes/video-colors.json").read_text(encoding="utf-8"))["colorsets"][args.colorset]
+    paint_contract = PALETTES[args.colorset]
     spec = {
         "svgId": args.svg_id, "brand": args.brand, "tagline": args.tagline,
         "width": args.width, "height": args.height, "colorset": args.colorset,
@@ -382,6 +384,20 @@ svg.append("text").attr("class",spec.taglineClass).attr("x",spec.width*.48).attr
 
 
 def build(args: argparse.Namespace) -> tuple[str, dict[str, str]]:
+    args = argparse.Namespace(**vars(args))
+    # A quantitative series has one paint, regardless of the number of observations.
+    count = 1
+    roles = set()
+    if args.kind == "flow":
+        count = max(1, len(args.flow_node or args.node))
+    elif args.kind == "network":
+        roles = {ROLE_ALIASES.get(role.casefold()) for _, role in args.node}
+        # Named roles are fixed by the caller. Only a required hue can expand the palette.
+    decision, contract = category_palette(args.colorset, PALETTES, count)
+    if decision["requested"] == "auto" and roles.intersection({"blue","orange","green","purple","yellow"}):
+        # A requested semantic hue must retain its meaning, even on a small network.
+        decision = dict(decision, selected="colorset2", reason="required-role")
+    args.colorset = decision["selected"]
     if args.width is None:
         args.auto_width = True
         args.width = 900
@@ -407,13 +423,15 @@ def build(args: argparse.Namespace) -> tuple[str, dict[str, str]]:
         flow_nodes = args.flow_node or [label for label, _ in args.node]
         require_order_safe_title(args.title, flow_nodes)
         description = f"Nodes in order: {', '.join(flow_nodes)}. {args.description} Link values in order: {', '.join(args.link_value)}."
-        script = flow_script(args, palette)
+        script = flow_script(args, palette, contract)
     else:
         attributes.setdefault("data-logo-pattern", args.pattern_id)
         description = f"{args.description} Brand: {args.brand}. Tagline: {args.tagline}. Logo mode: {args.logo_mode}."
         script = logo_script(args, palette)
-    decision = {"route": args.route, "colorset": args.colorset, "patternId": args.pattern_id, "reason": args.reason}
-    return base_html(args, description, attributes, script), decision
+    result = {"route": args.route, "colorset": args.colorset, "patternId": args.pattern_id, "reason": args.reason}
+    if decision["requested"] == "auto":
+        result["paletteReason"] = decision["reason"]
+    return base_html(args, description, attributes, script), result
 
 
 def make_parser() -> argparse.ArgumentParser:
@@ -448,7 +466,7 @@ pattern through --svg-pattern-id. Pass every other exact data-* contract with
 repeated --attribute flags.
 
 All forms also require --output, --decision-output, --title, --description,
---route, --colorset, --pattern-id, --svg-id, and --reason.
+--route, --pattern-id, --svg-id, and --reason.
 """,
     )
     parser.add_argument("--kind", choices=("bar", "lollipop", "network", "flow", "logo"), required=True)
@@ -457,7 +475,7 @@ All forms also require --output, --decision-output, --title, --description,
     parser.add_argument("--title", required=True)
     parser.add_argument("--description", required=True)
     parser.add_argument("--route", required=True)
-    parser.add_argument("--colorset", choices=("colorset1", "colorset2"), required=True)
+    parser.add_argument("--colorset", choices=COLORSET_CHOICES, default="auto")
     parser.add_argument("--pattern-id", required=True)
     parser.add_argument("--svg-pattern-id", help="Optional data-pattern-id when it differs from the decision/global pattern ID.")
     parser.add_argument("--svg-id", required=True)

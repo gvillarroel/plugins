@@ -63,23 +63,37 @@
     .attr("class", "line-series").attr("id", row => row.id).attr("aria-label", row => row.label);
   const line = d3.line().defined(point => point.value !== null)
     .x(point => x(point.category)).y(point => y(point.value));
-  const colors = [palette.ink, palette.blue || palette.primary_dark, palette.purple || palette.ink_dark, palette.green || palette.ink];
+  const colors = spec.colors;
   const dashes = ["7 4", "2 4", "9 4 2 4", "12 4"];
   groups.each(function (row) {
     const group = d3.select(this);
     const selected = row.id === emphasis;
     const secondary = row.index - (rows.findIndex(item => item.id === emphasis) < row.index ? 1 : 0);
-    const paint = selected ? palette.primary : colors[secondary];
+    const paint = colors[selected ? 0 : secondary + 1];
     const dash = selected ? null : dashes[secondary];
-    group.append("path").attr("class", "series-line").attr("d", line(row.points)).attr("fill", "none")
+    // Preserve the pale series color, gaps and dashes on a white plotting surface.
+    const backed = spec.backed.includes(paint);
+    function support(stroke) {
+      if (!backed) return;
+      const underlay = stroke.node().cloneNode(false);
+      underlay.setAttribute("class", "contrast-edge");
+      underlay.setAttribute("aria-hidden", "true");
+      underlay.setAttribute("stroke", palette.ink);
+      underlay.setAttribute("stroke-width", Number(stroke.attr("stroke-width")) + 1.8);
+      stroke.node().before(underlay);
+    }
+    const trace = group.append("path").attr("class", "series-line").attr("d", line(row.points)).attr("fill", "none")
       .attr("stroke", paint).attr("stroke-width", selected ? 2.8 : 2.2)
       .attr("stroke-linecap", "round").attr("stroke-linejoin", "round").attr("stroke-dasharray", dash);
+    support(trace);
     group.selectAll("circle").data(row.visible).join("circle")
       .attr("cx", point => x(point.category)).attr("cy", point => y(point.value)).attr("r", selected ? 3.4 : 2.7)
-      .attr("fill", selected ? paint : palette.surface).attr("stroke", paint).attr("stroke-width", 1.4);
+      .attr("fill", selected || backed ? paint : palette.surface).attr("stroke", backed ? palette.ink : paint)
+      .attr("stroke-width", 1.4);
     const endX = x(row.last.category), endY = y(row.last.value);
-    group.append("polyline").attr("points", `${endX},${endY} ${right+5},${endY} ${right+19},${row.labelY}`)
+    const leader = group.append("polyline").attr("points", `${endX},${endY} ${right+5},${endY} ${right+19},${row.labelY}`)
       .attr("fill", "none").attr("stroke", paint).attr("stroke-width", 1.2).attr("stroke-dasharray", dash);
+    support(leader);
     group.append("text").attr("class", "direct-label").attr("x", right + 24).attr("y", row.labelY)
       .attr("dy", "0.35em").attr("font-size", 13).attr("font-weight", 700).attr("fill", palette.ink_dark)
       .text(row.label);

@@ -1,0 +1,17 @@
+{
+  "brief": "¿Cómo evoluciona la cola de pedidos a lo largo del turno?",
+  "intent": "trend",
+  "title": "Pedidos en espera",
+  "unit": "pedidos",
+  "timeUnit": "min",
+  "duration": 7,
+  "rows": [
+    {"t": 0, "value": 0},
+    {"t": 10, "value": 8},
+    {"t": 15, "value": 12},
+    {"t": 20, "value": null},
+    {"t": 30, "value": 6},
+    {"t": 45, "value": 2},
+    {"t": 60, "value": 0}
+  ]
+}

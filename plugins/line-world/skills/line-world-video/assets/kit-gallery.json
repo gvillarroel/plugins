@@ -1,0 +1,89 @@
+{
+  "image_sha256": "8f7b035af0ed8286730eef130bdc4b43101b233454f2f559574b3b7d8f7b467e",
+  "kits": {
+    "entradas": {
+      "brief_sha256": "4ee23371d7e8827a7daf177062dc4c8bc506608530ed2051c606254492fa3e01",
+      "movie_sha256": "c6fb456ac5d4e16ed5afe7a0204946380732d9bf1999a854b12b4e2bf7e13c80",
+      "frame": 155,
+      "fps": 24
+    },
+    "evento": {
+      "brief_sha256": "31a6a325e174877e92ac999318c70d9a643d7dabc8282fe221bb5de13d95eac4",
+      "movie_sha256": "cfa2b9f458233010c6debf965e7e773bb6092a50ce5c0e56dbb8c744c786d35b",
+      "frame": 155,
+      "fps": 24
+    },
+    "flujo": {
+      "brief_sha256": "df5a0fc137bf4bb1d183201d0aa4d6bb152db760dc807bbc5b1d0f5cf14d3094",
+      "movie_sha256": "b758838c18d53aa5693185c7a8e2d5890ab62af7d01acc6a9d35cc6f926bd121",
+      "frame": 167,
+      "fps": 24
+    },
+    "carga": {
+      "brief_sha256": "c25bc6c064ebc61a39fb408584db4421535116fdd134fcce0f3eb4fe83aa6718",
+      "movie_sha256": "3d3ba1e14d74ffd2886e7296816523e549e353601337516d6125e5d816a8fd12",
+      "frame": 196,
+      "fps": 24
+    },
+    "mejora": {
+      "brief_sha256": "5b5ed2fdaa777bbb090f4c767cbed87e2ef8122be1933ecb4293e5bd51cc7751",
+      "movie_sha256": "126e13ac679168b1fe0602fedb92840fe35d7e6bd29a4d26ee59fb4915cb6eb7",
+      "frame": 167,
+      "fps": 24
+    },
+    "tasas": {
+      "brief_sha256": "e4f36520b0e15a1f28717a56ce361d34063a30fc3db1f0814440f490c2bcfd58",
+      "movie_sha256": "6d559bcef38cdf5e673566969985d10a3b628fb410e3ab740a456da9dbaf31f1",
+      "frame": 143,
+      "fps": 24
+    },
+    "conjunto": {
+      "brief_sha256": "0b56f454931867617e4dd34bb6c76babe0071586fed8315b59bf26f5ba116495",
+      "movie_sha256": "35d6093f8007c3dddf7b21f4a61de45594a0a9b023553953e52f4513e74c7d22",
+      "frame": 191,
+      "fps": 24
+    },
+    "tendencia": {
+      "brief_sha256": "5f27d58f4a3b25521461ed5710f5197676d1cd7672ed83743e297aa0dac2c658",
+      "movie_sha256": "ea6cb667f0810b355626281500dc8d46f61f7431a8fcead8b184d55b44c532a2",
+      "frame": 167,
+      "fps": 24
+    },
+    "jerarquia": {
+      "brief_sha256": "25a2f73e116601a0fbaaeef02ced10233d7d8af240167aed2a6b8ec0e3885ff3",
+      "movie_sha256": "783f17e8ff5df25462dc121083c8a1b067cf8ac2941f8f5e8c72d536f1af6349",
+      "frame": 249,
+      "fps": 24
+    },
+    "grupos": {
+      "brief_sha256": "12421c01db13e17f08e28a9e8128c83a98c538d188e6db5e81a59da7506db197",
+      "movie_sha256": "971c634bce86926018fa5423481696fd21bfbb92d8a0738042b76b970def8be7",
+      "frame": 191,
+      "fps": 24
+    },
+    "mensajes": {
+      "brief_sha256": "a1326202a09fd4d0883050c95d132b846bb145ea710790c60244f02406c9b3b3",
+      "movie_sha256": "ddd4970a1338d0f2ae6233389e8f2ce11a243b9928537b363b22f8044b507a99",
+      "frame": 239,
+      "fps": 24
+    },
+    "estados": {
+      "brief_sha256": "4487e4df73f8d3c2af867daa2158bc91fa939851d3c057333b702bcfda2c44dc",
+      "movie_sha256": "aa3a6c1377f9c86a64f0d0bc60054741e9eb3d4b1abb7c5a8fafacb532e77a82",
+      "frame": 239,
+      "fps": 24
+    },
+    "rango": {
+      "brief_sha256": "8dbb05c462366171861020863ee838a093a0f235ef1405a57391e1da697f66e5",
+      "movie_sha256": "f106d51c1155ca82cdd0f2c261485067cb05189d671e6cabc6ada088f25a36ee",
+      "frame": 208,
+      "fps": 24
+    },
+    "trayectoria": {
+      "brief_sha256": "1925e3df388edda1c8ff7acf26d567872be338e58e4571d861db0881d5ff525a",
+      "movie_sha256": "650a3b23b606da2f8fedba1c3ae67d2a2ebd384551096d7af825bc8c0ed1343a",
+      "frame": 179,
+      "fps": 24
+    }
+  }
+}

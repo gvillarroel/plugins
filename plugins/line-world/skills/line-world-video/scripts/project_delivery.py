@@ -45,8 +45,8 @@ def local(root, value):
     return path
 
 
-def run(args):
-    result = subprocess.run(args, capture_output=True)
+def run(args, *, cwd=None):
+    result = subprocess.run(args, capture_output=True, cwd=cwd)
     if result.returncode: raise ValueError(result.stderr.decode('utf-8', errors='replace')[-1600:])
     return result.stdout
 
@@ -55,14 +55,38 @@ def probe(path):
     return json.loads(run(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(path)]))
 
 
-def video_info(path, fps):
-    data = probe(path)
+def video_info(path, fps, data=None):
+    if data is None:
+        data = probe(path)
     stream = next((s for s in data['streams'] if s['codec_type'] == 'video'), None)
     if not stream or not str(stream.get('nb_frames', '')).isdigit(): raise ValueError('A clip needs a measured video frame count: ' + path.name)
     numerator, denominator = map(int, stream['r_frame_rate'].split('/'))
     if numerator != fps * denominator: raise ValueError('Clip frame rate differs from the assembly clock: ' + path.name)
     if stream['codec_name'] != 'h264': raise ValueError('Use compatible H.264 scene clips for stream-copy assembly.')
+    if abs(float(stream['duration']) - int(stream['nb_frames']) / fps) > .002:
+        raise ValueError('Video duration differs from its frame budget: ' + path.name)
     return stream
+
+
+def check_assembly(movie, fps, frames):
+    """Verify the real presentation timeline before replacing any existing film."""
+    data = probe(movie)
+    video = video_info(movie, fps, data)
+    if int(video['nb_frames']) != frames:
+        raise ValueError('Complete movie frame count differs from the scene budgets.')
+    audio = next((s for s in data['streams'] if s['codec_type'] == 'audio'), None)
+    if not audio or abs(float(audio['start_time'])) > .002 or abs(float(audio['duration']) - frames / fps) > .002:
+        raise ValueError('Complete audio does not cover the assembled frame clock.')
+    # B-frames arrive out of order. A correct count and mean frame rate can
+    # still hide a gap at a join compensated by a short frame later.
+    packets = run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+                   'packet=pts_time', '-of', 'csv=p=0', str(movie)])
+    times = sorted(float(line.split(b',')[0]) for line in packets.splitlines() if line.strip())
+    if len(times) != frames or any(abs(t - index / fps) > .002 for index, t in enumerate(times)):
+        raise ValueError('Complete video timestamps differ from the assembled frame clock.')
+    run(['ffmpeg', '-v', 'error', '-xerror', '-i', str(movie), '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'])
+    return {'videoSeconds': float(video['duration']), 'audioSeconds': float(audio['duration']),
+            'maxFrameDriftMs': round(1000 * max(abs(t - i / fps) for i, t in enumerate(times)), 4)}
 
 
 def validate(request):
@@ -128,18 +152,21 @@ def assemble(request, output, report, replace=False):
     if output.exists() and not replace: raise ValueError('Output exists without a matching cache receipt. Choose a new path or use --replace for an owned revision.')
     if float(probe(voice)['format'].get('duration', 0)) * RATE * STRIDE > 512 * 1024 * 1024:
         raise ValueError('Split narration references larger than the 512 MiB decoded-audio budget.')
-    pcm = run(['ffmpeg', '-v', 'error', '-i', str(voice), '-vn', '-f', 's16le', '-ar', str(RATE), '-ac', '2', 'pipe:1'])
+    pcm = run(['ffmpeg', '-v', 'error', '-xerror', '-i', str(voice), '-vn', '-f', 's16le', '-ar', str(RATE), '-ac', '2', 'pipe:1'])
     declared = round(sum(s['voiceSeconds'] for s in data['scenes']) * RATE) * STRIDE
     if declared > len(pcm) + STRIDE: raise ValueError('Measured narration extends beyond the actual decoded reference.')
     tail = array.array('h', pcm[declared:])
     if len(tail) > RATE * 2 / 4: raise ValueError('Reference exceeds the measured timeline by more than 250 ms. Remeasure it.')
     preserve_tail = any(tail)
     records, chunks, cursor, profiles = [], [], 0.0, []
+    frame_cursor = 0
+    playlist = []
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='assembly-', dir=output.parent) as temporary:
         work = Path(temporary)
         for index, (scene, clip) in enumerate(zip(data['scenes'], clips, strict=True)):
-            stream = video_info(clip, fps); frames = original = int(stream['nb_frames'])
+            media = probe(clip)
+            stream = video_info(clip, fps, media); frames = original = int(stream['nb_frames'])
             profiles.append(tuple(stream.get(k) for k in ['codec_name', 'width', 'height', 'pix_fmt', 'time_base', 'profile', 'level']))
             if profiles[-1] != profiles[0]: raise ValueError('Scene clips have incompatible video parameters.')
             first = round(cursor * RATE) * STRIDE; cursor += scene['voiceSeconds']
@@ -147,29 +174,41 @@ def assemble(request, output, report, replace=False):
             speech = pcm[first:last]
             if index == len(clips) - 1 and preserve_tail:
                 speech = pcm[first:]; frames = max(frames, math.ceil(len(speech) / STRIDE * fps / RATE))
-            target = round(frames * RATE / fps) * STRIDE
+            # Round absolute boundaries. At 24 fps one frame spans 1837.5 samples.
+            next_frame = frame_cursor + frames
+            target = (round(next_frame * RATE / fps) - round(frame_cursor * RATE / fps)) * STRIDE
             rounding = max(0, len(speech) - target)
             if rounding > STRIDE: raise ValueError('Measured speech exceeds clip budget: ' + scene['id'] + '. Rerender the visual; do not shorten speech.')
             if rounding: speech = speech[:-rounding]
             chunks.append(speech + bytes(target - len(speech)))
             staged = work / f'clip-{index:04d}.mp4'
             if frames > original:
-                run(['ffmpeg', '-v', 'error', '-i', str(clip), '-vf', 'tpad=stop_mode=clone:stop_duration=0.25', '-frames:v', str(frames), '-an', '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', stream['pix_fmt'], '-video_track_timescale', str(int(stream['time_base'].split('/')[1])), str(staged)])
+                run(['ffmpeg', '-v', 'error', '-xerror', '-i', str(clip), '-map', '0:v:0', '-map_chapters', '-1', '-vf', f'tpad=stop_mode=clone:stop={frames-original}', '-frames:v', str(frames), '-an', '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', stream['pix_fmt'], '-video_track_timescale', str(int(stream['time_base'].split('/')[1])), str(staged)])
+            elif len(media['streams']) > 1:
+                # Unused audio, subtitles and chapters can extend the concat
+                # demuxer's clock or change the stream order between clips.
+                run(['ffmpeg', '-v', 'error', '-xerror', '-i', str(clip), '-map', '0:v:0',
+                     '-map_chapters', '-1', '-c:v', 'copy', str(staged)])
             else:
                 try: os.link(clip, staged)
                 except OSError: shutil.copyfile(clip, staged)
+            span_us = round(next_frame * 1_000_000 / fps) - round(frame_cursor * 1_000_000 / fps)
+            playlist.append(f"file '{staged.name}'\nduration {span_us}us\n")
+            frame_cursor = next_frame
             records.append({'id': scene['id'], 'frames': frames, 'voiceSamples': len(speech) // STRIDE, 'paddingSamples': (target - len(speech)) // STRIDE, 'boundaryRoundingSamples': rounding // STRIDE, 'extraFinalHoldFrames': frames - original})
         aligned = b''.join(chunks)
         with wave.open(str(work / 'voice.wav'), 'wb') as wav:
             wav.setnchannels(2); wav.setsampwidth(2); wav.setframerate(RATE); wav.writeframes(aligned)
-        (work / 'concat.txt').write_text(''.join(f"file 'clip-{i:04d}.mp4'\n" for i in range(len(clips))), encoding='utf-8')
+        (work / 'concat.txt').write_text(''.join(playlist), encoding='utf-8')
         movie = work / 'complete.mp4'
-        run(['ffmpeg', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', str(work / 'concat.txt'), '-i', str(work / 'voice.wav'), '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(movie)])
-        actual = video_info(movie, fps); expected = sum(s['frames'] for s in records)
-        if int(actual['nb_frames']) != expected: raise ValueError('Complete movie frame count differs from the scene budgets.')
-        run(['ffmpeg', '-v', 'error', '-i', str(movie), '-f', 'null', '-'])
+        # FFmpeg resolves concat entries as URLs. A '#' in an absolute parent
+        # path would otherwise discard the rest of that directory.
+        run(['ffmpeg', '-v', 'error', '-xerror', '-f', 'concat', '-i', 'concat.txt', '-i', 'voice.wav',
+             '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
+             '-movflags', '+faststart', movie.name], cwd=work)
+        clock = check_assembly(movie, fps, frame_cursor)
         result = {'ok': True, 'reused': False, 'nativeGoogleVidsExport': False, 'deliveryKind': 'local-assembly', 'voiceProvenance': data['voice']['provenance'],
-                  'inputsSha256': key, 'video': str(output.resolve()), 'videoSha256': sha(movie), 'frames': expected, 'fps': fps, 'duration': expected / fps,
+                  'inputsSha256': key, 'video': str(output.resolve()), 'videoSha256': sha(movie), 'frames': frame_cursor, 'fps': fps, 'duration': frame_cursor / fps, 'clock': clock,
                   'alignedPcmSha256': hashlib.sha256(aligned).hexdigest(), 'nativeReferenceSha256': sha(voice), 'discardedZeroTailSamples': 0 if preserve_tail else len(tail) // 2, 'scenes': records}
         os.replace(movie, output)
     save(report, result); return result

@@ -1,0 +1,10 @@
+{
+  "scene": "processor",
+  "colorset": "auto",
+  "duration": 6,
+  "labels": [
+    "Disipador",
+    "Procesador",
+    "Placa base"
+  ]
+}

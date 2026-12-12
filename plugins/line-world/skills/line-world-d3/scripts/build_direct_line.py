@@ -15,7 +15,9 @@ import sys
 
 sys.dont_write_bytecode = True
 
-from build_contract_artifact import json_script, palette_for
+from build_contract_artifact import PALETTES, json_script, palette_for
+from palette_policy import contrast
+from colorset_adapter import COLORSET_CHOICES, category_palette, category_style
 
 
 SKILL = Path(__file__).resolve().parents[1]
@@ -53,18 +55,28 @@ def data_for(path, emphasis, svg_id):
 def build(args, data):
     runtime = (SKILL / "assets/vendor/d3.v7.9.0.min.js").read_text(encoding="utf-8").replace("</script", "<\\/script")
     renderer = (SKILL / "assets/templates/direct-line.js").read_text(encoding="utf-8")
+    decision, contract = category_palette(args.colorset, PALETTES, len(data["series"]))
+    selected = decision["selected"]
+    palette = palette_for(selected)
+    if decision["requested"] == "colorset2":
+        # Explicit colorset2 keeps the video line preset.
+        colors = [palette[key] for key in ("primary", "ink", "blue", "purple", "green")][:len(data["series"])]
+    else:
+        colors = [category_style(i, contract, palette["surface"])["fill"] for i in range(len(data["series"]))]
     model = data | {
+        "backed": [c for c in colors if selected == "colorset1" and contrast(c, palette["surface"]) < 3],
+        "colors": colors,
         "title": args.title, "unit": args.unit, "width": args.width, "height": args.height,
-        "palette": palette_for(args.colorset),
+        "palette": palette, "paletteDecision": decision,
     }
     title, description = map(escape, (args.title, args.description))
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title}</title>
 <style>body{{margin:0}}svg{{display:block;max-width:100%;height:auto;font-family:Arial,sans-serif}}</style>
-</head><body data-colorset="{args.colorset}">
+</head><body data-colorset="{selected}">
 <svg id="{args.id}" width="{args.width}" height="{args.height}" viewBox="0 0 {args.width} {args.height}"
-     data-colorset="{args.colorset}" data-pattern-id="d3-line-missing-data" data-renderer="d3"
+     data-colorset="{selected}" data-pattern-id="d3-line-missing-data" data-renderer="d3"
      role="img" aria-labelledby="{args.id}-title {args.id}-description">
 <title id="{args.id}-title">{title}</title><desc id="{args.id}-description">{description}</desc>
 </svg>
@@ -86,7 +98,7 @@ def main():
     parser.add_argument("--emphasis", help="Series ID to emphasize. Defaults to the first series.")
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=320)
-    parser.add_argument("--colorset", choices=("colorset1", "colorset2"), default="colorset1")
+    parser.add_argument("--colorset", choices=COLORSET_CHOICES, default="auto")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:

@@ -1,0 +1,13 @@
+{
+  "brief": "¿Qué tareas corresponden a cada equipo?",
+  "intent": "relationships",
+  "duration": 5,
+  "rows": [
+    {"group": "Edición", "item": "Guion"},
+    {"group": "Edición", "item": "Revisión"},
+    {"group": "Diseño", "item": "Diagramas"},
+    {"group": "Diseño", "item": "Animación"},
+    {"group": "Audio", "item": "Grabación"},
+    {"group": "Audio", "item": "Mezcla"}
+  ]
+}

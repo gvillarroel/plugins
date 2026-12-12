@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["Pillow>=11,<13", "playwright>=1.51,<2", "numpy>=2,<3"]
 # ///
 """Exercise collection provenance, stale decisions and actual encoded review reuse."""
 import json
@@ -9,10 +9,39 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from review_collection import manual_status,normalize_story,review,save,validate_entries
+from unittest.mock import patch
+from review_collection import manual_status,normalize_story,review,save,source_fingerprint,validate_entries
 
 
 class CollectionTests(unittest.TestCase):
+    def test_review_files_do_not_invalidate_source_or_hide_a_changed_entry_point(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            first, second = root/'first.html', root/'second.html'
+            first.touch()
+            second.touch()
+            def fingerprint(document):
+                return source_fingerprint(document, output=root/'reviews', manual=root/'manual.json')
+            expected = fingerprint(first)
+            save(root/'reviews'/'summary.json', {'ok':True})
+            save(root/'manual.json', {'reviewed':True})
+            self.assertEqual(expected, fingerprint(first))
+            self.assertNotEqual(expected, fingerprint(second))
+            (root/'motion.mjs').write_text("export const t = 1")
+            self.assertNotEqual(expected, fingerprint(first))
+
+    def test_failed_review_cannot_reuse_an_earlier_summary(self):
+        with tempfile.TemporaryDirectory() as folder, patch("review_collection.invoke", return_value=1):
+            root = Path(folder)
+            (root/'movie.mp4').write_bytes(b"changed")
+            save(root/'story.json', {'beats':[{'id':'a','duration':2}]})
+            save(root/'films.json', {'videos':[{'id':'film','story':'story.json','video':'movie.mp4'}]})
+            stale = root/'reviews'/'film'/'encoded'
+            save(stale/'summary.json', {'ok':True})
+            save(stale/'report.json', {'videoSha256':'old'})
+            with self.assertRaisesRegex(ValueError, 'review.log'):
+                review(root/'films.json',root/'reviews')
+
     def test_accepts_authored_scene_and_core_beat_clocks(self):
         self.assertEqual(normalize_story({'beats':[{'id':'a','duration':4}]})['scenes'][0]['clipSeconds'],4)
         self.assertEqual(normalize_story({'scenes':[{'id':'b','clipSeconds':7}]})['scenes'][0]['clipSeconds'],7)

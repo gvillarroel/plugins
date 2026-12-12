@@ -4,12 +4,9 @@
 # dependencies = ["playwright>=1.51,<2", "pillow>=11,<13", "resvg-py==0.5.0", "numpy>=2,<3"]
 # ///
 """Inspect and render the full-frame atlas using the shared capture implementation."""
-import functools
-import http.server
 import json
 import math
 import subprocess
-import threading
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -18,6 +15,7 @@ from atlas_story import partition_check, coverage, validate_atlas
 from color_audit import BROWSER_CHECK as COLOR_CHECK
 from content_scan import source_presence, scan as scan_content
 from inspect_template_motion import inspect_page
+from local_scene import open_local_scene
 
 CHECKS = r"""() => {
  const state=snapshot(),issues=[],warnings=[],stage=document.querySelector('#stage');
@@ -78,22 +76,21 @@ CHECKS = r"""() => {
 
 
 def main_atlas(args):
-    from render_line_world import QuietHandler, browser_path, capture
+    from render_line_world import browser_path, capture
     project,report_path=args.project.resolve(),args.report.resolve()
     report_path.parent.mkdir(parents=True,exist_ok=True)
     images=report_path.parent/(report_path.stem+"-frames");images.mkdir(exist_ok=True)
     story=validate_atlas(json.loads((project/"story.json").read_text(encoding="utf-8-sig")))
     palette=json.loads((project/"assets/palettes/colorsets.json").read_text())["colorsets"][story["palette"]]
     report={"ok":False,"nativeHyperFrames":False,"mode":"atlas","findings":[],"warnings":[],"samples":[],"coverage":coverage(story),"partitions":[{"id":s["id"],**partition_check(s["panels"])} for s in story["scenePlan"]]}
-    server=http.server.ThreadingHTTPServer(("127.0.0.1",0),functools.partial(QuietHandler,directory=str(project)))
-    threading.Thread(target=server.serve_forever,daemon=True).start()
     try:
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=browser_path(),headless=True,args=["--disable-gpu"])
             page=browser.new_page(viewport={"width":story["width"],"height":story["height"]},device_scale_factor=1)
             errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
-            page.goto(f"http://127.0.0.1:{server.server_port}/index.html",wait_until="networkidle")
-            page.evaluate("document.fonts.ready");page.wait_for_function("typeof renderAt==='function'")
+            open_local_scene(page, project / "index.html", errors)
+            page.evaluate("async()=>{await document.fonts.ready;await window.ready}")
+            page.wait_for_function("typeof renderAt==='function'")
             report['contentSource']=source_presence(page,story['duration'],story['fps'])
             report["geometryMotion"]=inspect_page(page,story["fps"],round(story["duration"]*story["fps"]))
             if not report["geometryMotion"]["ok"]:
@@ -159,7 +156,6 @@ def main_atlas(args):
     except Exception as exc:
         report["findings"].append({"error":str(exc)})
     finally:
-        server.shutdown();server.server_close()
         report_path.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     print(json.dumps({"ok":report["ok"],"report":str(report_path),"findings":len(report["findings"]),"warnings":len(report["warnings"])}))
     return 0 if report["ok"] else 2

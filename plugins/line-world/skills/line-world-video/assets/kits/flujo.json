@@ -1,0 +1,11 @@
+{
+  "brief": "¿Qué etapas sigue un pedido en el almacén?",
+  "title": "El recorrido de un pedido",
+  "intent": "relationships",
+  "duration": 4,
+  "rows": [
+    {"source": "Registro", "target": "Búsqueda"},
+    {"source": "Búsqueda", "target": "Embalaje"},
+    {"source": "Embalaje", "target": "Despacho"}
+  ]
+}

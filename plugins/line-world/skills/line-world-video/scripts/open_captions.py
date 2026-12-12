@@ -7,12 +7,13 @@ import os
 import re
 import subprocess
 import tempfile
+import unicodedata
 import zlib
 from fractions import Fraction
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
-from caption_tracks import extract
+from caption_tracks import extract,parse_srt,plain,reading_summary
 
 
 DEFAULT_FONT=Path(__file__).resolve().parents[1]/"assets"/"fonts"/"space-grotesk.ttf"
@@ -26,6 +27,22 @@ def probe(movie):
     return json.loads(output("ffprobe","-v","error","-show_streams","-show_chapters","-of","json",str(movie)))
 
 
+def verify_audio_copy(movie,path,source,rendered):
+    def audio(info):
+        return [stream for stream in info["streams"] if stream["codec_type"]=="audio"]
+    original,copy=audio(source),audio(rendered)
+    def hashes(file):
+        return output("ffmpeg","-nostdin","-v","error","-xerror","-i",str(file),
+                      "-map","0:a","-c","copy","-f","streamhash","-hash","sha256","-")
+    if len(copy)!=len(original) or (original and hashes(movie)!=hashes(path)):
+        raise ValueError("El audio de la copia difiere del original.")
+    for index,(before,after) in enumerate(zip(original,copy),1):
+        if (any(before.get(k)!=after.get(k) for k in ("codec_name","sample_rate","channels"))
+                or before.get("tags",{}).get("language","und")!=after.get("tags",{}).get("language","und")
+                or any(abs(float(before.get(k,0))-float(after.get(k,0)))>.002 for k in ("start_time","duration"))):
+            raise ValueError(f"El idioma, el formato o los tiempos de la pista de audio {index} cambiaron.")
+
+
 NUMBERS=set(("cero un uno una dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince "
              "dieciséis diecisiete dieciocho diecinueve veinte treinta cuarenta cincuenta sesenta setenta ochenta "
              "noventa cien ciento doscientos trescientos cuatrocientos quinientos seiscientos setecientos "
@@ -35,6 +52,13 @@ NUMBERS=set(("cero un uno una dos tres cuatro cinco seis siete ocho nueve diez o
 def number(word):
     return bool(re.search(r"\d",word) or word in NUMBERS or word.startswith("veinti") or
                 (word.endswith("cientas") and word.removesuffix("cientas")+"cientos" in NUMBERS))
+
+
+UNIT_SYMBOLS=set("% ‰ ° °c °f mg g kg lb ml km cm mm km/h mph m/s ms hz khz mhz ghz kw kwh mb gb tb".split())
+
+
+def currency_symbol(word):
+    return len(word)==1 and unicodedata.category(word)=="Sc"
 
 
 def safe_breaks(words, spanish=True):
@@ -48,14 +72,33 @@ def safe_breaks(words, spanish=True):
             protected.update((i,i+1))
         if spanish and cur=="por" and i+1<len(words) and number(prev) and normal[i+1]=="ciento":
             protected.update((i,i+1))
-        if cur in {"%","€","$"} and number(prev):
+        if (cur in UNIT_SYMBOLS or currency_symbol(cur)) and number(prev):
+            protected.add(i)
+        if (prev in {"+","-","−","±"} or currency_symbol(prev)) and number(cur):
             protected.add(i)
     return [i for i in range(1,len(words)) if i not in protected]
 
 
+class CaptionOverflow(ValueError):
+    """A valid caption needs more room than the available band."""
+
+
+JOINERS={"al","del","de","los","las","la","el","que","y","por","un","una","en","a"}
+
+
+def caption_tokens(cue,spanish):
+    tokens=list(re.finditer(r"\S+",cue["text"]))
+    words=[token.group() for token in tokens]
+    if not words:
+        raise ValueError(f"Empty caption {cue['cue']}.")
+    # Render no-break spaces with the font's regular space but honor the author's grouping.
+    allowed=[i for i in safe_breaks(words,spanish)
+             if not re.search(r"[\u00a0\u202f]",cue["text"][tokens[i-1].end():tokens[i].start()])]
+    return tokens,words,allowed
+
+
 def layout(cue,font_file,w,h,preferred,minimum,spanish=True):
-    words=cue["text"].split()
-    allowed=safe_breaks(words,spanish)
+    _,words,allowed=caption_tokens(cue,spanish)
     original=cue["text"].splitlines()
     original_cut=len(original[0].split()) if len(original)==2 else None
     guard=max(10,round(w*.028))
@@ -68,11 +111,13 @@ def layout(cue,font_file,w,h,preferred,minimum,spanish=True):
                 mask=font.getmask(ch)
                 if (mask.size,bytes(mask))==signature:
                     raise ValueError(f"El subtítulo {cue['cue']} necesita el carácter {ch!r}. Usa --font con cobertura de ese idioma.")
+        # Avoid quadratic line construction when a whole paragraph is pasted.
+        if len(words)>2 and font.getlength(" ".join(words))>2*w:
+            continue
         plans=[(None,[" ".join(words)])]+[(i,[" ".join(words[:i])," ".join(words[i:])]) for i in allowed]
         candidates=[]
         for cut,lines in plans:
-            if spanish and cut and cut!=original_cut and words[cut-1].casefold() in {
-                    "al","del","de","los","las","la","el","que","y","por","un","una","en","a"}:
+            if spanish and cut and cut!=original_cut and words[cut-1].casefold() in JOINERS:
                 continue
             widths=[font.getlength(line) for line in lines]
             if max(widths)<=w-2*guard:
@@ -80,34 +125,116 @@ def layout(cue,font_file,w,h,preferred,minimum,spanish=True):
                 candidates.append((criteria,lines))
         if not candidates:
             continue
-        lines=min(candidates,key=lambda candidate:candidate[0])[1]
         strip=Image.new("L",(w,h),32)
         paint=ImageDraw.Draw(strip)
         ascent,descent=font.getmetrics()
         step=ascent+descent+round(px*.12)
-        anchors=[i*step for i in range(len(lines))]
-        line_boxes=[paint.textbbox((w/2,y),t,font=font,anchor="ms") for y,t in zip(anchors,lines)]
-        top=min(b[1] for b in line_boxes)
-        bottom=max(b[3] for b in line_boxes)
-        offset=round((h-bottom+top)/2)-top
-        if offset+top<4:
-            continue
-        boxes=[]
-        for y,t in zip(anchors,lines):
-            where=(w/2,y+offset)
-            paint.text(where,t,font=font,fill=250,anchor="ms")
-            boxes.append(list(paint.textbbox(where,t,font=font,anchor="ms")))
-        assert " ".join(lines)==" ".join(words)
-        return strip, dict(lines=lines,fontPx=px,boxes=boxes)
-    raise ValueError(f"El subtítulo {cue['cue']} excede dos líneas a {minimum} px. Divide ese subtítulo en el origen.")
+        # A preferred two-line break can be too tall for a wide film. Try the
+        # remaining layouts at this size before reducing legibility.
+        for _,lines in sorted(candidates,key=lambda candidate:candidate[0]):
+            boxes=[paint.textbbox((w/2,i*step),line,font=font,anchor="ms") for i,line in enumerate(lines)]
+            top=min(b[1] for b in boxes)
+            bottom=max(b[3] for b in boxes)
+            if bottom-top>h-8 or any(b[0]<4 or b[2]>w-4 for b in boxes):
+                continue
+            offset=(h-bottom+top)//2-top
+            for i,line in enumerate(lines):
+                paint.text((w/2,i*step+offset),line,font=font,fill=250,anchor="ms")
+            boxes=[[x,y+offset,r,b+offset] for x,y,r,b in boxes]
+            assert " ".join(lines)==" ".join(words)
+            return strip, dict(lines=lines,fontPx=px,boxes=boxes)
+    raise CaptionOverflow(f"El subtítulo {cue['cue']} excede dos líneas a {minimum} px. Divide ese subtítulo en el origen.")
 
 
-def prepare(movie,font=DEFAULT_FONT,language=None):
+def page_texts(cue,font_file,w,h,minimum,spanish):
+    """Minimize page turns first, then favor balanced lines and phrase endings."""
+    tokens,words,allowed=caption_tokens(cue,spanish)
+    cuts=[0]+[i for i in allowed if not spanish or words[i-1].casefold() not in JOINERS]+[len(words)]
+    font=ImageFont.truetype(str(font_file),minimum)
+    limit=w-2*max(10,round(w*.028))
+    lines={}
+    for position,start in enumerate(cuts):
+        lines[start]=[]
+        for j in range(position+1,len(cuts)):
+            end=cuts[j]
+            text=" ".join(words[start:end])
+            width=font.getlength(text)
+            if width>limit:
+                break
+            box=font.getbbox(text,anchor="ms")
+            if box[3]-box[1]<=h-8:
+                lines[start].append((end,(1-width/limit)**2,box))
+    step=sum(font.getmetrics())+round(minimum*.12)
+    best={len(words):(0,0,None)}
+    for start in reversed(cuts[:-1]):
+        choices=[]
+        for middle,cost,box in lines[start]:
+            options=[(middle,1.0)]
+            options.extend((end,ragged) for end,ragged,next_box in lines[middle]
+                           if step+next_box[3]-box[1]<=h-8)
+            for end,second_cost in options:
+                if end in best:
+                    pages,score,_=best[end]
+                    penalty=0 if words[end-1].endswith((".","?","!","…",",",";",":")) else .16
+                    choices.append((pages+1,score+cost+second_cost+penalty,end))
+        if choices:
+            best[start]=min(choices)
+    if 0 not in best:
+        raise CaptionOverflow(f"El subtítulo {cue['cue']} contiene un grupo indivisible que no cabe a {minimum} px.")
+    texts=[]
+    start=0
+    while start<len(words):
+        end=best[start][2]
+        texts.append(cue["text"][tokens[start].start():tokens[end-1].end()])
+        start=end
+    return texts
+
+
+def caption_pages(cue,font_file,w,h,preferred,minimum,spanish,paginate,start,end,fps):
+    """Preserve measured cue edges. Estimate only page turns explicitly requested."""
+    def draw(text):
+        return layout(dict(cue,text=text),font_file,w,h,preferred,minimum,spanish)
+    try:
+        strip,details=draw(cue["text"])
+    except CaptionOverflow:
+        if not paginate:
+            raise
+    else:
+        yield strip,dict(**cue,**details,firstFrame=start,endFrameExclusive=end)
+        return
+    texts=page_texts(cue,font_file,w,h,minimum,spanish)
+    hold=math.ceil(fps*Fraction(4,5))
+    if end-start<len(texts)*hold:
+        raise CaptionOverflow(f"El subtítulo {cue['cue']} requiere {len(texts)} páginas de al menos 0,8 s. "
+                              "Ajusta el texto o los tiempos en el origen.")
+    weights=[len(" ".join(text.split())) for text in texts]
+    total=sum(weights)
+    first=start
+    cumulative=0
+    for page,(text,weight) in enumerate(zip(texts,weights),1):
+        cumulative+=weight
+        target=start+round(Fraction((end-start)*cumulative,total))
+        last=min(max(first+hold,target),end-hold*(len(texts)-page))
+        strip,details=draw(text)
+        yield strip,dict(cue=cue["cue"],text=text,**details,page=page,pages=len(texts),
+                         startMs=cue["startMs"] if first==start else math.floor(first*1000/fps),
+                         endMs=cue["endMs"] if last==end else math.floor(last*1000/fps),
+                         firstFrame=first,endFrameExclusive=last)
+        first=last
+
+
+def prepare(movie,font=DEFAULT_FONT,language=None,paginate=False,srt=None,stream_index=None):
     info=probe(movie)
     videos=[s for s in info["streams"] if s["codec_type"]=="video"]
     if len(videos)!=1:
         raise ValueError("Se necesita una única pista de imagen.")
-    track=extract(movie,language)
+    if srt is None:
+        track=extract(movie,language,stream_index)
+    else:
+        if stream_index is not None:
+            raise ValueError("Elige un SRT externo o una pista del vídeo.")
+        rows=parse_srt(srt.read_text(encoding="utf-8-sig"))
+        track=dict(language=language or "und",cues=[dict(row,text=plain(row["text"])) for row in rows])
     if not track or not track["cues"]:
         raise ValueError("El archivo necesita una pista de subtítulos de texto con al menos un intervalo.")
     v=videos[0]
@@ -146,27 +273,35 @@ def prepare(movie,font=DEFAULT_FONT,language=None):
         previous_end=row["endMs"]
         start=math.ceil(Fraction(row["startMs"],1000)*fps)
         end=math.ceil(Fraction(row["endMs"],1000)*fps)
+        # A final PTS can fall between integer SRT milliseconds.
+        if row["endMs"]<=math.ceil(frames*1000/fps):
+            end=min(end,frames)
         if not (0<=start<end<=frames):
             raise ValueError(f"El subtítulo {row['cue']} queda fuera de los PTS de imagen o carece de un cuadro.")
-        strip,details=layout(row,font,w,band,preferred,minimum,spanish=track["language"] in {"spa","es"})
-        idx=len(bands)
-        bands.append(zlib.compress(strip.tobytes(),1))
-        timeline[start:end]=[idx]*(end-start)
-        manifest.append(dict(**row,**details,firstFrame=start,endFrameExclusive=end))
+        spanish=track["language"] in {"spa","es"}
+        for strip,entry in caption_pages(row,font,w,band,preferred,minimum,spanish,paginate,start,end,fps):
+            idx=len(bands)
+            bands.append(zlib.compress(strip.tobytes(),1))
+            first,last=entry["firstFrame"],entry["endFrameExclusive"]
+            timeline[first:last]=[idx]*(last-first)
+            manifest.append(entry)
     plan=dict(width=w,height=h,picture=[left,0,pw,ph],band=[0,ph,w,band],fps=str(fps),
               color={k:v[k] for k in ("color_range","color_space","color_transfer","color_primaries")
                      if v.get(k) not in {None,"unknown"}},
               frames=frames,fontFile=font.name,fontSha256=hashlib.sha256(font.read_bytes()).hexdigest(),
-              language=track["language"],cues=manifest)
+              language=track["language"],streamIndex=track.get("index"),sourceCues=len(rows),cues=manifest,
+              reading=reading_summary([dict(entry,text="\n".join(entry["lines"])) for entry in manifest]),
+              estimatedPageTurns=[dict(cue=e["cue"],page=e["page"],frame=e["firstFrame"],timeMs=e["startMs"])
+                                  for e in manifest if e.get("page",1)>1])
     return plan,bands,timeline
 
 
-def encode(movie,destination,font=DEFAULT_FONT,language=None):
+def encode(movie,destination,font=DEFAULT_FONT,language=None,paginate=False,srt=None,stream_index=None):
     if destination.exists():
         raise FileExistsError(f"La salida ya existe: {destination}. Elige una ruta nueva.")
     if not destination.parent.is_dir():
         raise ValueError("La carpeta de salida debe existir.")
-    plan,bands,timeline=prepare(movie,font,language)
+    plan,bands,timeline=prepare(movie,font,language,paginate,srt,stream_index)
     w,h=plan["width"],plan["height"]
     x,_,pw,ph=plan["picture"]
     band=plan["band"][3]
@@ -178,7 +313,9 @@ def encode(movie,destination,font=DEFAULT_FONT,language=None):
         tag={"color_range":"-color_range","color_space":"-colorspace","color_transfer":"-color_trc",
              "color_primaries":"-color_primaries"}
         color=[arg for key,value in plan["color"].items() for arg in (tag[key],value)]
-        cmd=["ffmpeg","-nostdin","-v","error","-threads","2","-i",str(movie),"-f","rawvideo",
+        # Keep the subtitle stream on the film clock when the source switches
+        # SDR colour matrix between shots. The scaler sees each input frame.
+        cmd=["ffmpeg","-nostdin","-v","error","-threads","2","-reinit_filter:v","0","-i",str(movie),"-f","rawvideo",
              "-pixel_format","gray","-video_size",f"{w}x{band}","-framerate",plan["fps"],"-i","pipe:0",
              "-filter_complex_threads","1","-filter_complex",graph,"-map","[out]","-map","0:a?",
              "-map_chapters","0","-map_metadata","0","-c:v","libx264","-threads","2","-preset","veryfast",
@@ -208,6 +345,7 @@ def encode(movie,destination,font=DEFAULT_FONT,language=None):
         if (next(int(v["nb_frames"]) for v in streams if v["codec_type"]=="video")!=plan["frames"]
                 or rendered["chapters"]!=source["chapters"] or any(s["codec_type"]=="subtitle" for s in streams)):
             raise ValueError("La copia no conservó los cuadros/capítulos o incluye otra pista de subtítulos.")
+        verify_audio_copy(movie,path,source,rendered)
         # Publish exclusively even when another process creates the name mid-render.
         if os.name=="nt":
             path.rename(destination)  # Windows rename is exclusive, including on exFAT.
@@ -221,14 +359,22 @@ def main():
     parser.add_argument("movie",type=Path)
     parser.add_argument("output",type=Path)
     parser.add_argument("--font",type=Path,default=DEFAULT_FONT)
-    parser.add_argument("--language",help="Subtítulos por código de idioma del MP4, por ejemplo spa o eng. Por omisión usa la pista predeterminada.")
+    inputs=parser.add_mutually_exclusive_group()
+    inputs.add_argument("--srt",type=Path,help="Usa un SRT externo ya sincronizado con la película.")
+    inputs.add_argument("--stream-index",type=int,help="Elige una pista de texto por su índice absoluto de ffprobe.")
+    parser.add_argument("--paginate",action="store_true",help="Divide solo los subtítulos demasiado largos. "
+                        "Estima los cambios de página por longitud sin mover el inicio ni el final.")
+    parser.add_argument("--language",help="Código de idioma del SRT o de la pista del MP4, por ejemplo spa o eng.")
     args=parser.parse_args()
     try:
-        plan=encode(args.movie.resolve(),args.output.resolve(),args.font.resolve(),args.language)
+        plan=encode(args.movie.resolve(),args.output.resolve(),args.font.resolve(),args.language,args.paginate,
+                    args.srt,args.stream_index)
     except (OSError,KeyError,ValueError,RuntimeError,ZeroDivisionError,subprocess.SubprocessError) as err:
         parser.exit(2,f"{err}\n")
     print(json.dumps({"output":str(args.output),"frames":plan["frames"],"picture":plan["picture"],
-                      "band":plan["band"],"language":plan["language"],"cues":len(plan["cues"])},ensure_ascii=False))
+                      "band":plan["band"],"language":plan["language"],"cues":plan["sourceCues"],
+                      "streamIndex":plan["streamIndex"],"pages":len(plan["cues"]),
+                      "estimatedPageTurns":plan["estimatedPageTurns"],"reading":plan["reading"]},ensure_ascii=False))
 
 
 if __name__=="__main__":

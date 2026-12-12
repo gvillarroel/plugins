@@ -346,6 +346,7 @@ Create and edit narrated explainers with measured attention, source-based charts
 - [line-world-mermaid](../plugins/line-world/skills/line-world-mermaid/SKILL.md)
 - [line-world-motion-direction](../plugins/line-world/skills/line-world-motion-direction/SKILL.md)
 - [line-world-sound](../plugins/line-world/skills/line-world-sound/SKILL.md)
+- [line-world-threejs](../plugins/line-world/skills/line-world-threejs/SKILL.md)
 - [line-world-video](../plugins/line-world/skills/line-world-video/SKILL.md)
 - [manim-svg-video](../plugins/line-world/skills/manim-svg-video/SKILL.md)
 - [media-use](../plugins/line-world/skills/media-use/SKILL.md)

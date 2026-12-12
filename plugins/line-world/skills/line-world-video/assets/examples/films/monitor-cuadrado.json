@@ -1,0 +1,30 @@
+{
+  "width": 1080,
+  "height": 1080,
+  "fps": 25,
+  "locale": "es-ES",
+  "sourceLocale": "es-ES",
+  "shots": [
+    {
+      "three": {"scene": "processor", "labels": ["Disipador", "Procesador", "Placa"]},
+      "totalDuration": 6
+    },
+    {
+      "intent": "trend",
+      "title": "Temperatura del procesador",
+      "unit": "°C",
+      "timeUnit": "min",
+      "threshold": {"label": "Referencia", "value": 60},
+      "totalDuration": 8,
+      "rows": [
+        {"t": 0, "value": "42,5"},
+        {"t": 5, "value": "49,5"},
+        {"t": 10, "value": 63},
+        {"t": 15, "value": null},
+        {"t": 20, "value": 57},
+        {"t": 25, "value": "50,5"},
+        {"t": 30, "value": 48}
+      ]
+    }
+  ]
+}

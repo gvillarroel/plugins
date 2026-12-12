@@ -7,21 +7,18 @@
 from __future__ import annotations
 
 import argparse
-import functools
 import hashlib
-import http.server
 import json
 import math
 import os
 import shutil
 import subprocess
 import tempfile
-import threading
 from pathlib import Path
 
+from local_scene import open_local_scene
 from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
-import resvg_py
 from color_audit import BROWSER_CHECK as COLOR_CHECK
 from content_scan import source_presence, scan as scan_content
 from inspect_template_motion import inspect_page
@@ -40,13 +37,9 @@ SVG_EXPORT = """() => {
 def capture(page, project, method):
     if method == "browser":
         return page.screenshot(type="png", timeout=10000)
+    import resvg_py
     svg = page.evaluate(SVG_EXPORT)
     return resvg_py.svg_to_bytes(svg_string=svg, font_files=[str(project / "assets/fonts/space-grotesk.ttf")], skip_system_fonts=True)
-
-
-class QuietHandler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
 
 
 def browser_path():
@@ -115,17 +108,13 @@ def render(args):
     palettes = json.loads((project / "assets/palettes/colorsets.json").read_text(encoding="utf-8"))
     allowed = set(palettes["colorsets"][story["palette"]]["allowed"])
     report = {"ok": False, "renderer": "Playwright computed SVG + resvg" if args.capture == "svg" else "Playwright screenshots", "nativeHyperFrames": False, "findings": [], "samples": [], "audio": "silent", "palette": story["palette"]}
-    handler = functools.partial(QuietHandler, directory=str(project))
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=browser_path(), headless=True, args=["--allow-file-access-from-files", "--disable-gpu"])
             page = browser.new_page(viewport={"width": story["width"], "height": story["height"]}, device_scale_factor=1)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
-            page.goto(f"http://127.0.0.1:{server.server_port}/index.html", wait_until="networkidle")
+            open_local_scene(page, project / "index.html", errors, wait_until="networkidle")
             page.evaluate("async()=>{await document.fonts.ready;if(window.ready?.then)await window.ready;}")
             page.wait_for_function("typeof window.renderAt === 'function'")
             report["geometryMotion"] = inspect_page(page,story["fps"],round(timing["duration"]*story["fps"]))
@@ -252,8 +241,6 @@ def render(args):
     except Exception as exc:
         report["findings"].append({"error": str(exc)})
     finally:
-        server.shutdown()
-        server.server_close()
         report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps({"ok": report["ok"], "report": str(report_path), "findings": report["findings"]}, ensure_ascii=False))
     return 0 if report["ok"] else 2

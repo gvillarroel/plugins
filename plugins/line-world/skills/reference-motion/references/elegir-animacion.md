@@ -14,6 +14,23 @@ El archivo puede ser un CSV con cabecera o un JSON con una lista de registros de
 
 Para conceptos expresados con el vocabulario de un oficio, traduce la relación antes de escoger una técnica. Por ejemplo, «sacar un manuscrito del catálogo para ver quién lo corrige» describe una inspección de un elemento de una lista. Si el texto libre deja esa intención abierta, pasa el brief original junto con `--intent inspect-item`. Si el encargo solo dice «mostrar el catálogo», el propósito sigue abierto.
 
+## Cifras y unidades de origen
+
+Lee los separadores según la fuente. Por ejemplo, para presentar en español las ventas de un CSV de Estados Unidos, usa `--source-locale en-US` al seleccionar el plano. En la solicitud de video indica `"sourceLocale": "en-US"` para leer el archivo y `"locale": "es-ES"` para los rótulos. Conserva los números JSON sin comillas cuando la fuente ya sea numérica.
+
+| Texto en CSV o JSON | Con `en-US` | Con `es-ES` |
+|---|---|---|
+| `1,234` | 1234 | 1,234 |
+| `1.234` | 1,234 | 1234 |
+| `1,234.50` | 1234,50 | Revisar separadores |
+| `1.234,50` | Revisar separadores | 1234,50 |
+
+El lector admite punto decimal con `en-US`, `en-GB`, `es-MX`, `es-PE`, `es-PR` y `es-US`. Admite coma decimal con `es-ES`, `es-AR`, `es-BO`, `es-CL`, `es-CO`, `es-EC`, `es-UY` y `es-VE`. Si omites `sourceLocale`, acepta cifras inequívocas como `12,5`, `0.125` o `1 234,50`. Ante dos lecturas posibles, confirma la convención de la fuente antes de continuar.
+
+En CSV separado por comas, encierra entre comillas los campos que contengan comas. Conserva una celda vacía para un dato ausente y un cero para un cero observado. Para porcentajes escritos, declara `"unit": "%"` y conserva los puntos porcentuales.
+
+En una tasa, conserva el numerador y la base de cada fila. Si hay una unidad de recuento, comprueba que coincide en toda la columna y en la solicitud. Si un grupo cuenta personas y otro vehículos, separa las comparaciones o aclara qué población corresponde. Para un antes y después medido, declara una única unidad común.
+
 ## De la pregunta a la composición
 
 Para una pregunta sobre **qué ruta sigue una solicitud**, distingue entre un intercambio en el tiempo, el consumo de capacidad y el orden de atención. El intercambio conserva los participantes, el consumo conserva la decisión y el orden de atención conserva las colas. [Decidir el plano](decidir-el-plano.md)

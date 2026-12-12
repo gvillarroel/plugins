@@ -1,15 +1,40 @@
 """Prove that the renderer rejects unreadable labels, non-solid paints and reversals."""
 import sys
+import os
 import unittest
+from unittest.mock import Mock, patch
 import tempfile
 import subprocess
 from pathlib import Path
 from PIL import Image
 
 sys.dont_write_bytecode=True
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as BrowserError, sync_playwright
 from generate_motion import ROOT, audit_plan, check_transitions, example, launch, load, setup, render, image_at
 from verify_movie import verify_movie
+
+
+class BrowserSelectionTests(unittest.TestCase):
+    def test_explicit_channel_and_configured_executable(self):
+        runtime = Mock()
+        with patch.dict(os.environ, {"LINE_WORLD_BROWSER": "custom-browser"}):
+            launch(runtime, "chrome")
+            runtime.chromium.launch.assert_called_once_with(channel="chrome", args=None)
+            runtime.chromium.launch.reset_mock()
+            launch(runtime, None, args=["--disable-gpu"])
+            runtime.chromium.launch.assert_called_once_with(executable_path="custom-browser", args=["--disable-gpu"])
+
+    def test_windows_can_render_with_an_already_installed_headless_browser(self):
+        runtime = Mock()
+        runtime.chromium.launch.side_effect = [BrowserError("Executable doesn't exist"), "browser"]
+        with tempfile.TemporaryDirectory() as folder:
+            executable = (Path(folder) / "ms-playwright" / "chromium_headless_shell-1230"
+                          / "chrome-headless-shell-win64" / "chrome-headless-shell.exe")
+            executable.parent.mkdir(parents=True)
+            executable.touch()
+            with patch.dict(os.environ, {"LOCALAPPDATA": folder, "LINE_WORLD_BROWSER": ""}), patch.object(sys, "platform", "win32"):
+                self.assertEqual(launch(runtime, None), "browser")
+            runtime.chromium.launch.assert_called_with(executable_path=str(executable), args=None)
 
 
 class RenderTests(unittest.TestCase):

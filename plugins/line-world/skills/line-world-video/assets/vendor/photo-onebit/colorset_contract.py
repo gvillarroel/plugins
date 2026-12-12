@@ -8,9 +8,13 @@ import json
 from pathlib import Path
 
 
-def tokens(mode: str) -> tuple[str, ...]:
+def palette(mode: str) -> dict:
     source = Path(__file__).resolve().parents[2] / "palettes/colorsets.json"
-    return tuple(json.loads(source.read_text(encoding="utf-8"))["colorsets"][mode]["allowed"])
+    return json.loads(source.read_text(encoding="utf-8"))["colorsets"][mode]
+
+
+def tokens(mode: str) -> tuple[str, ...]:
+    return tuple(palette(mode)["allowed"])
 
 
 def colors(mode: str) -> tuple[tuple[int, int, int], ...]:

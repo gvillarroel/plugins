@@ -7,15 +7,13 @@
 from __future__ import annotations
 
 import argparse
-import functools
 import json
 from collections import Counter
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import threading
 
 from playwright.sync_api import sync_playwright
-from inspect_focus import browser_path
+from inspect_focus import Quiet, browser_path
+from local_scene import open_local_scene
 
 
 READER = r"""() => {
@@ -107,11 +105,6 @@ READER = r"""() => {
 }"""
 
 
-class Quiet(SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
-
 def summarize(frames, fps):
     seconds = {}
     beats = {}
@@ -167,22 +160,20 @@ def inspect_project(project: Path):
     project_info = json.loads((project / "story.json").read_text(encoding="utf-8-sig"))
     fps = timing["fps"]
     count = round(timing["duration"] * fps)
-    handler = functools.partial(Quiet, directory=str(project))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(executable_path=browser_path(), headless=True)
-            try:
-                page = browser.new_page(viewport={"width": project_info["width"], "height": project_info["height"]})
-                page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
-                page.evaluate("async () => { await document.fonts.ready; await window.ready; }")
-                return inspect_page(page, fps, count)
-            finally:
-                browser.close()
-    finally:
-        server.shutdown()
-        server.server_close()
+    errors = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=browser_path(), headless=True)
+        try:
+            page = browser.new_page(viewport={"width": project_info["width"], "height": project_info["height"]})
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            open_local_scene(page, project / "index.html", errors)
+            page.evaluate("async () => { await document.fonts.ready; await window.ready; }")
+            report = inspect_page(page, fps, count)
+        finally:
+            browser.close()
+    report["browserErrors"] = errors
+    report["ok"] = report["ok"] and not errors
+    return report
 
 
 def main():

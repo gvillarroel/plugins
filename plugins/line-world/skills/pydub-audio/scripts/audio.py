@@ -71,9 +71,12 @@ def metrics(audio):
 
 
 def publish(temp, destination):
-    # Same-volume hard-link publication is atomic and fails if destination exists.
-    # There is no replacement fallback that could overwrite another worker.
-    os.link(temp, destination)
+    # Windows rename is exclusive, even on volumes without hard-link support.
+    # POSIX rename could replace another worker's file, so link there instead.
+    if os.name == "nt":
+        os.rename(temp, destination)
+    else:
+        os.link(temp, destination)
 
 
 def json_temp(destination, value):

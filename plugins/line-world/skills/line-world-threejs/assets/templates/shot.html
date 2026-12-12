@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Line World · Three.js</title>
+<style>
+/* __LICENSES__ */
+@font-face{font-family:'Open Sans';font-weight:300 800;src:url(data:font/woff2;base64,__FONT__) format('woff2')}
+body{margin:0;display:grid;place-items:center;height:100dvh}
+canvas{display:block;max-height:100dvh;max-width:100%;cursor:pointer}
+</style>
+<canvas aria-label="Animación 3D. Pulsa la barra espaciadora para pausar o reproducir." tabindex="0"></canvas>
+<script>
+"use strict";
+window.ready=(async()=>{
+  const spec=__SPEC__, palette=__PALETTE__;
+  const w=spec.width,h=spec.height,vertical=h>w,square=h===w;
+  const stage=document.querySelector("canvas");
+  stage.width=w; stage.height=h;
+  document.body.style.background=palette.surface;
+  const ctx=stage.getContext("2d");
+  const font='600 32px "Open Sans"';
+  if(!(await document.fonts.load(font)).length) throw Error("Open Sans unavailable");
+  const decode=data=>new TextDecoder().decode(Uint8Array.from(atob(data),s=>s.charCodeAt(0)));
+  const url=js=>URL.createObjectURL(new Blob([js],{type:"text/javascript"}));
+  const core=url(decode("__CORE__"));
+  const module=url(decode("__MODULE__").replaceAll("./three.core.min.js",core));
+  let THREE;
+  try { THREE=await import(module); }
+  finally { URL.revokeObjectURL(core); URL.revokeObjectURL(module); }
+
+  const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});
+  renderer.setSize(w,h,false);
+  const scene=new THREE.Scene(), root=new THREE.Group();
+  scene.add(root);
+  const key=new THREE.DirectionalLight(palette.surface,1.85);
+  key.position.set(-4,9,5);
+  scene.add(key,new THREE.AmbientLight(palette.surface,1.36));
+  const camera=new THREE.OrthographicCamera(-w/2,w/2,h/2,-h/2,.1,100);
+  const materials=new Map();
+  function mesh(parent,geometry,xyz,color) {
+    if(!Object.values(palette).includes(color)) throw Error("Unexpected material "+color);
+    if(!materials.has(color)) materials.set(color,new THREE.MeshStandardMaterial({color,roughness:.85}));
+    const m=new THREE.Mesh(geometry,materials.get(color));
+    m.position.set(...xyz);
+    parent.add(m);
+    return m;
+  }
+  const box=(parent,size,xyz,color)=>mesh(parent,new THREE.BoxGeometry(...size),xyz,color);
+  const cylinder=(parent,radius,height,xyz,color)=>
+    mesh(parent,new THREE.CylinderGeometry(radius,radius,height,32),xyz,color);
+
+  __MODEL__
+  const {parts,pose}=__FACTORY__({THREE,root,palette,box,cylinder,vertical});
+  const stack=spec.scene==="processor", side=stack||vertical;
+  const ids=spec.portIds,labels=spec.labels;
+  const unit=Math.min(w,h);
+  const minSize=Math.max(14,Math.ceil(unit*.034));
+  let size=Math.round(unit*(vertical?.051:.048));
+  const maxLabel=w*(side ? (vertical||square ? .335 : .27) : .275);
+  // Keep labels synchronized with the geometry, even when a translated name needs two lines.
+  function wrap(label) {
+    if(ctx.measureText(label).width<=maxLabel) return [label];
+    const words=label.trim().split(/\s+/);
+    let best=null, cost=Infinity;
+    for(let split=1;split<words.length;split++) {
+      const lines=[words.slice(0,split).join(" "),words.slice(split).join(" ")];
+      const longest=Math.max(...lines.map(line=>ctx.measureText(line).width));
+      const dangling=/^(de|del|la|el|los|las|en|para|a|y|of|for|the|and|to)$/i.test(words[split-1]);
+      const score=longest+(dangling?size*2:0);
+      if(longest<=maxLabel&&score<cost) { best=lines; cost=score; }
+    }
+    return best;
+  }
+  let rows=[];
+  if(labels.length) {
+    while(size>=minSize) {
+      ctx.font="600 "+size+"px 'Open Sans'";
+      rows=labels.map(wrap);
+      if(rows.every(Boolean)) break;
+      --size;
+    }
+    if(size<minSize) throw Error("Shorten label '"+ids[rows.indexOf(null)]+"' to fit two lines at this size.");
+    stage.setAttribute("aria-description",labels.join(" · "));
+  }
+  const fontStyle="600 "+size+"px 'Open Sans'";
+  const lineHeight=size*1.25;
+  const widths=rows.map(lines=>Math.max(...lines.map(line=>ctx.measureText(line).width)));
+  const labelWidth=Math.max(0,...widths);
+  const maxLines=Math.max(0,...rows.map(lines=>lines.length));
+  const footer=side||!labels.length?0:Math.max(h*.2,maxLines*lineHeight+size*1.32+h*.035);
+  const modelWidth=w-(side&&labels.length?labelWidth+w*.085:0);
+  const modelHeight=h-footer;
+  const midX=modelWidth/2,midY=modelHeight/2;
+  function setPose(u) {
+    pose(u);
+    const v=u*u*(3-2*u);
+    if(stack) camera.position.set(5.9-2.1*v,vertical?4.3:5.2,9);
+    else if(vertical) camera.position.set(10,13,1.25+.3*v);
+    else camera.position.set(3.6-1.3*v,5,10);
+    camera.lookAt(0,0,0);
+    camera.updateMatrixWorld();
+    scene.updateMatrixWorld(true);
+  }
+  // Fit one immutable orthographic scale to the entire moving envelope.
+  const bounds=new THREE.Box3(),matrix=new THREE.Matrix4();
+  for(let i=0;i<=24;i++) {
+    setPose(i/24);
+    root.traverse(m=>{
+      if(!m.isMesh) return;
+      if(!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      matrix.multiplyMatrices(camera.matrixWorldInverse,m.matrixWorld);
+      bounds.union(m.geometry.boundingBox.clone().applyMatrix4(matrix));
+    });
+  }
+  const span=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
+  const scale=.89*Math.min(modelWidth/span.x,modelHeight/span.y);
+  camera.left=center.x-midX/scale;
+  camera.right=camera.left+w/scale;
+  camera.top=center.y+midY/scale;
+  camera.bottom=camera.top-h/scale;
+  camera.updateProjectionMatrix();
+  const smooth=x=>(x=Math.max(0,Math.min(1,x)),x*x*(3-2*x));
+  function draw(seconds) {
+    if(!Number.isFinite(seconds)) throw Error("Expected a finite time in seconds");
+    const u=Math.min(1,Math.max(0,(seconds/spec.duration-.04)/.66));
+    setPose(u);
+    if(renderer.getContext().isContextLost()) throw Error("WebGL context lost");
+    renderer.render(scene,camera);
+    ctx.clearRect(0,0,w,h);
+    ctx.drawImage(renderer.domElement,0,0);
+    const ports=parts.map((part,i)=>{
+      const anchors=stack?[[1.45,0,.65],[1.08,0,.84],[2.02,.11,1.52]]:
+        vertical?[[0,-.2,-1.02],[0,-.28,-1.08],[0,-.2,-1.02]]:
+        [[.58,-.52,1.12],[0,-.48,1.12],[-.58,-.52,1.12]];
+      const v=part.localToWorld(new THREE.Vector3(...anchors[i])).project(camera);
+      return {id:ids[i],x:(1+v.x)*.5,y:(1-v.y)*.5};
+    });
+    ctx.save();
+    ctx.font=fontStyle;
+    ctx.textBaseline="middle";
+    ctx.lineJoin="round";
+    ctx.lineCap="round";
+    const active=stack?1:(u<.32?0:u<.68?1:2);
+    rows.forEach((lines,i)=>{
+      const port=ports[i],x=port.x*w,y=port.y*h;
+      const tx=side?w*.95-labelWidth:w*(.19+i*.31);
+      const ty=side?h*(.26+i*.24):h-footer*.48;
+      const top=ty-lines.length*lineHeight/2;
+      const focus=i===active, ink=focus?palette.primary:palette.ink;
+      const endX=side?tx-size*.41:tx, endY=side?ty:top-size*.4;
+      ctx.globalAlpha=smooth((u-(stack?.26:.01)-i*.06)/.22);
+      ctx.beginPath();ctx.moveTo(x,y);
+      if(side) ctx.lineTo(endX-Math.min(Math.abs(y-endY),.72*(endX-x)),y);
+      else ctx.lineTo(x,endY-Math.min(Math.abs(x-endX),.72*(endY-y)));
+      ctx.lineTo(endX,endY);
+      for(const [color,width] of [[palette.surface,.145],[ink,.053]]) {
+        ctx.lineWidth=Math.max(1,size*width);ctx.strokeStyle=color;ctx.stroke();
+      }
+      ctx.beginPath();ctx.arc(x,y,size*(focus?.16:.115),0,2*Math.PI);
+      ctx.strokeStyle=palette.surface;ctx.lineWidth=size*.09;ctx.stroke();
+      ctx.fillStyle=ink;ctx.fill();
+      ctx.textAlign=side?"left":"center";
+      ctx.strokeStyle=palette.surface;ctx.lineWidth=size*.16;
+      lines.forEach((text,index)=>{
+        const baseline=top+(index+.5)*lineHeight;
+        ctx.strokeText(text,tx,baseline);
+        ctx.fillText(text,tx,baseline);
+      });
+      port.label=[tx-(side?0:widths[i]/2),top,widths[i],lines.length*lineHeight];
+      port.lines=lines;
+    });
+    ctx.restore();
+    return {ports,focus:ids[active],progress:u};
+  }
+  const clock={fps:spec.fps,frames:spec.frames,duration_s:spec.frames/spec.fps};
+  let raf=0,elapsed=0,previousFrame=-1;
+  window.renderAt=seconds=>{
+    if(!Number.isFinite(seconds)) throw Error("Expected a finite time in seconds");
+    cancelAnimationFrame(raf);raf=0;
+    elapsed=Math.min(clock.duration_s,Math.max(0,seconds));
+    previousFrame=-1;
+    return draw(elapsed);
+  };
+  window.renderFrame=index=>{
+    if(!Number.isInteger(index)||index<0||index>=clock.frames) throw Error("Frame outside this shot");
+    return window.renderAt(index/clock.fps);
+  };
+  window.insertCanvas=stage;
+  window.insertPlayer={draw,hold:[spec.duration*.71,spec.duration],duration:spec.duration};
+  const layout={fontPx:labels.length?size:null,maxLines,modelWidth,modelHeight};
+  window.shot={spec,layout,clock,palette,paletteDecision:__SELECTION__,materials:[...materials.keys()],revision:THREE.REVISION};
+  function toggle() {
+    if(raf) {cancelAnimationFrame(raf);raf=0;return;}
+    if(elapsed>=clock.duration_s) elapsed=0;
+    const start=performance.now()-elapsed*1000;
+    function tick(now) {
+      elapsed=Math.max(0,Math.min(clock.duration_s,(now-start)/1000));
+      const index=Math.min(clock.frames-1,Math.floor(elapsed*clock.fps));
+      if(index!==previousFrame) {
+        draw(index/clock.fps);
+        previousFrame=index;
+      }
+      raf=elapsed<clock.duration_s?requestAnimationFrame(tick):0;
+    }
+    raf=requestAnimationFrame(tick);
+  }
+  stage.onclick=toggle;
+  window.onkeydown=e=>{if(e.code==="Space"){e.preventDefault();toggle();}};
+  draw(0);
+  if(!new URLSearchParams(location.search).has("capture")) toggle();
+})();
+window.ready.catch(e=>document.body.textContent=e.message);
+</script>
+</html>

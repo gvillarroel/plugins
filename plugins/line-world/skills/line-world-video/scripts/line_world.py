@@ -17,6 +17,7 @@ import subprocess
 import sys
 import hashlib
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 from atlas_story import DEFAULT_ATLAS, coverage, validate_atlas
 from attention_contract import DEFAULT_ATTENTION, validate_attention
@@ -181,7 +182,8 @@ def local_svg(project, name, namespace):
 def build(project):
     story = validate(json.loads((project / "story.json").read_text(encoding="utf-8-sig")))
     theme_path=project/'theme.json'
-    theme=validate_theme(json.loads(theme_path.read_text(encoding='utf-8-sig')) if theme_path.is_file() else {**copy.deepcopy(THEME),'palette':story['palette']})
+    options = json.loads(theme_path.read_text(encoding='utf-8-sig')) if theme_path.is_file() else copy.deepcopy(THEME)
+    theme = validate_theme({**options, "palette":story["palette"]})
     palette_path=project / "assets/palettes/video-colors.json"
     if not palette_path.is_file():palette_path=project / "assets/palettes/colorsets.json"
     palette = json.loads(palette_path.read_text(encoding="utf-8"))
@@ -228,7 +230,61 @@ def build(project):
     return {"ok": True, "project": str(project), "duration": story["duration"], "frameCount": round(story["duration"] * story["fps"]), "palette": story["palette"]}
 
 
-def from_brief(request, project):
+def verify_delivery(stage, *, chart, direction=None):
+    """Check the producer's receipt against the exact files about to be published."""
+    def digest(path):
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    movie = stage / "scene.mp4"
+    try:
+        receipt = json.loads((stage / "scene.qa.json").read_text(encoding="utf-8-sig"))
+        if not isinstance(receipt, dict) or not movie.stat().st_size or receipt.get("output_sha256") != digest(movie):
+            raise ValueError("the movie is empty or its digest differs")
+        if chart:
+            checks = receipt["checks"]
+            if (receipt["ok"] is not True or checks["sourceMatchesScene"] is not True
+                    or checks["sourceValues"] is not True or not all(v is True for v in checks.values())):
+                raise ValueError("the chart failed its source or layout checks")
+            frames = receipt["movie"]["frames"]
+        else:
+            frames = receipt["frames"]
+            if receipt["decoded"]["frames"] != frames or receipt["recipe_sha256"] != digest(stage / "scene.json"):
+                raise ValueError("the recipe or decoded frame count differs")
+        if type(frames) is not int or frames <= 0:
+            raise ValueError("the producer did not verify any frames")
+        if direction and "format" in direction:
+            fmt = direction["format"]
+            clock = receipt["movie"] if chart else receipt
+            size = receipt["viewport"] if chart else [receipt["width"],receipt["height"]]
+            if clock["fps"] != fmt["fps"] or size != [fmt["width"],fmt["height"]]:
+                raise ValueError("the exported viewport or fps differs from the brief")
+            if chart and frames != math.ceil(Fraction(str(direction["d3_chart"]["duration"])) * fmt["fps"]):
+                raise ValueError("the frame count differs from the chart duration")
+    except (KeyError, OSError, TypeError, ValueError) as exc:
+        raise ValueError(f"Cannot confirm scene.qa.json for this movie: {exc}") from exc
+    return receipt["output_sha256"]
+
+
+def producer_command(script):
+    # Use the pinned environment by default. Offline workstations may already
+    # have the renderer installed but no uv cache or network connection.
+    if os.environ.get("UV_OFFLINE","").lower() in {"1","true"} or not shutil.which("uv"):
+        from importlib.metadata import PackageNotFoundError, version
+        try:
+            pw = tuple(map(int,version("playwright").split(".")[:2]))
+            if ((script.name=="video_chart.py" and (1,51)<=pw<(2,0)) or
+                    (script.name=="three_shot.py" and (1,51)<=pw<(2,0) and 11<=int(version("Pillow").split(".")[0])<13) or
+                    (version("playwright")=="1.61.0" and 10<=int(version("Pillow").split(".")[0])<13)):
+                return [sys.executable,str(script)]
+        except (PackageNotFoundError,ValueError):
+            pass
+        if not shutil.which("uv"):
+            raise ValueError(f"Install uv or the dependencies listed in {script.name} before rendering.")
+    return ["uv", "run", "--script", str(script)]
+
+
+def from_brief(request, project, *, prepared=None):
     """Turn a viewer question and its records into a specialist handoff or a verified movie."""
     request = request.resolve(strict=True)
     producer = SKILL.parent / "reference-motion" / "scripts"
@@ -250,42 +306,65 @@ def from_brief(request, project):
             if process.returncode:
                 diagnostic = (process.stderr or process.stdout).decode("utf-8", errors="replace").strip()
                 raise ValueError(diagnostic or f"Producer exited with code {process.returncode}")
-        run([sys.executable, str(adapter), str(request), "--out", recipe, "--report", direction])
+        clip_result = None
+        if prepared is None:
+            incoming = json.loads(request.read_text(encoding="utf-8-sig"))
+        if prepared is None and isinstance(incoming,dict) and ({"clip","ocean","three","still"} & incoming.keys()):
+            from brief_film import prepare,export_media
+            model_files = ["scene.json","scene.html","scene.png"] if "three" in incoming else []
+            check_destinations([direction,movie,qa,*model_files])
+            clip_result = export_media(prepare(request,{},incoming),stage)
+        elif prepared is None:
+            run([sys.executable, str(adapter), str(request), "--out", recipe, "--report", direction])
+        else:
+            # A film has already adapted every shot before starting the first browser.
+            scene, notes = prepared
+            write_json(stage / direction, notes)
+            if scene:
+                write_json(stage / recipe, scene)
         report = json.loads((stage / direction).read_text(encoding="utf-8-sig"))
         status = report["status"]
-        if status not in {"recipe", "specialist", "static", "needs-input"}:
+        if status not in {"recipe", "specialist", "static", "needs-input"} and clip_result is None:
             raise ValueError(f"Unknown adaptation status: {status}")
         outputs = [direction]
         cue_status=report.get("narration",{}).get("status")
-        if status == "static" and report.get("static_scene"):
+        if clip_result:
+            outputs.extend([movie,qa,*model_files])
+        elif status == "static" and report.get("static_scene"):
             outputs.extend([recipe,"scene.png",movie,qa])
             check_destinations(outputs)
             write_json(stage / recipe, report["static_scene"])
-            renderer = ["uv","run","--script",str(producer / "generate_motion.py"),"render",recipe]
+            renderer = [*producer_command(producer / "generate_motion.py"),"render",recipe]
             run([*renderer,"scene.png"])
             run([*renderer,movie,"--report",qa])
         elif status == "recipe" and cue_status!="handoff":
             outputs.extend([recipe, movie, qa])
             check_destinations(outputs)
-            run(["uv", "run", "--script", str(producer / "generate_motion.py"),
+            run([*producer_command(producer / "generate_motion.py"),
                  "render", recipe, movie, "--report", qa])
         elif status == "specialist" and cue_status!="handoff" and report.get("producer") == "line-world-d3" and report.get("d3_chart"):
             outputs.extend(["data.json", "scene.html", "d3.min.js", "D3-LICENSE.txt",
                             "scene.svg", "scene.png", movie, qa])
             check_destinations(outputs)
-            chart = ["uv", "run", "--script", str(SKILL.parent / "line-world-d3/scripts/video_chart.py")]
+            chart = producer_command(SKILL.parent / "line-world-d3/scripts/video_chart.py")
             chart_input = dict(report["d3_chart"])
             if chart_input.get("kind") == "time-series":
                 chart_input.setdefault("revealObservations", True)
             write_json(stage / "chart-input.json", chart_input)
             run([*chart, "build", "--data", "chart-input.json", "--project", "."])
-            run([*chart, "export", "--project", ".", "--width", "1280", "--height", "720",
+            fmt = report.get("format",dict(width=1280,height=720,fps=24))
+            run([*chart, "export", "--project", ".", "--width", str(fmt["width"]), "--height", str(fmt["height"]),
+                 "--fps", str(fmt["fps"]),
                  "--svg", "scene.svg", "--screenshot", "scene.png", "--mp4", movie, "--receipt", qa])
+        if movie in outputs:
+            movie_sha = (clip_result["output_sha256"] if clip_result else
+                         verify_delivery(stage, chart=recipe not in outputs, direction=report))
         if movie in outputs and cue_status=="bound":
             voice=json.loads(request.read_text(encoding="utf-8-sig"))["narration"]
             if voice.get("audio"):
                 from narration_track import attach
                 attach(stage/movie,stage/qa,voice,request.parent)
+                movie_sha = verify_delivery(stage, chart=recipe not in outputs, direction=report)
         published = []
         try:
             for name in outputs:
@@ -298,34 +377,98 @@ def from_brief(request, project):
                 target.unlink()
             raise
     delivery = "rendered" if movie in outputs else "handoff" if status in {"static","specialist"} else status
-    return {"status": status, "delivery":delivery, "producer": report.get("producer"), "direction": str(project / direction),
+    result = {"status": status, "delivery":delivery, "producer": report.get("producer"), "direction": str(project / direction),
             "movie": str(project / movie) if movie in outputs else None,
             "outputs": [str(path) for path in published]}
+    if movie in outputs:
+        result.update(receipt=str(project / qa), output_sha256=movie_sha)
+    else:
+        result["next_step"] = (report.get("question") or report.get("narration", {}).get("note")
+                               or f"Consulta {direction} y completa el plano con {report['producer']}.")
+    return result
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("init", "build", "validate", "update", "from-brief"))
-    parser.add_argument("request", nargs="?", type=Path, help="from-brief input with the viewer question and source data.")
-    parser.add_argument("--project", type=Path, required=True)
-    parser.add_argument("--story", type=Path)
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "Para un vídeo breve con tus datos, copia un JSON de assets/examples/briefs/ "
+        "y ejecuta from-brief solicitud.json --project plano."))
+    parser.add_argument("command", choices=("init", "build", "validate", "update", "route", "from-brief", "kit", "film"))
+    parser.add_argument("request", nargs="?", help="Quoted request for route, brief JSON or film manifest (default PROJECT/film.json).")
+    starter = parser.add_mutually_exclusive_group()
+    starter.add_argument("--kits", nargs="+", help="kit only. Copy these example IDs in order.")
+    starter.add_argument("--sequence", choices=("process", "rates"), help="kit only. Derive several shots from one table.")
+    starter.add_argument("--example", help="kit only. Start an editable film from a video_gallery.py --list ID.")
+    parser.add_argument("--formats", nargs="+", help="film only. Recompose from source for 16:9, 9:16, 4:5, 1:1 or explicit WIDTHxHEIGHT sizes.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--plan", action="store_true", help="film or from-brief. Check shot timing without rendering.")
+    mode.add_argument("--preview", action="store_true", help="Write a silent HTML player. Imported footage uses muted local excerpts.")
+    parser.add_argument("--project", type=Path, help="Required except for route and from-brief --plan.")
+    parser.add_argument("--story", type=Path, help="init only. For a film, pass the manifest directly after film.")
     parser.add_argument("--patch", type=Path, help="JSON merge patch for update; arrays replace complete arrays.")
-    parser.add_argument("--layout", choices=("linked", "atlas"), default="linked", help="Choose the linked-data starter or the full-frame multi-view atlas.")
+    parser.add_argument("--layout", choices=("linked", "atlas"), help="init only. Choose the linked-data starter or the full-frame multi-view atlas.")
     args = parser.parse_args()
-    project = args.project.resolve()
     try:
+        if args.formats and args.command != "film":
+            raise ValueError("Use --formats only with film.")
+        if args.story is not None and args.command != "init":
+            raise ValueError("Use --story only with init. Select a film with film MANIFEST.json --project FOLDER.")
+        if args.layout is not None and args.command != "init":
+            raise ValueError("Use --layout only with init.")
+        if args.patch is not None and args.command != "update":
+            raise ValueError("Use --patch only with update.")
+        if ((args.plan or args.preview) and args.command not in {"film","from-brief"}) or ((args.kits or args.sequence or args.example is not None) and args.command != "kit"):
+            raise ValueError("Use --plan or --preview with film or from-brief and --kits, --sequence or --example with kit.")
+        if args.command == "route":
+            from request_route import route
+            print(json.dumps(route(args.request or ""),ensure_ascii=False,indent=2))
+            return 0
+        if not args.project and not (args.command=="from-brief" and args.plan):
+            raise ValueError("Supply --project for this command.")
+        project = args.project.resolve() if args.project else None
+        if args.request: args.request = Path(args.request)
+        if args.command in {"kit", "film"}:
+            from brief_film import create_kit, film, variants
+            if args.command == "kit":
+                if args.request:
+                    raise ValueError("Use kit --kits ID ... to select the shots.")
+                if args.example is not None:
+                    from video_gallery import start_example
+                    result = start_example(project, args.example)
+                else:
+                    result = create_kit(project, args.kits, args.sequence)
+            elif args.formats:
+                result = variants(args.request or project / "film.json", project, args.formats,
+                                  plan_only=args.plan, preview=args.preview)
+            else:
+                result = film(args.request or project / "film.json", project, plan_only=args.plan, preview=args.preview)
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
         if args.command == "from-brief":
             if not args.request:
                 raise ValueError("from-brief requires the input request JSON.")
+            if args.plan or args.preview:
+                from brief_film import prepare, write_preview, outside_plugin, shot_appearance
+                shot = prepare(args.request,{})
+                result = dict(delivery="plan",**shot["notes"]["format"],frames=shot["frames"],
+                              duration_s=shot["frames"]/shot["notes"]["format"]["fps"],pattern=shot["pattern"],
+                              producer=shot["notes"]["producer"],audio=shot["notes"].get("clip",{}).get("audio",bool(shot["audio"])))
+                result.update(shot_appearance(shot))
+                if args.preview:
+                    outside_plugin(project)
+                    result.update(delivery="preview",preview=str(write_preview(project,[shot])),audio=False)
+                print(json.dumps(result,ensure_ascii=False))
+                return 0
             print(json.dumps(from_brief(args.request, project), ensure_ascii=False))
             return 0
         if args.request:
-            raise ValueError("The positional input request belongs to from-brief.")
+            raise ValueError("The positional input request belongs to from-brief or film.")
         if args.command=='update':
             if not args.patch:raise ValueError('update requires --patch.')
             print(json.dumps(update(project,json.loads(args.patch.read_text(encoding='utf-8-sig'))),ensure_ascii=False));return 0
         if args.command == "init":
             raw = json.loads(args.story.read_text(encoding="utf-8-sig")) if args.story else (DEFAULT_ATLAS if args.layout == "atlas" else DEFAULT)
+            if args.story and args.layout and isinstance(raw, dict) and (raw.get("mode")=="atlas") != (args.layout=="atlas"):
+                raise ValueError("The supplied --story and --layout select different layouts.")
             validate(raw)
             if project.exists() and any(project.iterdir()):
                 raise ValueError("Refusing to replace a nonempty project; use build for existing projects.")
@@ -352,7 +495,7 @@ def main():
             if args.command=='init':setup_editing(project)
         print(json.dumps(result, ensure_ascii=False))
         return 0
-    except (ValueError, OSError, KeyError, TypeError) as exc:
+    except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2
 

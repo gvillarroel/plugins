@@ -1,0 +1,13 @@
+{
+  "brief": "¿Cuándo sube el gancho de la grúa y cuándo se desplaza a la derecha?",
+  "intent": "trajectory-trace",
+  "title": "Posición del gancho de una grúa",
+  "unit": "m",
+  "duration": 5,
+  "rows": [
+    {"t": 0, "timeUnit": "s", "x": 0, "y": 0},
+    {"t": 3, "timeUnit": "s", "x": 3, "y": 0},
+    {"t": 5, "timeUnit": "s", "x": 3, "y": 2},
+    {"t": 7, "timeUnit": "s", "x": 5, "y": 2}
+  ]
+}

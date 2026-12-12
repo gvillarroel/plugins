@@ -6,10 +6,18 @@ import unittest
 
 import numpy as np
 
+from caption_tracks import vtt_cues, webvtt
 from review_caption_overlay import display_size, footprint, regions_from, review, sample_times
 
 
 class CaptionOverlayTests(unittest.TestCase):
+    def test_native_cue_markup_matches_sidecar_and_preserves_literals(self):
+        cue={"startMs":100,"endMs":500,"text":"Tasa < 50% & margen > 0"}
+        rendered=vtt_cues([cue])[0]
+        self.assertEqual(rendered["text"],"Tasa &lt; 50% &amp; margen &gt; 0")
+        self.assertIn(rendered["text"],webvtt([cue]))
+        self.assertEqual(cue["text"],"Tasa < 50% & margen > 0")
+
     def test_sample_at_region_and_simultaneous_cue_changes(self):
         cues=[{"startMs":200,"endMs":800},{"startMs":400,"endMs":600}]
         regions=[{"id":"dato","box":[0,0,1,1],"startMs":500,"endMs":700}]
@@ -57,7 +65,7 @@ class CaptionOverlayTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root=Path(directory)
             source=root/"medición #1.srt"
-            source.write_text("1\n00:00:00,100 --> 00:00:00,860\nEl dato de hoy.\n\n"
+            source.write_text("1\n00:00:00,100 --> 00:00:00,860\n&lt; 50 % del total.\n\n"
                               "2\n00:00:00,900 --> 00:00:01,800\nLa fecha al pie.\n",encoding="utf-8")
             movie=root/"medición #1.mp4"
             subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=white:size=320x180:rate=12:duration=2",

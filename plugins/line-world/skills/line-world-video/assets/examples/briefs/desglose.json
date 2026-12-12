@@ -1,0 +1,44 @@
+{
+  "brief": "¿Cómo evita una caché repetir una consulta al origen?",
+  "conceptRelation": "breakdown",
+  "maxConcepts": 4,
+  "recap": true,
+  "concepts": [
+    {
+      "id": "cache",
+      "label": "Caché",
+      "symbol": "layers",
+      "detail": "Una copia cercana puede ahorrar otra consulta.",
+      "parts": [
+        {
+          "id": "key",
+          "label": "Búsqueda",
+          "symbol": "search",
+          "detail": "La clave identifica la copia solicitada.",
+          "relevance": 0.9
+        },
+        {
+          "id": "ttl",
+          "label": "Vigencia",
+          "symbol": "clock",
+          "detail": "El sistema comprueba si todavía puede usarla.",
+          "required": true
+        },
+        {
+          "id": "hit",
+          "label": "Acierto",
+          "symbol": "check",
+          "detail": "Si la copia es válida, responde sin ir al origen.",
+          "relevance": 1
+        },
+        {
+          "id": "log",
+          "label": "Registro",
+          "symbol": "document",
+          "detail": "El sistema puede registrar cada acierto.",
+          "relevance": 0.2
+        }
+      ]
+    }
+  ]
+}

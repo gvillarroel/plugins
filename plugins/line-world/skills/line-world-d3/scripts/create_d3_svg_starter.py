@@ -12,7 +12,7 @@ import json
 import re
 import shutil
 from pathlib import Path
-from colorset_adapter import category_style
+from colorset_adapter import COLORSET_CHOICES, CONTRACT, category_palette, category_style
 
 
 PALETTE = {
@@ -515,12 +515,12 @@ function renderStarter(svg, data, palette, width, height) {
 }
 
 
-def pattern_code_for(pattern: str, colorset: str) -> str:
+def pattern_code_for(pattern: str, colorset: str, automatic=False) -> str:
     """Allocate default categories by first use; keep named status meanings."""
     code = PATTERN_CODE[pattern].strip()
-    if colorset != "colorset1":
+    if colorset != "colorset1" and not (automatic and pattern == "animated-network"):
         return code
-    helper = "const starterStyle = index => window.D3SolidStyle.categoryStyle(index, 'colorset1', palette.surface);\n"
+    helper = f"const starterStyle = index => window.D3SolidStyle.categoryStyle(index, '{colorset}', palette.surface);\n"
     if pattern == "animated-network":
         code = code.replace(
             "const color = { source: palette.blue, process: palette.purple, review: palette.orange, result: palette.green };",
@@ -534,6 +534,9 @@ def pattern_code_for(pattern: str, colorset: str) -> str:
             '    .attr("stroke-width", d => groupStyles.get(d.group).strokeWidth)\n'
             '    .attr("stroke-dasharray", d => groupStyles.get(d.group).strokeDasharray)',
         )
+    elif pattern == "context-window-matrix":
+        # Reserve gray100 for category three; empty cells use the lighter surface.
+        code = code.replace("palette.gray100", "palette.gray50")
     elif pattern == "blank":
         # Points and the joining line represent the same quantitative series.
         code = code.replace("palette.blue", "starterStyle(0).fill").replace("palette.orange", "starterStyle(0).fill")
@@ -774,7 +777,19 @@ def d3_script_tag(out_dir: Path) -> str:
     return '<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>'
 
 
-def write_starter(out_dir: Path, pattern: str, title: str, force: bool, allow_skill_dir: bool, colorset: str = "colorset1") -> dict:
+def identity_count(pattern, source):
+    if pattern == "animated-network":
+        return len({node["group"] for node in source["nodes"]})
+    if pattern == "inline-bar-table":
+        return len({row["status"] for row in source["rows"]})
+    if pattern == "operational-dashboard":
+        return len({kpi["tone"] for kpi in source["kpis"]})
+    if pattern == "context-window-matrix":
+        return sum(not segment.get("unused") for segment in source["segments"])
+    return 1
+
+
+def write_starter(out_dir: Path, pattern: str, title: str, force: bool, allow_skill_dir: bool, colorset: str = "auto") -> dict:
     resolved_out = out_dir.resolve()
     if is_inside(resolved_out, skill_root()) and not allow_skill_dir:
         raise SystemExit(
@@ -785,13 +800,20 @@ def write_starter(out_dir: Path, pattern: str, title: str, force: bool, allow_sk
         raise SystemExit(f"Output directory is not empty: {resolved_out}. Pass --force to overwrite starter files.")
     resolved_out.mkdir(parents=True, exist_ok=True)
 
+    palettes = json.loads(CONTRACT.read_text(encoding="utf-8"))["colorsets"]
+    decision, contract = category_palette(colorset, palettes, identity_count(pattern, STARTER_DATA[pattern]))
+    colorset = decision["selected"]
+    automatic = decision["requested"] == "auto"
     palette = palette_for(colorset)
     serialized = json.dumps(STARTER_DATA[pattern])
     for name, source_color in PALETTE.items():
         serialized = serialized.replace(json.dumps(source_color), json.dumps(palette[name]))
     data = json.loads(serialized)
-    if colorset == "colorset1" and pattern == "context-window-matrix":
-        contract = json.loads((skill_root() / "assets/palettes/video-colors.json").read_text(encoding="utf-8"))["colorsets"][colorset]
+    if (automatic or colorset == "colorset1") and pattern == "context-window-matrix":
+        if colorset == "colorset1":
+            for segment in data["segments"]:
+                if segment.get("unused"):
+                    segment["color"] = palette["gray50"]
         for index, segment in enumerate(item for item in data["segments"] if not item.get("unused")):
             segment["color"] = category_style(index, contract, palette["surface"])["fill"]
     desc = f"Editable D3 starter using the {pattern} pattern."
@@ -803,14 +825,14 @@ def write_starter(out_dir: Path, pattern: str, title: str, force: bool, allow_sk
         .replace("__PALETTE_JSON__", json.dumps(palette, indent=2))
         .replace("__COLORSET__", colorset)
         .replace("__D3_SCRIPT__", script_tag)
-        .replace("__PATTERN_CODE__", pattern_code_for(pattern, colorset))
+        .replace("__PATTERN_CODE__", pattern_code_for(pattern, colorset, automatic))
     )
-    if colorset == "colorset1":
+    if colorset == "colorset1" or (automatic and pattern == "animated-network"):
         # The deferred shared finalizer exposes the allocator before rendering.
         html = html.replace("    main();", "    document.addEventListener('DOMContentLoaded', main, { once: true });")
 
     solid_root = Path(__file__).resolve().parents[1]
-    html = html.replace("__SOLID_PALETTES__", json.dumps(json.loads((solid_root / "assets/palettes/video-colors.json").read_text(encoding="utf-8"))["colorsets"]))
+    html = html.replace("__SOLID_PALETTES__", json.dumps({colorset: contract}))
     shutil.copy2(solid_root / "assets/templates/solid-style.js", resolved_out / "solid-style.js")
     (resolved_out / "index.html").write_text(html, encoding="utf-8")
     (resolved_out / "styles.css").write_text(STYLE_CSS, encoding="utf-8")
@@ -839,6 +861,7 @@ uv run --script skills/d3/scripts/render_d3_svg.py {resolved_out / "index.html"}
         "pattern": pattern,
         "title": title,
         "colorset": colorset,
+        "paletteDecision": decision,
         "files": ["index.html", "styles.css", "data.js", "NOTES.md"],
         "usesLocalD3": (resolved_out / "vendor" / "d3.min.js").exists(),
     }
@@ -851,7 +874,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pattern", choices=sorted(STARTER_DATA), default="inline-bar-table")
     parser.add_argument("--out", type=Path, required=True, help="User-owned output directory for the starter files.")
     parser.add_argument("--title", default="Editable D3 SVG starter")
-    parser.add_argument("--colorset", choices=("colorset1", "colorset2"), default="colorset1")
+    parser.add_argument("--colorset", choices=COLORSET_CHOICES, default="auto")
     parser.add_argument("--force", action="store_true", help="Overwrite starter files in a non-empty output directory.")
     parser.add_argument(
         "--allow-skill-dir",

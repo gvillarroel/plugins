@@ -31,7 +31,7 @@ def relation_of(pairs):
     return "sequence" if all(len(v) == 1 for v in successors.values()) else "hierarchy"
 
 
-def network(pairs, kind, duration):
+def network(pairs, kind, duration, *, title=None):
     outgoing = defaultdict(list)
     for a, b in pairs:
         outgoing[a].append(b)
@@ -72,8 +72,19 @@ def network(pairs, kind, duration):
             for i, value in enumerate(ordered):
                 x = width/2 + .045 + i*(.91-width)/(len(ordered)-1)
                 start = .08 + max(0,i-1)*step
-                node(value, x, .50, width, .15, **({"enter":[start + step*.24, start + step*.55]} if i else {}))
+                node(value, x, .57 if title else .50, width, .15,
+                     **({"enter":[start + step*.24, start + step*.55]} if i else {}))
                 if i: edge(ordered[i-1], value, start, step)
+            # The red focus belongs either to a stationary step or to the
+            # travelling token. Keep the destination marked during reading.
+            for i, item in enumerate(nodes):
+                item["active"] = [edges[i-1]["token"][1] if i else 0,
+                                  edges[i]["token"][0] if i < len(edges) else 1]
+            if title:
+                if not isinstance(title, str) or not title.strip():
+                    raise ValueError("El título de la secuencia debe ser un texto legible.")
+                nodes.append(dict(id="sequence-title", shape="text", label=title.strip(),
+                                  x=.5, y=.32, w=.94, h=.17, fontSize=32))
         else:
             if len(entities) > 12:
                 raise ValueError("El árbol supera doce entidades en el encuadre.")

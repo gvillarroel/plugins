@@ -1,0 +1,13 @@
+{
+  "brief": "¿Qué dispositivos dependen de cada punto de acceso?",
+  "intent": "relationships",
+  "duration": 6,
+  "rows": [
+    {"source": "Router", "target": "Acceso A"},
+    {"source": "Router", "target": "Acceso B"},
+    {"source": "Acceso A", "target": "Sensor 1"},
+    {"source": "Acceso A", "target": "Sensor 2"},
+    {"source": "Acceso B", "target": "Sensor 3"},
+    {"source": "Acceso B", "target": "Sensor 4"}
+  ]
+}

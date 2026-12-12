@@ -56,8 +56,8 @@ delivered audio against the original channels and scheduled effects.
 For a bilingual film, set `audioLanguage` and `subtitleLanguage` to the three-letter MP4
 language codes, for example `"spa"` for Spanish speech and `"eng"` for English text.
 The existing `language` value supplies either track that has no explicit override.
-The preflight reads every subtitle block and verifies its clock against the measured
-duration. The delivery report checks both track labels and records the time available
+The preflight reads every subtitle block, rejects overlaps on the MP4 text track
+and verifies its clock against the measured duration. The delivery report checks both track labels and records the time available
 to read the longest and fastest cues. Inspect the wording against the recorded voice.
 
 Set `"captionMode":"verbatim"` for a transcription of the measured narration.
@@ -71,6 +71,10 @@ The composer uses PyAV to open the SubRip decoder and pass its style header to
 the MP4 subtitle encoder before encoding the first cue. It copies each cue's
 timing from the SubRip packet and keeps authored line breaks, bold, italics and underline.
 `uv run --script` installs PyAV with the composer's other Python dependencies.
+In a direct Python environment without PyAV, the composer can use local FFmpeg.
+It checks the encoded track against the SRT before rendering frames. If FFmpeg
+changes the text, styles or timestamps, the composer retries the small text
+track and stops if no exact match is available.
 
 To extract a WebVTT sidecar from the actual delivery, run
 `python scripts/caption_tracks.py film.mp4 film.vtt --language spa`. Use the
@@ -182,6 +186,38 @@ eight RGB levels per channel. A report records the worst frame and every
 failing interval. To run it against an existing delivery use
 `python scripts/review_solid_regions.py film.mp4 paints.json --report paint-review.json`.
 
+## Shorten an opening while keeping a recorded voice
+
+For a change to the opening graphic alone, keep the recording and the
+measured mentions at their original times. Bring the first visual beat
+forward. For a shorter narrated `from-brief` shot with digital silence before
+the first word, remove an exact number of opening frames at the shot's
+frame rate. Twelve frames remove half a second at the default 24 fps.
+
+```sh
+python scripts/narration_trim.py request.json --frames 12 --captions voz.srt --output shorter
+python scripts/line_world.py from-brief shorter/request.json --project shorter/render
+python scripts/open_captions.py shorter/render/scene.mp4 shorter/film-open.mp4 --srt shorter/captions.srt --language spa --paginate
+```
+
+Use a new output folder and a mono or stereo PCM WAV at 16, 24 or 32 bits
+in `narration.audio`. Measure `narration.duration_s` to the millisecond.
+The first command checks every discarded sample on both channels, shifts
+word and mention times, validates visual offsets, and preserves the remaining
+samples. A supplied `totalDuration` is reduced by the exact opening frame
+count, retaining the final reading time. The tool checks every pose frame,
+the delivery format and the revised length. It writes `trim.json` with the
+shifted pose frames, both recording hashes and the retained PCM hash.
+Omit `--captions` and the last
+command if there is no aligned SRT. With room tone, music, an early mention
+or an overlapping subtitle, retain the recording and revise the visual timing.
+
+The shot renderer rejects a recording that would be cut by the picture.
+It copies and verifies synchronized AAC packets from a matching 48 kHz
+mono or stereo MP4, MOV or M4A. Other recordings start at the first audio
+sample and are encoded to AAC, padding a short recording with silence.
+Check `narration.audio_mode` in `scene.qa.json` for the selected path.
+
 ## Open-caption MP4
 
 Use this delivery when selectable subtitles in a receiving player can cover dates, labels or credits. Run the command with Python, Pillow, FFmpeg and ffprobe. Use a fresh output filename.
@@ -192,4 +228,23 @@ python scripts/open_captions.py film.mp4 film-open.mp4 --language spa
 
 The exporter uses the selected text track and its clock, scales the entire picture inside the original frame dimensions, and prints up to two caption lines in a dark bottom band. It copies each audio stream and the chapter timings. A receiving player can display the finished H.264 pixels directly. The original file remains the larger-picture, selectable-caption edition. At 1280 × 720 the image occupies 1088 × 612. At 390 × 844 it occupies 340 × 736. Weigh the reduced size of chart lettering against the benefit of captions that stay clear of it. For local review, the frame-note viewer can show captions beneath the video on demand.
 
-Omit `--language` to use the default text track. Use `--font path/to/font.ttf` for characters outside the bundled typeface. The exporter supports square-pixel, unrotated, constant-frame-rate 8-bit SDR YUV 4:2:0 video with presentation time starting at zero. It keeps each cue's wording, punctuation and times. It can adjust line breaks and type size to fit. Spanish written-out numeric groups and numeric strings are kept together. Split a cue upstream if its text cannot fit in two lines at the minimum size. The output contains open captions and no selectable subtitle track.
+Omit `--language` to use the default text track. For two Spanish tracks
+such as automatic and reviewed captions, inspect `candidateStreams` from
+`caption_tracks.py`. Pass the reviewed track's absolute ffprobe index with
+`--stream-index 2` to either caption command. If the film has no suitable
+text track, provide a synchronized UTF-8 file with `--srt voz.srt --language spa`.
+Use `--font path/to/font.ttf` for characters outside the bundled typeface.
+The exporter supports square-pixel, unrotated, constant-frame-rate 8-bit SDR
+YUV 4:2:0 video with presentation time starting at zero. Before delivering,
+it verifies the encoded audio hashes, languages, channel counts and timing.
+The output contains open captions and no selectable subtitle track.
+
+For portrait shots with long captions, try `--paginate`. The exporter first
+fits each cue into two lines. Only overflowing cues receive additional pages.
+The cue keeps its words, punctuation, start and end. Page turns are estimated
+by character count on whole frames with a minimum of 0.8 s per page. Review
+`estimatedPageTurns` against the voice and inspect `reading.fastestCue` at
+the delivery size. For measured word timing, split the
+source SRT at recorded boundaries and omit `--paginate`. Both modes keep
+Spanish written-out numeric groups, unit symbols and nonbreaking spaces
+together. If a group cannot fit or the cue is too short, revise the source.

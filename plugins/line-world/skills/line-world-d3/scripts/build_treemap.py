@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 import sys
 
-from colorset_adapter import adapt_artifact, category_style
+from colorset_adapter import COLORSET_CHOICES, active_colorset, adapt_artifact, category_palette, category_style
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 D3_RUNTIME = SKILL_ROOT / "assets/vendor/d3.v7.9.0.min.js"
@@ -73,22 +73,21 @@ def script_json(value: object) -> str:
     return encoded
 
 
-def build_document(data: dict, *, title: str = "Treemap", colorset: str = "colorset1",
+def build_document(data: dict, *, title: str = "Treemap", colorset: str = "auto",
                    width: int = 960, height: int = 620) -> str:
     data = validate_data(data)
     title = literal(title, "Title")
     palettes = json.loads(CONTRACT.read_text(encoding="utf-8"))["colorsets"]
-    if colorset not in palettes:
-        raise ValueError("Select colorset1 or colorset2")
+    decision, palette = category_palette(colorset, palettes, len(data["children"]))
+    colorset = decision["selected"]
     if width < 320 or height < 320 or width > 4096 or height > 4096:
         raise ValueError("Width and height must be between 320 and 4096 pixels")
-    palette = palettes[colorset]
     families = []
     for index in range(len(data["children"])):
         base = category_style(index, palette, palette["roles"]["surface"])["fill"]
         tones = next((ramp for ramp in CHROMATIC_TONES if base in ramp), NEUTRAL_TONES[(index-1) % len(NEUTRAL_TONES)])
         families.append([base, tones])
-    configuration = dict(data=data, title=title, colorset=colorset, width=width, height=height,
+    configuration = dict(data=data, title=title, colorset=colorset, paletteDecision=decision, width=width, height=height,
                          families=families, textOnFill=palette["textOnFill"])
     safe_title = escape(title).replace("#", "&#35;")
     template = r'''<!doctype html>
@@ -203,7 +202,7 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data", type=Path, required=True, help="JSON hierarchy: named root, named branches, positive numeric leaves")
     parser.add_argument("--output", type=Path, required=True, help="Exact HTML output outside the skill resource")
     parser.add_argument("--title", default="Treemap")
-    parser.add_argument("--colorset", choices=("colorset1", "colorset2"), default="colorset1")
+    parser.add_argument("--colorset", choices=COLORSET_CHOICES, default="auto")
     parser.add_argument("--width", type=int, default=960, help="Maximum HTML width; layout recomputes at narrower widths")
     parser.add_argument("--height", type=int, default=620, help="Treemap height before any tiny-cell data key")
     parser.add_argument("--force", action="store_true", help="Replace an existing output outside the skill resource")
@@ -226,7 +225,8 @@ def main() -> int:
     except (OSError, ValueError, OverflowError) as error:
         print(f"[ERROR] {error}", file=sys.stderr)
         return 1
-    print(json.dumps(dict(output=str(output), colorset=args.colorset, patternId=f"d3-treemap-{'cs1' if args.colorset == 'colorset1' else 'cs2'}", leaves=sum(len(branch['children']) for branch in data['children']))))
+    selected = active_colorset(document)
+    print(json.dumps(dict(output=str(output), colorset=selected, patternId=f"d3-treemap-{'cs1' if selected == 'colorset1' else 'cs2'}", leaves=sum(len(branch['children']) for branch in data['children']))))
     return 0
 
 

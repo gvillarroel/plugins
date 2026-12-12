@@ -8,9 +8,11 @@ import json
 import math
 import re
 import unicodedata
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
-from functools import lru_cache
+from functools import lru_cache, wraps
 from pathlib import Path
 
 
@@ -175,6 +177,12 @@ CHOICES = {
         "Introduce los componentes por etapas y traza la arista o el recorrido de la entidad activa.",
         (r"sistema|system|arquitectura|architecture|servidores?|servers?|nodos?|nodes?|componentes?|components?|servicios?|services?",
          r"por etapas|por turnos|paso a paso|step by step|in stages|in turn|progresiv\w*|progressiv\w*|recorrido|trace the path|recorre\w*|ruta de (?:una? )?(?:peticion|mensaje)|request path")),
+    "pooled-rate": Choice("pooled-rate",
+        "El porcentaje conjunto se calcula a partir de los recuentos de todos los grupos.",
+        "Cada fila conserva la base del grupo sobre una escala común.",
+        "Reúne los casos y las bases en dos sumas y divide los dos totales.",
+        (r"porcentajes?|proporcion|tasas?|percentages?|proportion|rates?",
+         r"en total|conjunt[oa]|global|combinad[oa]|pooled|overall|combined")),
     "compare-categories": Choice("data-chart",
         "Se comparan magnitudes de categorías con una medida y una unidad comunes.",
         "El cero, la escala, el orden de las categorías y la barra de referencia.",
@@ -225,6 +233,7 @@ CHOICES = {
         (r"histograma|histogram|percentil\w*|percentile\w*|distribucion de (?:frecuencias|edades|tiempos)|frequency distribution",)),
 }
 SPECIALISTS = {
+    "pooled-rate": "line-world-d3",
     "time-series": "line-world-d3", "paired-change": "line-world-motion-direction", "scatter": "line-world-d3",
     "distribution": "line-world-d3", "part-to-whole": "line-world-d3", "node-link": "line-world-mermaid",
 }
@@ -329,13 +338,77 @@ def staged_scenes(text):
     return matches
 
 
-def number_value(value):
+# Parsing follows the source file, independently of the language of the video.
+# A scoped setting keeps nested adapters and concurrent films isolated.
+_SOURCE_LOCALE = ContextVar("source_locale", default=None)
+_DECIMAL_MARK = {
+    **dict.fromkeys(("en-us", "en-gb", "es-mx", "es-pe", "es-us", "es-pr"), "."),
+    **dict.fromkeys(("es-es", "es-ar", "es-bo", "es-cl", "es-co", "es-ec", "es-uy", "es-ve"), ","),
+}
+
+
+def _decimal_mark(locale):
+    if not isinstance(locale, str) or locale.casefold() not in _DECIMAL_MARK:
+        raise ValueError("Indica un sourceLocale compatible, por ejemplo en-US o es-ES, "
+                         "o entrega las medidas como números JSON.")
+    return _DECIMAL_MARK[locale.casefold()]
+
+
+@contextmanager
+def _source_format(locale):
+    _decimal_mark(locale)
+    token = _SOURCE_LOCALE.set(locale)
+    try:
+        yield
+    finally:
+        _SOURCE_LOCALE.reset(token)
+
+
+def source_numbers(function):
+    """Apply a brief's numeric convention without rewriting labels, IDs or raw records."""
+    @wraps(function)
+    def wrapped(req):
+        if not isinstance(req, dict) or "sourceLocale" not in req:
+            return function(req)
+        with _source_format(req["sourceLocale"]):
+            return function(req)
+    return wrapped
+
+
+def _numeric_pattern(decimal, group):
+    # Group separators are optional, but each following group must have three digits.
+    integer = rf"(?:\d+|[1-9]\d{{0,2}}(?:(?:{group}\d{{3}})+|(?: \d{{3}})+))"
+    return re.compile(rf"[+-]?(?:{integer}(?:{decimal}\d+)?|{decimal}\d+)(?:[eE][+-]?\d+)?")
+
+
+_PATTERNS = {".": _numeric_pattern(r"\.", ","), ",": _numeric_pattern(",", r"\.")}
+
+
+def _number_text(text, locale):
+    text = text.strip().replace("\u00a0", " ").replace("\u202f", " ").replace("−", "-")
+    if not re.fullmatch(r"[+-]?[\d., ]+(?:[eE][+-]?\d+)?", text) or not re.search(r"\d", text):
+        return None
+    marks = (_decimal_mark(locale),) if locale is not None else _PATTERNS
+    candidates = set()
+    for decimal in marks:
+        if _PATTERNS[decimal].fullmatch(text):
+            group = "," if decimal == "." else "."
+            candidates.add(text.replace(group, "").replace(" ", "").replace(decimal, "."))
+    if len(candidates) > 1:
+        raise ValueError(f"El número «{text}» es ambiguo. Indica sourceLocale (en-US o es-ES) "
+                         "o entrega un número JSON sin comillas.")
+    if not candidates:
+        raise ValueError(f"Revisa los separadores de «{text}» y el formato sourceLocale de los datos.")
+    return candidates.pop()
+
+
+def number_value(value, source_locale=None):
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return None
     if isinstance(value, str):
-        value = value.strip()
-        if re.fullmatch(r"[+-]?\d+,\d+", value):
-            value = value.replace(",", ".")
+        value = _number_text(value, _SOURCE_LOCALE.get() if source_locale is None else source_locale)
+        if value is None:
+            return None
     try:
         number = float(value)
         return number if math.isfinite(number) else None
@@ -343,8 +416,27 @@ def number_value(value):
         return None
 
 
+def measurement_value(value, unit, source_locale=None):
+    """Read percentage points only when the output scale is explicitly percent."""
+    if unit == "%" and isinstance(value, str):
+        value = value.strip().removesuffix("%")
+    return number_value(value, source_locale)
+
+
 def numeric(value):
     return number_value(value) is not None
+
+
+def common_unit(units, *, required=True):
+    """Validate declared units before comparing or summing source observations."""
+    labels = set()
+    for unit in units:
+        if not isinstance(unit, str) or unit.strip().casefold() in MISSING:
+            raise ValueError("Falta la unidad en una de las observaciones. Confirma la unidad de cada fila.")
+        labels.add(unit.strip())
+    if len(labels) > 1 or required and not labels:
+        raise ValueError("Las observaciones y la solicitud deben compartir una unidad. Revisa la fuente.")
+    return next(iter(labels), None)
 
 
 def date_value(value):
@@ -374,7 +466,12 @@ def read_records(path):
             reader = csv.DictReader(stream, dialect=dialect)
             if not reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
                 raise ValueError("La tabla requiere una cabecera con nombres únicos.")
-            rows = list(reader)
+            rows = []
+            for row in reader:
+                if None in row or None in row.values():
+                    raise ValueError(f"Revisa los campos de la línea {reader.line_num} del CSV. "
+                                     "Usa comillas si una cifra contiene el separador de columnas.")
+                rows.append(row)
         else:
             raise ValueError("Usa una tabla CSV o un JSON con una lista de registros.")
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
@@ -401,8 +498,12 @@ def profile_rows(rows):
             kind = "units"
         elif match(r"denominador|denominator|poblacion base|base population", name):
             kind = "denominators"
-        elif match(r"id|uuid|sku|codigo|code|identificador|identifier|postal|zip", name):
+        elif match(r"id|uuid|sku|codigo|code|identificador|identifier|postal|zip|ip|version", name):
             kind = "identifiers"
+        elif re.fullmatch(r"category|categoria|item|elemento|entidad|label|etiqueta|source|from|origen|"
+                          r"target|to|destino|message|mensaje|step|paso|etapa|group|grupo|series|serie", name):
+            # Labels can themselves resemble numbers or dotted network addresses.
+            kind = "categories"
         elif all(date_value(v) for v in values) or (
             match(r"ano|year", name) and all(re.fullmatch(r"(?:19|20|21)\d\d", str(v)) for v in values)
         ):
@@ -539,6 +640,8 @@ def candidate(intent, evidence, profile, text, scene=None):
                      "Usa cartesian para partir del este en sentido antihorario o compass para partir del norte en sentido horario.")
     elif target == "object-route":
         fit, next_step = "editable-template", "Introduce el nombre en content.objectLabel y la secuencia en content.stops. Repite el nombre de una estación para regresar a ella."
+    elif target == "pooled-rate":
+        next_step = "Indica category, numerator y denominator para cada grupo de observaciones."
     elif kind == "static":
         fit, next_step = "static", "Alinea cifras y unidades y reserva una pausa para leer."
     elif kind == "artifact":
@@ -618,8 +721,15 @@ def brief_intents(text, profile, scenes=()):
     return matches
 
 
-def recommend(brief="", rows=None, intent=None):
+def recommend(brief="", rows=None, intent=None, *, source_locale=None):
     """Return a recommendation, a conditional shortlist, or an editorial question."""
+    if source_locale is not None:
+        with _source_format(source_locale):
+            return _recommend(brief, rows, intent)
+    return _recommend(brief, rows, intent)
+
+
+def _recommend(brief, rows, intent):
     if intent is not None and intent not in CHOICES:
         raise ValueError("Intención desconocida: " + str(intent))
     text = normalize(brief)
@@ -645,7 +755,7 @@ def recommend(brief="", rows=None, intent=None):
         selected = {key: evidence for key, evidence in selected.items() if key not in {"share", "composition"}}
     percentages = re.findall(r"(?<![\w.,])([+-]?\d+(?:[.,]\d+)?)\s*%", text)
     range_conflict = "share" in selected and (
-        any(not 0 <= number_value(v) <= 100 for v in percentages)
+        any(not 0 <= float(_number_text(v, None)) <= 100 for v in percentages)
         or bool(profile and profile["out_of_range_percentages"]))
     if range_conflict:
         selected.pop("share", None)
@@ -681,8 +791,6 @@ def recommend(brief="", rows=None, intent=None):
             result.update(decision="ambiguous", recommendation=None,
                           alternatives=[candidate("lookup", "Se pueden alinear los dos estados.", profile, text),
                                         candidate("paired-change", "Aplicable a dos extremos medidos.", profile, text)])
-        if profile and any(profile["distinct"][key] > 1 for key in profile["units"]):
-            result.update(decision="insufficient", recommendation=None, alternatives=[])
         result["question"] = "¿Son dos medidas de la misma entidad y unidad, o dos estados cualitativos que deben verse juntos?"
     if "compare-categories" in selected and profile and profile["missing"]:
         result["question"] = "¿Qué valores faltan en " + ", ".join(profile["missing"]) + "? Conserva los huecos y compara solo observaciones válidas."
@@ -715,6 +823,14 @@ def recommend(brief="", rows=None, intent=None):
                 if roles:
                     fields = ", ".join(f"«{role}»" for role in roles)
                     result["question"] = f"¿Qué valores o columnas de tus datos corresponden a {fields}?"
+    if profile and selected.keys() & {"paired-change", "pooled-rate", "trend", "compare-categories"}:
+        for column in profile["units"]:
+            try:
+                common_unit(row.get(column) for row in rows)
+            except ValueError as exc:
+                result.update(decision="insufficient", recommendation=None, alternatives=[],
+                              question=f"Columna «{column}». {exc}")
+                break
     return result
 
 
@@ -722,6 +838,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--brief", default="", help="Pregunta o explicación para el espectador, en español o inglés.")
     parser.add_argument("--data", type=Path, help="Tabla CSV o lista JSON de registros con valores escalares.")
+    parser.add_argument("--source-locale", help="Formato de las cifras de origen, por ejemplo en-US o es-ES.")
     parser.add_argument("--intent", choices=CHOICES, help="Relación editorial explícita.")
     parser.add_argument("--list-intents", action="store_true", help="Mostrar las intenciones y sus composiciones.")
     parser.add_argument("--json", action="store_true", help="Emitir un informe JSON.")
@@ -733,7 +850,8 @@ def main(argv=None):
     if not (args.brief.strip() or args.data or args.intent):
         parser.error("Indica al menos --brief, --data o --intent.")
     try:
-        report = recommend(args.brief, read_records(args.data) if args.data else None, args.intent)
+        report = recommend(args.brief, read_records(args.data) if args.data else None, args.intent,
+                           source_locale=args.source_locale)
     except (OSError, ValueError, csv.Error) as error:
         parser.error(str(error))
     if args.json:

@@ -10,14 +10,37 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from compose_narrated import prepare_caption_track
+from compose_narrated import mov_text_cues, prepare_caption_track
 
 
 COMPOSER = Path(__file__).with_name("compose_narrated.py")
 
 
 class ComposerPublication(unittest.TestCase):
+    def test_overlapping_subtitles_fail_before_mp4_render(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "captions.srt"
+            words = ("1\n00:00:00,001 --> 00:00:00,300\nPrimera.\n\n"
+                     "2\n00:00:00,299 --> 00:00:00,900\nSegunda.\n")
+            source.write_text(words, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "1 and 2 overlap"):
+                mov_text_cues(source)
+            source.write_text(words.replace(",299",",300"), encoding="utf-8")
+            self.assertEqual(len(mov_text_cues(source)), 2)
+
+    def test_offline_caption_preparation_rejects_style_loss(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, {"av":None}):
+            source = Path(directory) / "voice.srt"
+            original = "1\n00:00:00,117 --> 00:00:01,019\n<b>¡Qué bien!</b>\nAhora sí.\n"
+            source.write_text(original, encoding="utf-8")
+            prepare_caption_track(source, source.with_suffix(".mp4"))
+            missing = original.replace("<b>", "").replace("</b>", "").encode()
+            with patch("compose_narrated.subprocess.check_output", return_value=missing):
+                with self.assertRaisesRegex(ValueError, "styling"):
+                    prepare_caption_track(source, source.with_name("changed.mp4"))
+
     def test_caption_preparation_preserves_implicit_and_explicit_styles_and_times(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

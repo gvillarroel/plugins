@@ -1,16 +1,18 @@
 """Compose an editable scene from a new brief and its own observations, or route it to a specialist."""
 import argparse
 from datetime import date
+from fractions import Fraction
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
 
-from motion_recipe import check_props, require, words
-from recommend_motion import (MISSING, match, normalize, number_value, profile_rows, read_records,
-                              recommend, systems_study)
+from motion_recipe import check_props, clock_frames, require, reveal_time, words
+from recommend_motion import (MISSING, match, measurement_value, normalize, number_value, profile_rows, read_records,
+                              recommend, source_numbers, systems_study)
 from relationship_layout import network, relation_of
 
 
@@ -18,12 +20,15 @@ ALIASES = {
     "source": ("source","from","origen","emisor","sender","parent","padre"),
     "target": ("target","to","destino","receptor","receiver","child","hijo"),
     "message": ("message","mensaje"), "order": ("order","orden","sequence","secuencia"),
+    "shape": ("shape", "forma", "silueta"),
     "group": ("group","grupo","familia","family"), "item": ("item","elemento","entidad","entity"),
     "before": ("before","antes"), "after": ("after","despues"),
     "step": ("step","paso","etapa","stage"), "category": ("category","categoria"),
     "value": ("value","valor"), "unit": ("unit","unidad"),
     "numerator": ("numerator","numerador"), "denominator": ("denominator","denominador"),
     "date": ("date","fecha"),
+    "series": ("series", "serie"), "origin": ("origin", "inicio", "apertura"),
+    "clock": ("clock", "hora"),
     "low": ("low","lower","min","minimo","inferior"), "high": ("high","upper","max","maximo","superior"),
     "x": ("x",), "y": ("y","altura","height"),
     "t": ("t","tiempo","time","elapsed","elapsed time","elapsed minutes","minutes","minutos",
@@ -40,8 +45,12 @@ DIRECTIONS = {
     "group-members": (12,"Cada grupo conserva un espacio identificable.","Dibuja los contenedores y deja que entren los miembros en su grupo."),
     "parallel-states": (13,"La identidad de cada fila permanece alineada en ambas columnas.","Abre las dos lecturas con encabezados constantes para cotejar sus diferencias."),
     "comparison": (None,"El cero, la unidad y la posición de cada categoría permanecen fijos.","Revela las categorías sobre la misma escala y conserva los valores finales."),
+    "elapsed-comparison": (None,"Cada serie conserva su fila y cada columna corresponde al mismo tiempo desde su inicio.",
+                           "Abre las columnas por orden y conserva las horas reales y los huecos al explicar el resultado."),
     "peers": (None,"Las entidades ocupan posiciones equivalentes.","Mantén visibles las alternativas para que se puedan leer juntas."),
     "co-occurrence": (None,"El lugar o intervalo observado permanece visible.","Introduce las observaciones en el mismo instante dentro del contexto compartido."),
+    "object-locations": (None, "Cada lugar conserva su posición. Cada pieza conserva su silueta.",
+                         "Traslada la pieza con su nombre y mantén visibles las que se quedan."),
 }
 CONTENT_FIELDS = {
     "object-route": {"objectLabel","stops"},
@@ -102,19 +111,48 @@ def ordered(rows, fields):
 
 def compare(rows, fields, req):
     labels=[label(row.get(fields["category"])) for row in rows]
-    values=[number_value(row.get(fields["value"])) for row in rows]
     require(len(set(labels))==len(labels),"Cada categoría necesita una sola observación comparable.")
-    require(None not in values, "Una medida pendiente requiere un gráfico que conserve el hueco.")
-    require(2<=len(values)<=8, "Para esta cantidad de categorías se necesita otra disposición.")
+    require(2<=len(rows)<=8, "Para esta cantidad de categorías se necesita otra disposición.")
     units={label(r.get(fields["unit"])) for r in rows} if "unit" in fields else set()
     if req.get("unit"): units.add(label(req["unit"]))
     require(len(units)==1,"Indica una unidad común para las medidas.")
-    props=dict(labels=labels,values=values,title=req.get("title") or fields["value"],unit=units.pop(),
+    unit=units.pop()
+    values=[]
+    for index,row in enumerate(rows,1):
+        require(fields["value"] in row, f"Falta la columna de medida en la fila {index}.")
+        raw=row[fields["value"]]
+        missing=raw is None or isinstance(raw,str) and raw.strip().casefold() in MISSING
+        value=None if missing else measurement_value(raw,unit)
+        require(missing or value is not None, f"Medida inválida en la fila {index}.")
+        values.append(value)
+    require(any(v is not None for v in values), "Se necesita al menos una medida observada.")
+    props=dict(labels=labels,values=values,unit=unit,
                duration=req.get("duration",1.5))
+    if req.get("title"): props["title"]=req["title"]
     if "focus" in req:
         require(req["focus"] in labels,"La categoría destacada debe existir en la tabla.")
         props.update(highlightIndex=labels.index(req["focus"]),focusHold=1.6)
     return props
+
+
+def source_row(row, fields, *roles):
+    """Keep the inputs to the marks, excluding unrelated columns from the portable chart."""
+    selected = {fields[role] for role in roles if role in fields}
+    return {column:value for column,value in row.items() if column in selected}
+
+
+def comparison_chart(rows, props, req, fields):
+    records=[]
+    for i,(name,value,row) in enumerate(zip(props["labels"],props["values"],rows),1):
+        require(len(name)<=48 and (value is None or abs(value)<=1e9), f"La fila {i} supera los límites de D3.")
+        records.append(dict(id=f"r{i}",label=name,value=value,sourceRow=source_row(row,fields,"category","value","unit")))
+    chart=dict(kind="comparison",records=records,unit=props["unit"],locale=req.get("locale","es-ES"),
+               duration=req.get("totalDuration",req.get("duration",6)))
+    require(chart["duration"]>=2,"La comparación necesita al menos dos segundos.")
+    require(len(props["unit"])<=48 and len(req.get("title",""))<=84,"Acorta la unidad o el título.")
+    if "title" in props: chart["title"]=props["title"]
+    if "highlightIndex" in props: chart["focus"]=records[props["highlightIndex"]]["id"]
+    return chart
 
 
 def dated_chart(rows, fields, req):
@@ -140,10 +178,10 @@ def dated_chart(rows, fields, req):
     if "unit" in req: units.add(label(req["unit"]))
     require(len(units)==1, "La serie necesita una unidad común.")
     unit=units.pop()
-    title=req.get("title",fields["value"])
+    title=req.get("title","")
     require(len(unit)<=48 and len(title)<=84,"El productor necesita una unidad o un título más corto.")
     require(2<=len(rows)<=2000, "La serie necesita entre dos y dos mil observaciones.")
-    duration=req.get("duration",8)
+    duration=req.get("totalDuration",req.get("duration",8))
     require(duration>=2,"La serie necesita al menos dos segundos.")
     points=[]
     for r in rows:
@@ -157,24 +195,96 @@ def dated_chart(rows, fields, req):
         require(fields["value"] in r, "Falta la columna de medida en una observación.")
         raw=r[fields["value"]]
         missing=raw is None or isinstance(raw,str) and raw.strip().casefold() in MISSING
-        v=None if missing else number_value(raw)
+        v=None if missing else measurement_value(raw, unit)
         require(missing or (v is not None and abs(v)<=1e9), "La medida requiere un valor numérico del rango del productor, o un dato ausente.")
-        points.append({coordinate:position,"value":v})
+        points.append({coordinate:position,"value":v,"sourceRow":source_row(r,fields,coordinate,"value","unit","timeUnit")})
     require(any(r["value"] is not None for r in points),"La serie necesita al menos una medida observada.")
     duplicate="el mismo instante" if numeric_time else "la misma fecha"
     require(len({r[coordinate] for r in points})==len(points),f"Hay varias medidas en {duplicate}. Identifica primero la serie.")
     points.sort(key=lambda r:r[coordinate])
     if numeric_time:
         require(math.isfinite(points[-1]["t"]-points[0]["t"]),"El intervalo temporal debe ser finito.")
-    return dict(kind="time-series",id="serie",title=title,unit=unit,locale="es-ES",duration=duration,revealObservations=True,
-                observations=points,**axis)
+    if title: axis["title"]=title
+    return dict(kind="time-series",id="serie",unit=unit,locale=req.get("locale","es-ES"),duration=duration,
+                revealObservations=True,observations=points,**axis)
 
 
+def network_focus(props, relation, focus):
+    """Finish on the requested entity, with a single red guide on the reading pose."""
+    nodes = props["nodes"]
+    if focus:
+        def key(value):
+            return " ".join(value.split()).casefold()
+        eligible = [n for n in nodes if n["id"]!="sequence-title"]
+        matches = [n for n in eligible if n["id"]==focus] or [
+            n for n in eligible if key(n["label"])==key(focus)]
+        require(len(matches)==1,"focus necesita el nombre inequívoco de una entidad o su ID.")
+        node = matches[0]
+    elif relation in ("fan-in","fan-out"):
+        node = nodes[0]
+    elif relation=="hierarchy":
+        children = {e["to"] for e in props["edges"]}
+        node = next(n for n in nodes if n["id"] not in children)
+    else:
+        return
+    # Preserve sequence focus and moving tokens. Transfer focus only after
+    # all results have arrived, prior to the final hold.
+    start = max([.92]+[e.get("token",[0,0])[1] for e in props["edges"]]+
+                [n.get("enter",[0,0])[1] for n in nodes])
+    props["readingFocus"]=[node["id"],start]
+
+
+def output_format(req):
+    require(("width" in req)==("height" in req),"Indica width y height juntos.")
+    w,h,fps=req.get("width",1280),req.get("height",720),req.get("fps",24)
+    require(all(type(n) is int and 320<=n<=4096 and n%2==0 for n in (w,h)),
+            "width y height deben ser enteros pares entre 320 y 4096.")
+    require(type(fps) is int and 12<=fps<=60,"fps debe ser un entero entre 12 y 60.")
+    require(req.get("locale","es-ES") in ("es-ES","en-US"),"locale admite es-ES o en-US.")
+    if "totalDuration" in req:
+        seconds=req["totalDuration"]
+        require(type(seconds) in (float,int) and math.isfinite(seconds) and seconds>0,
+                "totalDuration debe ser una duración positiva en segundos.")
+    return dict(width=w,height=h,fps=fps)
+
+
+def fit_duration(recipe, req):
+    """Spend any surplus on the final pose. Never accelerate measured speech."""
+    fps=recipe["fps"]
+    total=math.ceil(Fraction(str(req["totalDuration"]))*fps)
+    scene=recipe["scenes"][0]
+    props,kind=scene["props"],scene["artifact"]
+    minimum=clock_frames(max(2.5,words(props)/3),fps)
+    reveal=clock_frames(reveal_time(kind,props),fps)
+    if total<minimum+reveal and "duration" not in req and "narration" not in req and scene["id"]!="tabla":
+        # The bar animation has per-group timing, pauses and an optional focus hold.
+        original=props["duration"]
+        low=0.8 if kind=="data-chart" else 1.0
+        base=reveal_time(kind,{**props,"duration":low})
+        slope=reveal_time(kind,{**props,"duration":low+1})-base
+        if slope>0:
+            props["duration"]=min(original,max(low,low+((total-minimum)/fps-base)/slope))
+            reveal=clock_frames(reveal_time(kind,props),fps)
+            check_props(kind,props,set())
+    limit=math.ceil((minimum+reveal)*1000/fps)/1000
+    require(total>=minimum+reveal,
+            f"totalDuration es demasiado breve. Reserva al menos {limit:g} s para la entrada y la lectura.")
+    scene["hold"]=(total-reveal)/fps
+
+
+@source_numbers
 def adapt(req):
+    if isinstance(req, dict) and req.get("conceptRelation") == "breakdown":
+        from concept_focus import breakdown
+        return breakdown(req, output_format(req))
     from study_direction import find_direction
     from study_layouts import grouped_rows, parallel_rows
-    require(isinstance(req,dict) and set(req)<={"brief","rows","fields","data","content","intent","concepts","unit","timeUnit","focus","title","duration","narration","conceptRelation","context","staging"},
+    require(isinstance(req,dict) and set(req)<={"brief","rows","fields","data","content","intent","concepts","unit","timeUnit","focus","title","duration","narration","conceptRelation","context","staging","colorset","threshold",
+                                              "width","height","fps","locale","sourceLocale","totalDuration"},
             "La solicitud contiene campos desconocidos.")
+    fmt=output_format(req)
+    fps=fmt["fps"]
+    if req.get("title")=="": req={k:v for k,v in req.items() if k!="title"}
     brief=req.get("brief","")
     require(isinstance(brief,str),"brief debe ser texto.")
     require("intent" not in req or isinstance(req["intent"],str),"intent debe ser un identificador de texto.")
@@ -212,6 +322,8 @@ def adapt(req):
     chart=None
     if choice.get("kind")=="static":
         status="static"
+    elif kind == "pooled-rate" and not rows:
+        question = choice["next_step"]
     elif "content" in req:
         content=req["content"]
         require(isinstance(content,dict),"content debe ser un objeto.")
@@ -274,27 +386,58 @@ def adapt(req):
             else:
                 pairs=list(zip(names,names[1:]))
             try:
-                props=network(pairs,relation,duration)
+                props=network(pairs,relation,duration,title=req.get("title"))
                 artifact="staged-network"
             except ValueError as e:
                 status,producer,question="specialist","line-world-mermaid",str(e)
         else:
             question = "Identifica qué conecta estas entidades en el guion y asigna conceptRelation o una acción física con sus piezas."
+    elif (rows and {"item", "shape", "before", "after"} <= fields.keys() and not intent
+          and all(isinstance(row.get(fields[key]), str) and number_value(row[fields[key]]) is None
+                  for row in rows for key in ("before", "after"))):
+        from study_layouts import object_locations
+        relation = "object-locations"
+        try:
+            props = object_locations(rows, fields, duration, req.get("title"))
+            artifact = "staged-network"
+        except ValueError as exc:
+            status, producer, question = "specialist", "line-world-hyperframes", str(exc)
     elif rows:
         # The question takes precedence over a coincidental numerical or graph structure.
         qualitative_pair={"before","after","item"}<=fields.keys() and all(
-            isinstance(r.get(fields[role]),str) and number_value(r.get(fields[role])) is None
+            isinstance(r.get(fields[role]),str)
+            and measurement_value(r[fields[role]], req.get("unit", r.get(fields.get("unit")))) is None
             for r in rows for role in ("before","after"))
         learned=choices.get("study_directions",[])
         specific=learned[0].get("relation") if learned else None
-        rate = {"category","numerator","denominator"} <= fields.keys()
+        rate = intent != "paired-change" and {"category","numerator","denominator"} <= fields.keys()
         paired = {"item","before","after"} <= fields.keys() and not qualitative_pair
-        if (rate or paired) and req.get("intent") in (None, "compare-categories", "paired-change"):
+        pooled = kind == "pooled-rate" or req.get("intent") == "pooled-rate"
+        if {"series", "origin", "clock", "value"} <= fields.keys() and intent in (None, "trend"):
+            from elapsed_comparison import elapsed_scene
+            relation = "elapsed-comparison"
+            try:
+                props = elapsed_scene(rows, fields, req, duration)
+                artifact = "staged-network"
+            except ValueError as exc:
+                status, producer, question = "specialist", "line-world-d3", str(exc)
+        elif intent == "paired-change" and not {"item", "before", "after"} <= fields.keys():
+            relation, status, producer = "paired-change", "specialist", "line-world-d3"
+            question = "Asigna item, before y after para comparar el cambio en cada entidad."
+        elif pooled and not rate:
+            relation, status, producer = "pooled-rate", "specialist", "line-world-d3"
+            question = choice["next_step"]
+        elif (rate or paired) and req.get("intent") in (None, "compare-categories", "paired-change", "pooled-rate"):
             from measured_comparison import measured_chart
             relation = "rate-comparison" if rate else "paired-change"
+            if pooled:
+                relation = "pooled-rate"
             status,producer = "specialist","line-world-d3"
             try:
-                chart = measured_chart(rows, fields, req, relation)
+                chart = measured_chart(rows, fields, {**req,"duration":req["totalDuration"]} if "totalDuration" in req else req, relation)
+                for record,row in zip(chart["records"],rows):
+                    roles=("category","numerator","denominator") if rate else ("item","before","after","unit")
+                    record["sourceRow"]=source_row(row,fields,*roles)
                 question = None
             except ValueError as exc:
                 question = str(exc)
@@ -365,7 +508,7 @@ def adapt(req):
                         if "order" in roles:
                             in_order=ordered(rows,fields)
                             pairs=[(label(r[fields["source"]]),label(r[fields["target"]])) for r in in_order]
-                        props=network(pairs,relation,duration)
+                        props=network(pairs,relation,duration,title=req.get("title"))
                         artifact="staged-network"
                 except ValueError as e:
                     status,producer,question="specialist","line-world-mermaid",str(e)
@@ -390,7 +533,13 @@ def adapt(req):
                 if {"category","value"}<=fields.keys():
                     try:
                         props=compare(rows,fields,req)
-                        artifact="data-chart"
+                        if (None in props["values"] or "colorset" in req or "locale" in req or
+                                "narration" in req or re.search(r"\bd3\b",brief,re.I)):
+                            status,producer="specialist","line-world-d3"
+                            chart=comparison_chart(rows,props,req,fields)
+                            question=None
+                        else:
+                            artifact="data-chart"
                     except ValueError as e:
                         status,producer,question="specialist","line-world-d3",str(e)
                 else:
@@ -401,6 +550,12 @@ def adapt(req):
         status="specialist"
     if artifact:
         status,producer,question="recipe","reference-motion",None
+        if artifact=="staged-network" and relation in ("fan-in","fan-out","hierarchy","parallel-states","group-members","peers"):
+            props["responsiveLayout"]=relation
+        if artifact=="staged-network" and relation=="co-occurrence":
+            props["responsiveLayout"]="group-members"
+        if artifact=="staged-network":
+            network_focus(props,relation,req.get("focus"))
         check_props(artifact,props,set())
     if relation=="time-series":
         relation="time-series-reveal"
@@ -431,27 +586,31 @@ def adapt(req):
     recipe=None
     if artifact:
         hold=max(2.5,math.ceil(words(props)/3*10)/10)
-        recipe={"version":1,"width":1280,"height":720,"fps":24,"scenes":[
+        recipe={"version":1,**fmt,"scenes":[
             {"id":"escena","artifact":artifact,"props":props,"hold":hold}]}
-    report=dict(status=status,producer=producer,relation=relation,artifact=artifact,
+    report=dict(status=status,producer=producer,relation=relation,artifact=artifact,format=fmt,
                 reference=references[0] if references else None, references=references,
                 direction={"anchor":anchor,"motion":motion,"hold":recipe["scenes"][0]["hold"] if recipe else None},
                 fields=fields,question=question,alternatives=choices["alternatives"])
     if chart:
         report["d3_chart"] = chart
+    if chart and chart.get("encoding"):
         report["direction"]["anchor"] = ("Cada grupo conserva su fila y su base visible." if rate else
             "Cada entidad conserva su fila y ambos extremos comparten una escala.")
         report["direction"]["motion"] = ("Destaca la frecuencia sobre el mismo cero mientras se leen los recuentos." if rate else
             "Deja el primer extremo marcado y recorre el segmento hasta el segundo. Mantén visibles ambos valores.")
+        if relation == "pooled-rate":
+            report["direction"]["motion"] = "Suma los casos y las bases de todos los grupos. Mantén ambos totales junto al porcentaje conjunto."
     if "staging" in req:
         from staging_notes import read_staging
         report["direction"]["staging"] = read_staging(brief,req["staging"])
     if status=="static" and rows and "narration" not in req:
         from study_layouts import lookup_table
         try:
-            table = lookup_table(rows,req.get("unit"),1)
+            table = lookup_table(rows,req.get("unit"),1,locale=req.get("locale","es-ES"))
+            table["responsiveLayout"]="table"
             check_props("staged-network",table,set())
-            report["static_scene"] = {"version":1,"scenes":[dict(id="tabla",artifact="staged-network",props=table,
+            report["static_scene"] = {"version":1,**fmt,"scenes":[dict(id="tabla",artifact="staged-network",props=table,
                 hold=max(duration,math.ceil(words(table)/3)))]}
         except ValueError as exc:
             report["question"] = str(exc)
@@ -475,7 +634,7 @@ def adapt(req):
             duration,cues=cue_list(narration)
             report["narration"]={"status":"handoff","duration_s":duration,"cues":cues,
                                  "note":"El productor de esta representación recibe marcas para dirigir sus propias poses."}
-            if chart and chart["encoding"] in ("rate-comparison","paired-change") and duration>=2:
+            if chart and chart.get("encoding") in (None,"rate-comparison","paired-change") and duration>=2:
                 windows=[]
                 audit=[]
                 for cue in cues:
@@ -485,22 +644,42 @@ def adapt(req):
                     start=cue["visual_s"]
                     end=start+cue.get("hold_s",min(.8,duration-start))
                     if (cue.get("role")!="emphasis" or "pose" in cue or len(matches)!=1
-                            or end>duration+1e-9 or end-start<1/24-1e-9):
+                            or end>duration+1e-9 or end-start<1/fps-1e-9):
                         break
                     identity=matches[0]["id"]
                     windows.append({"target":identity,"start":start,"end":min(end,duration)})
                     audit.append({**cue,"target_id":identity,"end_s":min(end,duration),
-                                  "frame":math.ceil(start*24-1e-9),"check":"row-emphasis"})
+                                  "frame":math.ceil(start*fps-1e-9),"check":"row-emphasis"})
                 else:
                     windows.sort(key=lambda w:w["start"])
                     if all(a["end"]<=b["start"] for a,b in zip(windows,windows[1:])):
                         chart.update(duration=duration,focusCues=windows)
-                        report["narration"]={"status":"bound","fps":24,"duration_s":duration,"cues":audit,
+                        report["narration"]={"status":"bound","fps":fps,"duration_s":duration,"cues":audit,
                             "timing_source":narration.get("timing_source","Marcas suministradas por el autor")}
             if recipe:
                 report.update(status="specialist",producer="line-world-d3" if artifact=="data-chart" else "line-world-hyperframes",
                               input=req)
                 recipe=None
+    if "totalDuration" in req:
+        scene=recipe or report.get("static_scene")
+        if scene:
+            fit_duration(scene,req)
+            report["direction"]["hold"]=scene["scenes"][0]["hold"]
+        elif "d3_chart" in report:
+            chart=report["d3_chart"]
+            require(req["totalDuration"]>=2,"El gráfico necesita al menos dos segundos.")
+            if "narration" in req:
+                require(req["totalDuration"]>=req["narration"]["duration_s"],"totalDuration recortaría la narración.")
+            chart["duration"]=req["totalDuration"]
+    if "colorset" in req or "threshold" in req:
+        require("d3_chart" in report, report.get("question") or "Estas opciones requieren una representación D3.")
+        if "colorset" in req:
+            require(req["colorset"] in ("auto","colorset1","colorset2"), "Elige auto, colorset1 o colorset2.")
+        if "threshold" in req:
+            require(report["d3_chart"].get("kind") == "time-series", "El umbral requiere una serie temporal.")
+        for key in ("colorset", "threshold"):
+            if key in req:
+                report["d3_chart"][key] = req[key]
     return recipe,report
 
 
@@ -532,14 +711,18 @@ def run(args):
             with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=path.parent,delete=False) as f:
                 staged.append((Path(f.name),path))
                 f.write(json.dumps(doc,ensure_ascii=False,indent=2,allow_nan=False)+"\n")
-        # The temporary files live on the destination volumes. A hard link atomically
-        # publishes a complete file only if its destination is still free.
+        # Publish on the destination volume without overwriting a file that appeared
+        # during staging. Windows rename is exclusive and works without hard links.
         for tmp,path in staged:
-            os.link(tmp,path)
-            published.append((tmp,path))
+            identity = tmp.stat()
+            if os.name == "nt":
+                os.rename(tmp, path)
+            else:
+                os.link(tmp, path)
+            published.append((identity,path))
     except OSError:
-        for tmp,path in reversed(published):
-            if path.exists() and path.samefile(tmp): path.unlink()
+        for identity,path in reversed(published):
+            if path.exists() and os.path.samestat(identity, path.stat()): path.unlink()
         raise
     finally:
         for tmp,_ in staged: tmp.unlink(missing_ok=True)

@@ -1,0 +1,7 @@
+{
+  "brief": "¿Dónde queda cada sello cuando trasladamos el de estrella al mostrador?",
+  "rows": [
+    {"item": "Sello de estrella", "shape": "star", "before": "Cajón", "after": "Mostrador"},
+    {"item": "Sello cuadrado", "shape": "square", "before": "Cajón", "after": "Cajón"}
+  ]
+}

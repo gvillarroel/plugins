@@ -4,16 +4,14 @@
 # dependencies = ["Pillow>=11,<13", "playwright>=1.51,<2", "numpy>=2,<3"]
 # ///
 """Check rendered atlas typography and actual quantity flights from a fresh bundle."""
-import functools
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from inspect_focus import Quiet,browser_path
+from inspect_focus import browser_path
+from local_scene import open_local_scene
 from atlas_audit import CHECKS
 
 SKILL=Path(__file__).resolve().parent.parent
@@ -23,15 +21,18 @@ class AtlasReadingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();root=Path(cls.temp.name)/'film'
+        cls.addClassCleanup(cls.temp.cleanup)
         subprocess.run([sys.executable,str(SKILL/'scripts/line_world.py'),'init','--project',str(root),'--layout','atlas'],check=True,capture_output=True)
-        cls.server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(root)))
-        threading.Thread(target=cls.server.serve_forever,daemon=True).start()
-        cls.pw=sync_playwright().start();cls.browser=cls.pw.chromium.launch(executable_path=browser_path(),headless=True)
+        cls.pw=sync_playwright().start()
+        cls.addClassCleanup(cls.pw.stop)
+        cls.browser=cls.pw.chromium.launch(executable_path=browser_path(),headless=True)
+        cls.addClassCleanup(cls.browser.close)
         cls.page=cls.browser.new_page(viewport={'width':1920,'height':1080})
-        cls.page.goto(f'http://127.0.0.1:{cls.server.server_port}/index.html');cls.page.evaluate('async()=>await window.ready')
-
-    @classmethod
-    def tearDownClass(cls):cls.browser.close();cls.pw.stop();cls.server.shutdown();cls.server.server_close();cls.temp.cleanup()
+        errors = []
+        open_local_scene(cls.page, root / "index.html", errors)
+        cls.page.evaluate('async()=>await window.ready')
+        if errors:
+            raise AssertionError(errors)
 
     def test_reading_labels_stay_clear_and_legible_after_native_fit(self):
         for identity in ['parts','profiles','history','shares']:

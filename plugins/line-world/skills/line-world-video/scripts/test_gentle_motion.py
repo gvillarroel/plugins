@@ -42,7 +42,8 @@ class GentleMotionTests(unittest.TestCase):
         cls.enterClassContext(patch.dict(os.environ, {"TEMP": temporary, "TMP": temporary}))
         cls.pw = cls.enterClassContext(sync_playwright())
         chrome = Path('C:/Program Files/Google/Chrome/Application/chrome.exe')
-        cls.browser = cls.pw.chromium.launch(headless=True, **({'executable_path': str(chrome)} if chrome.is_file() else {}))
+        executable = os.environ.get('LINE_WORLD_BROWSER') or (str(chrome) if chrome.is_file() else None)
+        cls.browser = cls.pw.chromium.launch(headless=True, executable_path=executable)
         cls.addClassCleanup(cls.browser.close)
         cls.page = cls.browser.new_page(viewport={'width': 800, 'height': 450})
 

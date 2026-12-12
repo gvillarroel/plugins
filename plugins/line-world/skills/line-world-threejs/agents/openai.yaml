@@ -1,0 +1,4 @@
+interface:
+  display_name: "Line World Three.js"
+  short_description: "Make timed 3D video shots and transparent overlays"
+  default_prompt: "Use $line-world-threejs to build an editable offline 3D shot. Use automatic palette selection unless pinned, verify framing and colors, and export the clip."

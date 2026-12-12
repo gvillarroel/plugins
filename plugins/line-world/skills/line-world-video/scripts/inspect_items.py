@@ -5,14 +5,12 @@
 # ///
 """Audit icon foreground and two-axis centering in authored local SVG scenes."""
 import argparse
-import functools
-import http.server
 import json
 import math
-import threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from inspect_focus import browser_path, Quiet
+from inspect_focus import Quiet, browser_path
+from local_scene import open_local_scene
 
 SKILL = Path(__file__).resolve().parent.parent
 
@@ -31,15 +29,13 @@ def main():
     for output in [args.output, args.screenshot]:
         if output.resolve().is_relative_to(SKILL) or output.resolve() == html: parser.error('Keep reports outside the read-only skill and source HTML.')
         output.parent.mkdir(parents=True, exist_ok=True)
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(html.parent)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
     result = {'ok': False, 'states': [], 'browserErrors': [], 'scope': 'Actual local SVG theme/geometry observations. No repair, account operation or encoded-video claim.'}
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=browser_path(), headless=True)
             page = browser.new_page(viewport={'width': 1920, 'height': 1080})
             page.on('pageerror', lambda e: result['browserErrors'].append(str(e)))
-            page.goto(f'http://127.0.0.1:{server.server_port}/{html.name}?capture=1')
+            open_local_scene(page, html, result['browserErrors'], query='capture=1')
             page.evaluate('async()=>{await document.fonts.ready;if(window.ready?.then)await window.ready;else if(window.prepareFocus)window.prepareFocus()}')
             if not page.evaluate('!!window.LineWorldTheme?.audit'): raise ValueError('Load the actual theme runtime in the source before auditing.')
             plan = [{'scene': args.scene_index, 'at': t, 'id': 'supplied'} for t in times]
@@ -64,8 +60,6 @@ def main():
             result['posterState'] = best
     except Exception as error:
         result['browserErrors'].append(str(error))
-    finally:
-        server.shutdown(); server.server_close()
     args.output.write_text(json.dumps(result, indent=2, ensure_ascii=True)+'\n', encoding='utf-8')
     print(json.dumps({'ok': result['ok'], 'states': len(result['states']), 'icons': max((s['icons'] for s in result['states']), default=0),
                       'centered': max((s['centered'] for s in result['states']), default=0), 'findings': [{**v, 'scene': s['id'], 'at': s['at']} for s in result['states'] for v in s['violations']],

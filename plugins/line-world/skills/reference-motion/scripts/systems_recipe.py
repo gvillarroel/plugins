@@ -2,6 +2,9 @@
 import math
 
 
+SYMBOLS = ("circle", "square", "triangle", "diamond", "star", "fan", "spiral")
+
+
 def require(ok, message):
     if not ok:
         raise ValueError(message)
@@ -36,12 +39,16 @@ def layout(props):
     for node in nodes:
         required = {"id", "label", "x", "y", "w", "h"}
         require(isinstance(node, dict) and required <= node.keys()
-                and set(node) <= required | {"shape", "enter", "active", "fontSize", "moveFrom"}, "Figura incompleta o desconocida")
+                and set(node) <= required | {"shape", "symbol", "enter", "active", "fontSize", "moveFrom"}, "Figura incompleta o desconocida")
         ident = node["id"]
         require(text(ident) and ident not in ids, "Cada figura requiere un id único")
         ids.add(ident)
         shape = node.get("shape", "box")
-        require(shape in ("box", "circle", "server", "database", "person", "page", "group", "text"), "shape desconocida")
+        require(shape in ("box", "circle", "server", "database", "person", "page", "group", "text", "symbol"), "shape desconocida")
+        if shape == "symbol":
+            require(node.get("symbol") in SYMBOLS, "Elige un símbolo reconocible: " + ", ".join(SYMBOLS))
+        else:
+            require("symbol" not in node, "symbol requiere la forma symbol.")
         require(isinstance(node["label"], str) and (shape != "text" or text(node["label"])), "Rótulo inválido")
         for pos, size in (("x","w"), ("y","h")):
             p, s = node[pos], node[size]

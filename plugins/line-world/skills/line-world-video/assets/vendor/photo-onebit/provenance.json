@@ -1,9 +1,24 @@
 {
   "origin": "one-bit-dither-svg",
-  "purpose": "Pinned self-contained static photo dither engine",
-  "adaptation": "Palette lookup stays inside the primary video skill.",
+  "purpose": "Self-contained documentary photo dither engine and static one-ink layers.",
+  "adaptation": "Read Line World palette tokens and the local portrait beside the renderer.",
+  "portrait": "AI-generated illustration after Leonardo da Vinci's Mona Lisa.",
   "sourceFiles": {
     "stylize_svg.py": "0e27f995ff1e864408d885a4dd3e8c87ab9612e9009d78e0beecd35f4e6012f4",
-    "colorset_contract.py": "6b284e2ed09a776b0cbe4539a19d36159904466746b1f91e39313d913a9298a0"
+    "colorset_contract.py": "b6a587e85ed9c471375512932773f317fc27f70952af6fc53e3d239464282d8e",
+    "one_bit_layer.py": "df1d5d41e63609392e7c2dfdda9163a4850afe9bf3c50cb22ea6c0e9a5c224ee",
+    "layer_export.py": "3f3fd7c37cd894826b439da13549811f82d34899785eb859de01029c77e7c4c6",
+    "sea_scene.py": "7c28a8f77d3708a43abb19b7c904dadb773fbd67670cf44938a3c3549a66852d",
+    "gioconda.png": "d3eb2dc7395eced806dd6b88d56be5e2b0e1f67ecc3366488be962ba0b749cf3",
+    "one-bit-layer.mjs": "25771cd12ba7f6c81ab7955cc6aec2e88730a3f91f1d14cc303d3426b9d5bb37"
+  },
+  "bundledFiles": {
+    "stylize_svg.py": "0e27f995ff1e864408d885a4dd3e8c87ab9612e9009d78e0beecd35f4e6012f4",
+    "colorset_contract.py": "8482ea84d8013ba36f165d26de3d8730533da6dcceeab1874bd8366a88b2986a",
+    "one_bit_layer.py": "646388ab3cbcc10457ef31af8cc1e4a656b324e64b623050c78dd2ccf433d351",
+    "layer_export.py": "3f3fd7c37cd894826b439da13549811f82d34899785eb859de01029c77e7c4c6",
+    "sea_scene.py": "7c28a8f77d3708a43abb19b7c904dadb773fbd67670cf44938a3c3549a66852d",
+    "gioconda.png": "d3eb2dc7395eced806dd6b88d56be5e2b0e1f67ecc3366488be962ba0b749cf3",
+    "one-bit-layer.mjs": "25771cd12ba7f6c81ab7955cc6aec2e88730a3f91f1d14cc303d3426b9d5bb37"
   }
 }

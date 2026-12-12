@@ -13,7 +13,7 @@ import html
 import math
 import json
 from pathlib import Path
-from colorset_adapter import adapt_artifact, category_style, CONTRACT
+from colorset_adapter import adapt_artifact, category_style, category_palette, CONTRACT, COLORSET_CHOICES
 
 
 WIDTH = 560
@@ -154,10 +154,12 @@ def node_markup(spoke: dict[str, float | int | str]) -> str:
       </g>"""
 
 
-def build_html(colorset="colorset1") -> str:
-    contract = json.loads(CONTRACT.read_text(encoding="utf-8"))["colorsets"][colorset]
-    root_style = category_style(0, contract, PALETTE["surface"])
+def build_html(colorset="auto") -> str:
     spokes = enriched_spokes()
+    palettes = json.loads(CONTRACT.read_text(encoding="utf-8"))["colorsets"]
+    decision, contract = category_palette(colorset, palettes, len(spokes)+1)
+    colorset = decision["selected"]
+    root_style = category_style(0, contract, PALETTE["surface"])
     for index, spoke in enumerate(spokes):
         style = category_style(index + 1, contract, PALETTE["surface"])
         spoke.update(color=style["fill"], fill=style["fill"])
@@ -236,7 +238,7 @@ def build_html(colorset="colorset1") -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build a standalone Category Burst D3/SVG pattern HTML artifact.")
     parser.add_argument("output", type=Path, help="Output HTML path.")
-    parser.add_argument("--colorset", choices=("colorset1", "colorset2"), default="colorset1")
+    parser.add_argument("--colorset", choices=COLORSET_CHOICES, default="auto")
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(build_html(colorset=args.colorset), encoding="utf-8")

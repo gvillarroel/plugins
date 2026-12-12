@@ -1,0 +1,10 @@
+{
+  "scene": "conveyor",
+  "colorset": "auto",
+  "duration": 6,
+  "labels": [
+    "Recepción",
+    "Lectura",
+    "Salida"
+  ]
+}

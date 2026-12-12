@@ -4,6 +4,7 @@
 # ///
 """Compare rendered source fit and video clock modes against a pixel reference."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 from io import BytesIO
 import json
@@ -18,7 +19,7 @@ from playwright.sync_api import sync_playwright
 from build_composite_scene import build
 from capture_html_video import serve_directory
 from validate_scene_contract import validate_contract
-from video_browser import launch_browser
+from video_browser import launch_browser, offline
 
 
 PAPER = "#f7f7f7"
@@ -95,7 +96,9 @@ class MediaTest(unittest.TestCase):
             issues = validate_contract(spec, root)["failures"]
             self.assertTrue(any("offsetSeconds" in s for s in issues))
             self.assertTrue(any(".loop" in s for s in issues))
-            with serve_directory(root) as origin, sync_playwright() as runtime:
+            # Match the final renderer's file URL when loopback is unavailable offline.
+            server = nullcontext(root.resolve().as_uri()) if offline() else serve_directory(root)
+            with server as origin, sync_playwright() as runtime:
                 browser = launch_browser(runtime)
                 try:
                     page = browser.new_page(viewport={"width": 192, "height": 192})

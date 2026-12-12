@@ -34,6 +34,14 @@ both axes after fonts load. Read [icon contrast and centering](icons-and-alignme
 for the markers, geometry helper and actual-state audit. Check both the selected
 state and the state after focus moves.
 
+For D3 and Three.js use the automatic selector unless a palette is pinned.
+It filters categorical marks by contrast against their backing (at least 3:1)
+and pairwise distance in OKLab (at least 0.18). This is an editorial heuristic
+for moving marks. Test text and actual shaded surfaces separately. The number
+of independent identities is evaluated once per shot. An extended palette is
+selected only if the basic one runs out and the extended one offers more
+distinguishable paints. Use labels, positions or shapes when both run out.
+
 Use colorset2 exceptionally when a graph or chart needs additional distinct
 colors for several entities, categories or independent data lines. Record the
 entity-to-color mapping and maintain it across representations. Extra colors
@@ -47,11 +55,17 @@ unchanged.
 
 ## Semantic priority
 
-Apply this priority to both palettes and every producer in the video plugin:
+For D3 and Three.js, colorset1 categorical fills begin with primary red. Pair
+the darkest and lightest remaining grays until reaching the middle. Use
+900/100, 800/200, 700/300, 600/400 and finally 500. Skip the actual canvas
+color. Support light marks with contrasting edges or direct labels. Preserve
+monotone scales for numeric values and the meaning of named roles.
+
+For semantic roles use the following priority.
 
 1. Use primary red `#9e1b32` for the main series, active relation, selected edge
    and guide. Use borderless red fill for a small active object; keep large group panels white.
-2. Use dark gray `#696969` for a second highlighted series or comparison bar.
+2. Use dark gray `#696969` for a named secondary highlight.
    Its semantic role is `secondaryHighlight`; red remains the primary emphasis.
    Use light and medium grays for inactive geometry and quiet quantitative areas:
    `#e7e7e7`, `#cfcfcf`, `#b5b5b5`, `#9c9c9c` and `#828282`.
@@ -65,14 +79,11 @@ red in either palette. Introduce colorset2 hues only for documented simultaneous
 identities; explicit category mappings remain stable across views. Do not
 replace their semantics merely to reorder a decorative palette.
 
-The private `assets/palettes/video-colors.json` preserves exact allowed tokens
-but changes their ordered sequences for this video style. Keep the baseline
-`assets/palettes/colorsets.json` unchanged. All five packaged skills receive
-both files; their video palette readers use the style file. The builder exports
-`colorSequence` to `story.js`;
-the linked starter uses it for proportional category fills. Do not import the
-general producer's black-second sequence into the film. Keep the general
-canonical skills unchanged.
+The D3 and Three.js producers share the first ten colorset1 category colors
+in `assets/palettes/colorsets.json` and `assets/palettes/video-colors.json`.
+Read the video file for films. It omits pink from the sequence and reserves
+black for last. The builder exports `colorSequence` to `story.js` for the
+linked starter's proportional category fills.
 
 ## Vivid, semantic emphasis
 

@@ -19,6 +19,31 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(json.loads((self.project/'timing.json').read_text())['beats'][1]['start'],9)
     def test_noop_skips_build(self):
         p=self.project/'story.js';before=p.stat().st_mtime_ns;self.assertFalse(lw.update(self.project,{'timing':{'cloud':7}})['rebuilt']);self.assertEqual(p.stat().st_mtime_ns,before)
+    def test_palette_sync_in_both_directions_and_rollback(self):
+        import video_edit as edit
+        def read(name):
+            return json.loads((self.project/name).read_text(encoding="utf-8"))
+        edit.apply(self.project,{"changes":[{"file":"theme","path":"fontScale","value":1.1}]})
+        lw.update(self.project,{"palette":"colorset2","paletteReason":"Separate adjacent categories."})
+        for name in ("story.json","theme.json","selection.json"):
+            self.assertEqual(read(name)["palette"],"colorset2")
+        self.assertEqual(read("theme.json")["fontScale"],1.1)
+        edit.apply(self.project,{"changes":[{"file":"theme","path":"colors.secondaryHighlight","value":"#007298"}]})
+        rejected={"changes":[{"file":"theme","path":"palette","value":"colorset1"}]}
+        with self.assertRaisesRegex(ValueError,"palette"):
+            edit.apply(self.project,rejected)
+        with self.assertRaisesRegex(ValueError,"palette"):
+            lw.update(self.project,{"palette":"colorset1"})
+        self.assertEqual(read("story.json")["palette"],"colorset2")
+        rejected["changes"].append({"file":"theme","path":"colors.secondaryHighlight","value":"#696969"})
+        result=edit.apply(self.project,rejected)
+        self.assertCountEqual(result["changedFiles"],["theme","story"])
+        lw.build(self.project)
+        self.assertEqual(read("story.json")["palette"],read("theme.json")["palette"])
+        self.assertEqual(read("selection.json")["palette"],"colorset1")
+        with self.assertRaisesRegex(ValueError,"same palette"):
+            edit.apply(self.project,{"changes":[{"file":"theme","path":"palette","value":"colorset2"},
+                                                {"file":"story","path":"palette","value":"colorset1"}]})
     def test_invalid_and_missing_asset_preserve_all_outputs(self):
         names=['story.json','story.js','index.html','timing.json','selection.json'];before={n:(self.project/n).read_bytes() for n in names}
         for patch in [{'timing':{'cloud':-1}},{'assets':{'mermaid':'missing.svg'}}]:

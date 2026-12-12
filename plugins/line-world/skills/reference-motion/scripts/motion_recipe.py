@@ -32,7 +32,7 @@ FIELDS = {
     "token-gate": "labels duration tokens requests",
     "queue-router": "labels duration inputLabel criteria",
     "contact-transfer": "labels title drive effect duration",
-    "staged-network": "duration nodes edges",
+    "staged-network": "duration nodes edges conceptPath responsiveLayout",
     "interval-refinement": "duration title unit intervals",
     "trajectory-trace": "duration title unit timeUnit samples",
     "rigid-rearrangement": "duration title unit pieces",
@@ -63,6 +63,9 @@ def number(value, minimum=0):
 
 def words(value):
     if isinstance(value, dict):
+        if "conceptPath" in value:
+            path = value["conceptPath"]
+            return words(next(n for n in path["items"] if n["id"] == path["beats"][-1]["id"]))
         visible={"title","detail","kicker","value","values","label","labels","cta","unit","items","text","number","name","presenter","nodes","cards","guests","inputs","outputs","edges","keyLabel","inputLabel","focusLabel","exchanges","parts","criteria","intervals"}
         return sum(words(v) for k,v in value.items() if k in visible or k in {"pieces","pivotLabel","pointLabel","objectLabel","stops"})
     if isinstance(value, list):
@@ -111,7 +114,7 @@ def check_props(kind, p, assets):
     require(isinstance(p,dict), "props debe ser un objeto JSON")
     allowed=set(FIELDS[kind].split())
     if kind in DIAGRAM_KINDS: allowed.add("poseClock")
-    if kind=="staged-network": allowed.add("poseFocus")
+    if kind=="staged-network": allowed.update(("poseFocus","readingFocus"))
     if kind in ("staged-network","message-ladder"): allowed.add("poseLabels")
     require(set(p) <= allowed, f"{kind}: propiedad desconocida {set(p)-allowed}")
     string_fields = {"title","detail","label","kicker","unit","cta","presenter"}
@@ -186,7 +189,19 @@ def check_props(kind, p, assets):
         require(isinstance(labels, list) and len(labels) == count
                 and all(isinstance(label, str) and label.strip() for label in labels),
                 f"{kind}: se requieren {count} etiquetas de texto en labels")
-    validate_system(kind, p)
+    if kind=="staged-network" and "readingFocus" in p:
+        focus=p["readingFocus"]
+        require(isinstance(focus,list) and len(focus)==2 and
+                any(n["id"]==focus[0] for n in p["nodes"]) and number(focus[1]) and focus[1]<=1,
+                "readingFocus requiere el ID de una entidad y un instante normalizado.")
+    if kind=="staged-network" and "responsiveLayout" in p:
+        require(p["responsiveLayout"] in ("fan-in","fan-out","hierarchy","parallel-states","group-members","table","peers"),
+                "El diseño adaptable debe corresponder a una relación admitida.")
+    if kind == "staged-network" and "conceptPath" in p:
+        from concept_focus import validate_path
+        validate_path(p)
+    else:
+        validate_system(kind, p)
     if kind == "object-route":
         def named(value):
             return isinstance(value, str) and bool(value.strip()) and value == value.strip()
@@ -300,6 +315,12 @@ def check_props(kind, p, assets):
 
 
 BAR_GROUP_PAUSE = .25
+
+
+def clock_frames(seconds, fps):
+    """Count up to the next frame, ignoring only floating-point boundary noise."""
+    raw = seconds * fps
+    return max(int(seconds > 0), math.ceil(raw - 4 * math.ulp(raw)))
 
 
 def reveal_time(kind, p):
@@ -536,10 +557,10 @@ def compile_recipe(spec, defaults, transitions, builtin_media=()):
         read_min=max(2.5,words(props)/3)
         hold=s.get("hold",max(3.0,math.ceil(read_min*10)/10))
         require(number(hold) and hold>=read_min, f"{sid}: reserva al menos {read_min:.2f} s de lectura después de la entrada")
-        reveal=math.ceil(reveal_time(kind,props)*fps)
+        reveal=clock_frames(reveal_time(kind,props),fps)
         videos=sorted({k for k in media_references(props) if k in descriptors and descriptors[k]["kind"]=="video"})
         scenes.append(dict(id=sid,artifact=kind,props=props,video_assets=videos,transition=tr["id"],bridge=bridge,
-                           reveal=reveal,hold=math.ceil(hold*fps)))
+                           reveal=reveal,hold=clock_frames(hold,fps)))
     audit = plan_transitions(rows, scenes, policy, transitions, fps)
     for scene in scenes:
         if scene["artifact"] != "guest-grid":

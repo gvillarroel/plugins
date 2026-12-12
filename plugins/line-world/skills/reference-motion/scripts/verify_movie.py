@@ -29,11 +29,15 @@ def inspect_clock(path, plan):
                 f"El tiempo de presentación del fotograma {i} difiere de la receta")
 
 
-def verify_movie(path, plan, png_for_frame):
-    inspect_clock(path, plan)
+def comparison_size(plan):
     w, h = plan["width"], plan["height"]
     scale = min(192/w, 128/h, 1)
-    size = (max(1,round(w*scale)), max(1,round(h*scale)))
+    return (max(1,round(w*scale)), max(1,round(h*scale)))
+
+
+def verify_movie(path, plan, png_for_frame):
+    inspect_clock(path, plan)
+    size = comparison_size(plan)
     # Area-averaged RGB keeps localized ink visible on white and tolerates codec noise.
     sw, sh = size
     grid = (max(1,round(sw/8)), max(1,round(sh/8)))

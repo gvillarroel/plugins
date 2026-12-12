@@ -8,10 +8,33 @@ from functools import wraps
 import json
 from pathlib import Path
 import re
+from palette_policy import resolve_palette
 
 CONTRACT = Path(__file__).resolve().parents[1] / "assets" / "palettes" / "video-colors.json"
 SOLID_RUNTIME = Path(__file__).resolve().parents[1] / "assets" / "templates" / "solid-style.js"
 HEX = re.compile(r"(?<![\w-])#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-fA-F])\b")
+
+
+COLORSET_CHOICES = ("auto", "colorset1", "colorset2")
+
+
+def active_colorset(document):
+    """Read the resolved colorset from the generated root, skipping embedded scripts."""
+    match = re.search(r'<(?:body|svg)\b[^>]*?\bdata-colorset=["\x27](colorset[12])["\x27]', document, re.I)
+    if not match:
+        raise ValueError("Missing resolved palette in the output")
+    return match.group(1).lower()
+
+
+def category_palette(requested, palettes, count, canvas="#ffffff"):
+    """Prefer separated paints before the remaining unique solids and overflow cues."""
+    decision = resolve_palette(requested, palettes, count, backgrounds=[canvas])
+    selected = decision["selected"]
+    contract = palettes[selected]
+    if decision["requested"] == "auto":
+        sequence = dict.fromkeys([*decision["colors"], *contract["solidSequence"]])
+        contract = dict(contract, solidSequence=list(sequence))
+    return decision, contract
 
 
 def category_style(index, palette, canvas="#ffffff"):
@@ -128,7 +151,8 @@ def main():
     parser = argparse.ArgumentParser(description="Apply solid-first palette styling to a custom D3 HTML artifact before capturing its SVG.")
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--colorset", choices=("colorset1", "colorset2"), default="colorset1")
+    parser.add_argument("--colorset", choices=COLORSET_CHOICES, default="auto")
+    parser.add_argument("--identities", type=int, default=1, help="Simultaneous color-coded series or groups")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
     if args.output.exists() and not args.force:
@@ -137,8 +161,9 @@ def main():
     if "</body>" not in source or "window.D3SolidStyle =" in source:
         parser.error("Supply an authored HTML body that has not already been finalized")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(adapt_artifact(source, args.colorset), encoding="utf-8", newline="\n")
-    print(json.dumps({"output": str(args.output), "colorset": args.colorset, "fillStyle": "solid-first"}))
+    decision = resolve_palette(args.colorset, json.loads(CONTRACT.read_text("utf8"))["colorsets"], args.identities)
+    args.output.write_text(adapt_artifact(source, decision["selected"]), encoding="utf-8", newline="\n")
+    print(json.dumps({"output": str(args.output), "colorset": decision["selected"], "reason": decision["reason"], "fillStyle": "solid-first"}))
 
 
 if __name__ == "__main__":

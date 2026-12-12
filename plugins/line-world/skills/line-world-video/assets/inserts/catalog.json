@@ -1,0 +1,58 @@
+[
+  {
+    "id": "nombre", "title": "Nombre y cargo",
+    "spec": {"kind":"speaker","duration":5,"position":"bottom-left","name":"Elena Soto","role":"Ingeniera de procesos","team":"Operaciones"}
+  },
+  {
+    "id": "cifra", "title": "Cifra destacada",
+    "spec": {"kind":"metric","duration":5,"position":"top-right","icon":"clock","label":"Tiempo de búsqueda","value":"8","unit":"min","detail":"Por pedido · Turno de mañana"}
+  },
+  {
+    "id": "cambio", "title": "Antes y después",
+    "spec": {"kind":"comparison","duration":6,"position":"bottom-left","label":"Tiempo de búsqueda","before":8,"after":3,"unit":"min"}
+  },
+  {
+    "id": "proporcion", "title": "Parte del total",
+    "spec": {"kind":"fraction","duration":5.5,"position":"top-left","label":"Entregas a tiempo","part":84,"total":100,"unit":"pedidos"}
+  },
+  {
+    "id": "tendencia", "title": "Evolución en el tiempo",
+    "spec": {"kind":"trend","duration":6,"position":"bottom-right","label":"Cola de expedición","unit":"pedidos","axis":"min","points":[[0,3],[5,8],[10,5],[20,14],[25,11],[30,6],[35,9],[40,5],[45,3]]}
+  },
+  {
+    "id": "etapa", "title": "Paso de un proceso",
+    "spec": {"kind":"step","duration":5,"position":"top-left","index":2,"count":4,"title":"Localizar el producto","detail":"Cada estante tiene un código único."}
+  },
+  {
+    "id": "recorrido", "title": "Flujo entre sistemas",
+    "spec": {"kind":"flow","duration":6,"position":"bottom-left","label":"Confirmación del pedido","nodes":[{"icon":"cart","label":"Compra"},{"icon":"database","label":"Registro"},{"icon":"bell","label":"Aviso"}]}
+  },
+  {
+    "id": "llamada", "title": "Señalar un detalle",
+    "spec": {"kind":"callout","duration":5,"target":[0.64,0.42],"label":"Código de ubicación","detail":"Pasillo 3 · Estante B"}
+  },
+  {
+    "id": "concepto", "title": "Definición breve",
+    "spec": {"kind":"definition","duration":7,"position":"bottom-left","term":"Cuello de botella","meaning":"La etapa que limita cuántos pedidos puede completar el sistema."}
+  },
+  {
+    "id": "fuente", "title": "Fuente de un dato",
+    "spec": {"kind":"source","duration":5,"position":"bottom-right","source":"Registro de despachos","detail":"Ejemplo ficticio · Semana 12"}
+  },
+  {
+    "id": "meta", "title": "Avance hacia una meta",
+    "spec": {"kind":"goal","duration":5,"position":"top-right","label":"Pedidos preparados","current":72,"goal":90,"unit":"pedidos"}
+  },
+  {
+    "id": "categorias", "title": "Comparar categorías",
+    "spec": {"kind":"bars","duration":6,"position":"bottom-left","label":"Volumen por zona","unit":"pedidos","rows":[{"label":"Norte","value":42},{"label":"Centro","value":35},{"label":"Sur","value":23}]}
+  },
+  {
+    "id": "lista", "title": "Lista de control",
+    "spec": {"kind":"checklist","duration":6,"position":"top-left","label":"Antes del despacho","tasks":["Verificar la dirección","Pesar el paquete","Imprimir la etiqueta"],"done":2}
+  },
+  {
+    "id": "cita", "title": "Cita con atribución",
+    "spec": {"kind":"quote","duration":7,"position":"bottom-left","quote":"Ahora encontramos cada caja con solo leer el código.","author":"Elena Soto","role":"Operaciones"}
+  }
+]

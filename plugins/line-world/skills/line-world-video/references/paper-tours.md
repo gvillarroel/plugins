@@ -31,6 +31,11 @@ benchmark is not its full parent benchmark. Show contradictory comparisons as
 readily as favorable ones. Separate author claims, measured results and narrator
 interpretation. Keep a project-owned claim-to-page/figure/table ledger.
 
+For an authorized local paper without a public URL, record its original
+filename in `source.file`, its real version and its reuse terms. Use
+`source.pdfSha256` to pin an already reviewed PDF. Build records the actual
+digest and the page, rectangle and time of each cue in `attribution.json`.
+
 ## Cheap capture and region lookup
 
 Use the actual loaded skill root; keep the skill read-only. These commands write
@@ -50,8 +55,14 @@ text and block rectangles instead of writing a
 one-off PDF extraction script. Its CLI emits ASCII-safe JSON, preventing Windows
 console failures and Unicode line-separator corruption in event logs. Requests
 above 12000 characters are capped and reported without a failed call.
+Prefer intact blocks for evidence. Continue with `--start-block` and `--offset`
+using `nextBlock` and `nextOffset` from the previous response. Reassemble a
+`partial` block before citing it, especially around numbers, minus signs, units
+or qualifications. Preserve the page's own reading order across columns.
 `locate` returns PDF-point rectangles with a top-left origin, in the original
-page's dimensions. For a
+displayed page's dimensions. Page numbers start at one. On rotated pages
+the words, region lookup and screenshots use the same displayed coordinate
+system. Run `prepare` again for older captures of rotated pages. For a
 raster diagram embedded in the PDF, inspect its actual page image and annotate
 component rectangles. Extractable text boxes do not prove OCR coverage.
 Add `avoid: [[left, top, right, bottom]]` for raster plot bodies, axes or labels
@@ -77,6 +88,17 @@ before the first figure. Keep that transition before the first spoken figure cue
 Within one native voice scene, `shots: [{at, page, view, cameraZoom}]` can visit
 another source region and return without splitting the audio. Each interval
 needs at least one parent cue; its `at` remains relative to the native scene.
+
+For a direct quotation, add an optional `excerpt` to the cue. Keep it exact,
+even when narrating in another language. For example, a cue can pair
+`"phrase":"The sample was limited to nine centers"` with
+`"excerpt":"nueve centros"`. The builder checks the text inside the target
+on the page active at that time, including after a shot change. Use separate
+targets for excerpts on different pages. Inspect raster figures visually and
+omit `excerpt` where the PDF has no extractable text. An exact match proves
+the phrase is present, without verifying the narrator's interpretation.
+If the PDF, captured pages or compiled story change, review the source and
+rebuild before rendering.
 Keep target rectangles appropriate to the active page. Combine neighboring
 regions on the same page into one view when both remain readable; move the
 guide between them rather than cutting between almost identical crops.

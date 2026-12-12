@@ -9,6 +9,10 @@ Use this skill when choosing explanatory motion, building a reusable diagram, or
 
 ## Choose and precompose a diagram
 
+If the diagram must leave existing footage visible, preview the [transparent inserts](../line-world-video/references/insertar-graficos.md). The same animation can be driven by a canvas clock, exported as an alpha MOV or held as a transparent PNG.
+
+For a sequence of diagrams and infographics from records, inspect the [rendered examples](../line-world-video/assets/kit-gallery.jpg). The [local film workflow](../line-world-video/references/pelicula-local.md) reuses this renderer and the D3 producer, including their original QA. Use it to preview shots together and rebuild only the ones affected by an edit.
+
 Start with [the shot decision guide](references/decidir-el-plano.md). Identify a claim the audience can check in the final pose. Map the original data or physical pieces to geometry, name one stable reference and identify the action that makes the relationship visible. Bind script phrases to editorial poses until you have a recording with measured cues.
 
 When the explanation has a voice track, choose which pose belongs to each important mention. Distinguish arrival on screen, complete label, movement, result and renewed attention to an existing entity. Use the [pose and narration study](references/poses-y-menciones.md) and preserve measured word or phrase timing in the production request.

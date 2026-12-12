@@ -141,6 +141,11 @@ def validate_artifact(
     source = resolved.read_text(encoding="utf-8")
     visible_source, ignored_script_count = static_surface(resolved, source)
     colorsets = load_colorsets(palette_path)
+    automatic = colorset == "auto"
+    if automatic:
+        declared = {value.lower() for match in METADATA_RE.finditer(visible_source)
+                    for value in match.groups() if value}
+        colorset = "colorset2" if declared == {"colorset2"} else "colorset1"
     allowed = colorsets[colorset]
     extended = colorsets["colorset2"] - colorsets["colorset1"]
 
@@ -176,6 +181,8 @@ def validate_artifact(
     extended_colors = sorted(set(canonical_colors) & extended)
 
     findings: list[str] = []
+    if automatic and len(declared) > 1:
+        findings.append("Conflicting colorset metadata. Supply a single resolved contract.")
     if malformed_colors:
         findings.append("Use exact lowercase six-digit hex tokens only.")
     if forbidden_colors:
@@ -213,7 +220,8 @@ def validate_artifact(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifact", type=Path, help="HTML, SVG, or CSS artifact to validate.")
-    parser.add_argument("--colorset", choices=("colorset1", "colorset2"), default="colorset1")
+    parser.add_argument("--colorset", choices=("auto", "colorset1", "colorset2"), default="auto",
+                        help="Use visible colorset metadata, or check against a specific contract.")
     parser.add_argument(
         "--require-extended",
         action="store_true",

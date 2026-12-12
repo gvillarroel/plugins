@@ -1,0 +1,10 @@
+{
+  "brief": "¿Qué servicios reciben el aviso de pago?",
+  "intent": "relationships",
+  "duration": 4,
+  "rows": [
+    {"source": "Pago aceptado", "target": "Facturación"},
+    {"source": "Pago aceptado", "target": "Inventario"},
+    {"source": "Pago aceptado", "target": "Notificaciones"}
+  ]
+}

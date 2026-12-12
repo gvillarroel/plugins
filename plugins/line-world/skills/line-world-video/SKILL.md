@@ -1,9 +1,58 @@
 ---
 name: line-world-video
-description: Creates balanced explanatory videos with sourced photographs, a guiding dot, original-paper and website screenshot tours, full-frame D3/Mermaid sections, linked data and editable timing. Use for clean geometric stories, narrated research or website walkthroughs and diagram journeys with colorset1 by default, justified colorset2, browser preview and final MP4; visible titles are opt-in.
+description: Creates explanatory videos with editable diagrams, animated infographics, narrated research, sourced photos, original-paper and website tours, D3, Three.js and Mermaid. Use for Line World, videos explicativos, diagramas animados, despieces 3D, infografías, rótulos e insertos transparentes. Includes one pixel style, Obra Dinn, fondos de mar animados con pocos puntos and single-ink intro layers. Offers an offline editor, reusable MOV/PNG overlays and incremental MP4 rendering. Visible titles are opt-in.
 ---
 
 # Line World Video
+
+Start with what the viewer needs to see, which source files are available, the target frame and duration, and any instructions limited to one element. For a mixed or ambiguous request, use [the request guide](references/rutas-de-solicitud.md) and `python scripts/line_world.py route "Empieza con apertura.mov y después muestra ventas.csv en D3"`. This suggests a workflow and missing inputs. Check it against the actual request, then run the selected producer. A routing response or a plan is never a rendered video.
+
+For **one shot** run `from-brief solicitud.json --plan`. For **sequential shots**, use [the local film workflow](references/pelicula-local.md). It accepts a single table, individual JSON files or inline shots. Combine local footage, silent ocean loops, processor or conveyor models, diagrams and D3 in one frame size and clock. Start with a working example for a [vertical demonstration](assets/examples/films/cinta-vertical.json), [square technical explainer](assets/examples/films/monitor-cuadrado.json) or [single-ink film](assets/examples/films/tinta.json). Replace any illustrative data. For simultaneous layers, use the overlay composer or the mixed-media timeline.
+
+**For a concept explained in parts**, first identify the viewer's question. Break the explanation into one main idea and the parts needed to answer it. Keep essential conditions and prerequisites. Rank the remaining details against that question. Use [progressive focus](references/desglose.md) and the [editable example](assets/examples/briefs/desglose.json) with `from-brief` or `film`. Shrink the parent toward the margin as a part enters, leave it there across siblings, and bring it back to center when it helps close the explanation. Keep scales and measured marks fixed in quantitative views.
+
+**For an animated sea** ("one pixel style", "Obra Dinn", "Obra Gran Dim", "mar con pocos puntos"), use [the sparse red loop](assets/examples/films/mar.json) with `film` or add `{"ocean":{},"totalDuration":8}` as a shot. Keep colorset1 red `#9e1b32` over white, with no birds or lighthouse unless requested. Use the [ocean controls](references/one-bit-sea.md) for custom looping, placement and transparent MOV. For an isolated object, a still background or La Gioconda only in the opening, [place a single artwork layer](references/documentary-images.md#one-bit-artwork). Keep other objects, captions and data marks in their original style. An intro-only request ends at the opening cut.
+
+**For a photograph or slide as a video shot**, set `{"still":{"source":"cover.png"},"totalDuration":4}`. Preserve its colors by default. Use `{"still":{"scene":"gioconda"},"totalDuration":3}` to confine the bundled AI interpretation to the opening. Review the crop and any size warnings in the plan. For a user-supplied image in one ink, set `"style":"one-bit"` inside that shot's `still` object.
+
+**For measured changes**, use [Line World D3](../line-world-d3/SKILL.md) for common scales, gaps and optional targets. **For a mechanism in space**, use [Line World Three.js](../line-world-threejs/SKILL.md) for 3D shots or transparent MOV with projected labels. Both support a parent clock, portrait and landscape. Leave the colorset automatic unless the user pins one. Both producers start with `colorset1` and select `colorset2` when it improves separation. Check `paletteDecision` in the receipt.
+
+**For a graphic over footage**, compare the [14 transparent inserts](assets/inserts/catalogo.png) and follow the [editing and export guide](references/insertar-graficos.md). Start with `python scripts/inserts.py gallery --output /path/to/work/galeria.html` to edit a template offline. Use `--match-video` to follow the source. For captioned Reels combine `--caption-safe --reel-safe` on compatible plates. Render only the chosen JSON to a transparent PNG or MOV. Reuse existing clips and compose the full timeline once. Check the actual frame for faces, subtitles and content hidden by the plate.
+
+**For voice or captions**, use [the narration workflow](references/narrated-production.md). Keep the recording, cues and subtitle clock together. If asked to shorten a pause, use `narration_trim.py` on verified digital silence. For long subtitle lines start with `open_captions.py --paginate` and inspect the reading time of every page.
+
+**For a diagram or infographic film**, pick the closest relationship from the [14 illustrated shots](assets/kit-gallery.jpg) or the [kit table](assets/kits/README.md). Use the ready-made local renderer first. Choose one question per shot, anchor the same entities across cuts, then show the mechanism, the evidence and the result. Keep only the shots that help answer the question.
+
+When the user asks to browse moving examples, run `python scripts/video_gallery.py --list`, then build [the portable video gallery](references/pelicula-local.md#elegir-un-ejemplo-editable) with the relevant IDs. Its HTML includes the rendered videos and downloadable film manifests. For a single production request, render the requested scene directly.
+
+If the request starts with a named gallery example, such as “Usa el ejemplo «Red de sensores»”, start a new editable project with `python scripts/line_world.py kit --example jerarquia --project /path/to/work`. For an existing project, use the example as a reference and preserve the edits. Adapt the rows, labels, shot durations and framing to the request before previewing. Retain the example data only when demonstrating the template.
+
+Run from this directory. Replace `/path/to/work` with a project folder outside the plugin. For a process with before/after measurements, use `kit --sequence process`. For rates from disjoint groups, use `kit --sequence rates`. Replace the illustrative rows, focus and units in `film.json` with the actual records. Remove `titles` unless explicitly requested. For independent shots use `kit --kits flujo carga mejora` with your chosen IDs and edit each numbered JSON. Never present example records as evidence.
+
+```sh
+python scripts/line_world.py kit --sequence process --project /path/to/work
+python scripts/line_world.py film --project /path/to/work --plan
+python scripts/line_world.py film --project /path/to/work --preview
+python scripts/line_world.py film --project /path/to/work
+```
+
+Check inputs before export. Open the silent preview for layout and pacing when helpful. Rerun `film` in the **same project** after edits. It reuses unchanged verified shots, checks the assembled movie and keeps earlier versions. Use the returned `movie` and `receipt`. Inspect the actual MP4, especially transitions, small labels, the final comparison and any voice cues. [Film workflow and costs](references/pelicula-local.md)
+
+If asked for multiple frame shapes of the same edit, add `--formats 16:9 9:16 1:1` or specific sizes to each `film` command. Supply only the requested formats. Assign width and height to the overall manifest. The results in `formats` share the same cut times. Inspect each version independently, especially imported clips set to `cover`.
+
+For a single standalone request, use `from-brief`. Preserve names, counts, shapes and times. Python runs the director and uv loads the renderer's dependencies. The renderer uses Chromium and FFmpeg. For bespoke layouts or parallel editorial review, consult the [model and cost guide](references/reparto-por-coste.md).
+
+| What the viewer needs to check | Editable example | What to change |
+| --- | --- | --- |
+| The proportion across several groups and why averaging their percentages can give a different answer | [Combine counts](assets/examples/briefs/proporcion.json) | One row per disjoint group with the numerator and its denominator. Use the original counts. |
+| Which piece moves and which stays in place | [Move an object](assets/examples/briefs/traslado.json) | One row per piece with its label, recognizable shape, starting place and ending place. Include pieces that stay. |
+| How two series compare at the same time since each began | [Align two clocks](assets/examples/briefs/relojes.json) | Give each reading its series, start time, observed clock time and value. Use JSON `null` for a missing reading and `0` for an observed zero. |
+
+```sh
+python scripts/line_world.py from-brief solicitud.json --project plano
+```
+
+When `delivery` is `rendered`, open `movie` and retain its `receipt` and `output_sha256` with the editable inputs. Watch the opening, the change and the final hold at delivery size. Check the outcome against the original records, including missing readings, units and dates. For narration, listen across cuts and verify each caption and emphasis against the spoken phrase. Rerun revisions into a fresh output directory. For a handoff, follow `next_step` with the original records. [Guía breve en español](references/primer-plano.md)
 
 Read the script and decide what the viewer should be able to verify in the last frame. Map each entity, datum and unit to the mark that proves the claim. For new data, geometric rearrangements and physical mechanisms, follow [the shot decision guide](../reference-motion/references/decidir-el-plano.md) and use the normal `from-brief` command.
 
@@ -61,9 +110,9 @@ hierarchy of the complete composition; do not enforce pixel percentages or
 derive a background split from this direction. Use colorset2 exceptionally when
 multiple entities or independent data lines need additional distinct colors.
 Keep those identities stable. Give primary red the leading accent role.
-Use dark gray `#696969` for a second
-highlighted comparison and light grays for quiet marks. Reserve charcoal/black
-for text, fine details or a last contrast need.
+For colorset1 categories, start at red and alternate grays from the outside in
+(900, 100, 800, 200, 700, 300, 600, 400, 500). Preserve ordered value ramps
+and named semantic roles. Keep charcoal for text and fine details.
 Avoid large black blocks. Read [color priority](references/color-priority.md)
 when choosing fills or adapting imported producer palettes.
 Use borderless solid gray for small objects and solid primary red for their
@@ -206,7 +255,7 @@ For a localized linked starter, set the row labels, `unit`, and the story's
 `before`, `after`, `synthetic`, `observe`, `select`, `relate`, `compare`, and
 `explain` default to English. A supplied SVG retains its own labels.
 
-Read [producer handoff](references/producers.md) when using D3, Mermaid or Iconify.
+Read [producer handoff](references/producers.md) when using D3, Three.js, Mermaid or Iconify.
 The plugin includes those companion skills; discover their actual installed
 locations and prefer its dedicated `line-world-*` copies. Their defaults remove
 document/gallery chrome and share this film's aesthetic and timing contract.

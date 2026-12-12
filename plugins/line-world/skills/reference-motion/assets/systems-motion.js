@@ -2,17 +2,318 @@
 (() => {
   "use strict";
   globalThis.LineWorldSystemPatterns = ({unit, ease, ramp, mix, box, dot, line, poly, label}) => {
+    // All outlines are drawn on a unit circle so an object keeps its silhouette in transit.
+    function drawSymbol(g, kind, x, y, radius, color, paper) {
+      g.save();
+      g.translate(x, y);
+      g.scale(radius, radius);
+      g.strokeStyle = g.fillStyle = color;
+      g.lineWidth = .115;
+      g.lineCap = g.lineJoin = "round";
+      if (kind === "spiral") {
+        g.beginPath();
+        for (let i = 0; i <= 120; i++) {
+          const t = i / 120, angle = t * 4.5 * Math.PI;
+          const px = t * Math.cos(angle), py = t * Math.sin(angle);
+          if (i === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+        g.stroke();
+      } else if (kind === "fan") {
+        const tip = .78, length = 1.52;
+        g.beginPath();
+        g.moveTo(0, tip);
+        g.arc(0, tip, length, -Math.PI * .76, -Math.PI * .24);
+        g.closePath();
+        g.fill();
+        for (const offset of [-.18, -.09, 0, .09, .18]) {
+          const angle = Math.PI * (-.5 + offset);
+          line(g, .18 * Math.cos(angle), tip + .18 * Math.sin(angle),
+            (length - .11) * Math.cos(angle), tip + (length - .11) * Math.sin(angle), paper, .05);
+        }
+      } else if (kind === "circle") {
+        dot(g, 0, 0, .90, color);
+      } else if (kind === "square") {
+        box(g, -.78, -.78, 1.56, 1.56, color);
+      } else {
+        const count = {triangle: 3, diamond: 4, star: 10}[kind];
+        if (!count) throw new RangeError("Unknown symbol: " + kind);
+        const points = Array.from({length: count}, (_, i) => {
+          const angle = -Math.PI / 2 + 2 * Math.PI * i / count;
+          const r = kind === "star" && i % 2 ? .44 : 1;
+          return [r * Math.cos(angle), r * Math.sin(angle)];
+        });
+        poly(g, points, color);
+      }
+      g.restore();
+    }
+
+    // Resolve a balanced break once per node, using the emphasized typeface
+    // even before a cue. The label must not reflow when focus changes.
+    const layouts = new WeakMap();
+    function boxType(g, node, font, source=node) {
+      const text = node.label;
+      const width = node.w * 960 * .90, height = node.h * 540;
+      const size = Math.min(node.fontSize ?? 23, height * .58);
+      const previous = layouts.get(source);
+      if (previous && previous.text === text && previous.font === font &&
+          previous.width === width && previous.height === height && previous.size === size &&
+          previous.minFontSize === node.minFontSize)
+        return previous;
+      const plan = {text, font, width, height, size, minFontSize:node.minFontSize, lines: [text], em: size};
+      layouts.set(source, plan);
+      g.font = "700 " + size + "px " + font;
+      const measure = line => g.measureText(line).width;
+      const full = measure(text);
+      if (full <= width) return plan;
+      plan.em = size * width / full;
+      const twoLines = Math.min(size, height * .39);
+      const target = plan.em < (node.minFontSize ?? 0) ? plan.em : plan.em * 1.10;
+      // If even a perfect split would fail the reading audit, avoid
+      // measuring every word in an unbounded input. Let the audit reject it.
+      if (twoLines <= target || plan.em * 2 < 540 / 50) return plan;
+      let best = full;
+      for (const space of text.matchAll(/ +/g)) {
+        const first = text.slice(0, space.index);
+        const second = text.slice(space.index + space[0].length);
+        if (!first || !second) continue;
+        const widest = Math.max(measure(first), measure(second));
+        const em = Math.min(twoLines, size * width / widest);
+        if (widest < best && em > target) {
+          best = widest;
+          plan.lines = [first, second];
+          plan.em = em;
+        }
+      }
+      return plan;
+    }
+
+    // Reflow only the horizontal chain emitted by relationship_layout.network.
+    // A custom route, lateral branch, moving node or spatial study owns its geometry.
+    function stackedSteps(props, viewport) {
+      if (!viewport || viewport.width>1.33*viewport.height) return null;
+      const {nodes,edges}=props, count=edges.length+1;
+      const title=nodes[count]?.id==="sequence-title" && nodes[count].shape==="text";
+      if (count<2 || count>5 || nodes.length!==count+Number(title)) return null;
+      for (let i=0;i<count;i++) {
+        const n=nodes[i], e=edges[i];
+        if (!/^n\d+$/.test(n.id) || n.shape || n.moveFrom || !n.active || n.y!==nodes[0].y ||
+            (e && (e.from!==n.id || e.to!==nodes[i+1].id || e.via || e.label ||
+                   e.directed===false || n.x>=nodes[i+1].x))) return null;
+      }
+      // The existing stage is centered at (480,270). Use its full visible
+      // height while keeping a uniform transform for lettering and tokens.
+      const height=960*viewport.height/viewport.width;
+      const head=title ? Math.min(.18*height,210) : 0;
+      const step=Math.min((.91*height-head)/count,338);
+      const top=270-(count*step+head)/2;
+      return (node,index)=>index===count ?
+        {...node,x:.5,y:(top+head*.43)/540,w:.95,h:head*.82/540,fontSize:56} :
+        {...node,x:.5,y:(top+head+(index+.5)*step)/540,w:.785,h:Math.min(165,.69*step)/540,fontSize:Math.max(46,Math.ceil(height/50))};
+    }
+
+    // Only generated layouts opt in. Keep edge IDs, entry order and voice
+    // anchors attached to the same source nodes across viewport changes.
+    function responsiveNodes(props,viewport) {
+      if (!viewport || viewport.width>1.33*viewport.height || !props.responsiveLayout) return null;
+      const height=960*viewport.height/viewport.width;
+      const kind=props.responsiveLayout, nodes=props.nodes;
+      const em=Math.max(35,Math.min(height*.03,46));
+      const clean=n=>({...n,label:n.label.replace(/\n/g," ")});
+      // Phone screens can be taller than 9:16. Keep the reading floor in the
+      // same coordinate system as the text, even for dense secondary nodes.
+      const floor=Math.ceil(height/50);
+      const position=(n,x,y,w,h,fontSize=em)=>({...clean(n),x,y:y/540,w,h:h/540,
+                                               fontSize:Math.max(floor,fontSize),minFontSize:floor});
+      const mapped=new Map();
+      if (kind==="fan-in" || kind==="fan-out") {
+        const span=Math.min(height*.74,(nodes.length-1)*258);
+        const left=kind==="fan-out";
+        for(const [i,n] of nodes.entries()) {
+          const x=(i===0)===left ? .227 : .773;
+          const y=270+(i ? (i-1)/(nodes.length-2)-.5 : 0)*span;
+          mapped.set(n,position(n,x,y,.39,Math.min(176,span/(nodes.length-2)*.7)));
+        }
+      } else if (kind==="hierarchy") {
+        const ys=[...new Set(nodes.map(n=>n.y))].sort((a,b)=>a-b);
+        const columns=Math.max(...ys.map(y=>nodes.filter(n=>n.y===y).length));
+        const span=Math.min(height*.73,386*(ys.length-1));
+        const band=(.93-.90/columns)/.72;
+        for (const n of nodes) {
+          const y=270+(ys.indexOf(n.y)/(ys.length-1)-.5)*span;
+          const x=.5+(n.x-.5)*band;
+          const peers=nodes.filter(other=>other.y===n.y && other!==n);
+          const width=Math.min(.52,2*Math.min(x,1-x)-.05,...peers.map(other=>Math.abs(n.x-other.x)*band-.018));
+          const node=position(n,x,y,width,Math.min(152,.58*span/(ys.length-1)),Math.max(36,em-5));
+          if(n.moveFrom) node.moveFrom=[x,(y+span*.25)/540,...n.moveFrom.slice(2)];
+          mapped.set(n,node);
+        }
+      } else if (kind==="group-members") {
+        const groups=[];
+        for (const n of nodes) {
+          if (n.shape==="group") groups.push([n]);
+          else if(groups.length) groups.at(-1).push(n);
+        }
+        const rows=groups.map(g=>Math.ceil((g.length-1)/2));
+        const total=rows.reduce((a,b)=>a+b,0);
+        const pitch=Math.min(168,(height*.92-groups.length*(em*1.65+36))/total);
+        const band=i=>rows[i]*pitch+em*1.65+36;
+        let y=270-groups.reduce((sum,g,i)=>sum+band(i),0)/2;
+        groups.forEach(([frame,...children],i)=>{
+          mapped.set(frame,position(frame,.5,y+band(i)/2,.92,band(i)-24,em));
+          children.forEach((n,j)=>{
+            const single=!(j%2) && j===children.length-1;
+            const cy=y+24+em*1.4+(Math.floor(j/2)+.5)*pitch;
+            mapped.set(n,position(n,single ? .5 : j%2 ? .72 : .28,cy,single ? .855 : .414,pitch*.87));
+          });
+          y+=band(i);
+        });
+      } else if (kind==="parallel-states") {
+        const count=(nodes.length-2)/3;
+        const pitch=Math.min(228,(height*.89-88)/count);
+        const h=count*pitch+em*1.9;
+        for(const [index,n] of nodes.entries()) {
+          const column=(index-2)%3;
+          const isPanel=index<2;
+          const row=Math.floor((index-2)/3);
+          const y=isPanel?270:270-h*.5+em*1.57+(row+.5)*pitch;
+          const x=isPanel ? [.49,.82][index] : [.158,.49,.82][column];
+          const node=position(n,x,y,isPanel ? .313 : .288,isPanel ? h : pitch*.8,Math.max(36,em-4));
+          if(n.moveFrom) node.moveFrom=[x+.15,node.y,...n.moveFrom.slice(2)];
+          mapped.set(n,node);
+        }
+      } else if (kind==="table" || kind==="peers") {
+        const rows=[...new Set(nodes.map(n=>n.y))].sort((a,b)=>a-b);
+        const pitch=Math.min(198,.90*height/rows.length);
+        nodes.forEach(n=>mapped.set(n,position(n,n.x,270+(rows.indexOf(n.y)-(rows.length-1)/2)*pitch,
+                                               n.w,pitch*.87,Math.max(36,em-4))));
+      }
+      return mapped.size===nodes.length ? n=>mapped.get(n) : null;
+    }
+
+    // Preserve a concept's silhouette as its prominence changes. The scale
+    // here is editorial and never applied to data marks.
+    function conceptIcon(g, symbol, color, paper) {
+      g.lineWidth=7; g.lineCap=g.lineJoin="round"; g.strokeStyle=color;
+      const stroke = points => {
+        g.beginPath();
+        for (const [x,y] of points) g.lineTo(x,y);
+        g.stroke();
+      };
+      const ring = (x,y,r) => {
+        g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.stroke();
+      };
+      switch(symbol) {
+        case "layers":
+          stroke([[-64,-22],[0,-54],[64,-22],[0,10],[-64,-22]]);
+          for(const y of [1,24]) stroke([[-64,y],[0,y+32],[64,y]]);
+          break;
+        case "search":
+          ring(-11,-11,42); stroke([[19,19],[56,56]]);
+          break;
+        case "check":
+          ring(0,0,56); stroke([[-26,0],[-7,19],[29,-19]]);
+          break;
+        case "clock":
+          ring(0,0,56); stroke([[0,-34],[0,0],[26,15]]);
+          break;
+        case "document":
+          stroke([[-42,-55],[13,-55],[42,-26],[42,55],[-42,55],[-42,-55]]);
+          stroke([[13,-55],[13,-26],[42,-26]]);
+          for(const y of [-5,14,33]) stroke([[-21,y],[y===33?5:21,y]]);
+          break;
+        default: drawSymbol(g,symbol || "circle",0,0,57,color,paper);
+      }
+    }
+
+    function conceptFocus(g, c, path, seconds, viewport) {
+      const {items, beats, move} = path;
+      const get = id => items.find(node => node.id===id);
+      const index = beats.findLastIndex(beat => beat.at<=seconds+1e-8);
+      const active = get(beats[index].id), parent = get(active.parent);
+      const next = beats[index+1], incoming = next && get(next.id);
+      const u = next ? unit(1-(next.at-seconds)/move) : 0;
+      const height = viewport ? Math.max(540,960*viewport.height/viewport.width) : 540;
+      const zoom = Math.max(1,Math.min(1.72,height/925));
+      const center = [480,270-77*zoom,zoom], corner = [150*zoom,270-.36*height,.5*zoom];
+      const between = (a,b,t) => a.map((value,i) => mix(value,b[i],t));
+      const pin = (item, [x,y,scale], selected, showText=true) => {
+        if(!item || scale<=0) return;
+        g.save();
+        const margin=20+255*scale;
+        g.translate(Math.max(margin,Math.min(960-margin,x)),y); g.scale(scale,scale);
+        conceptIcon(g,item.symbol,selected?c.accent:c.muted,c.paper);
+        if(showText) {
+          const type=boxType(g,{label:item.label,w:.59,h:.22,fontSize:43},c.font,item);
+          type.lines.forEach((row,i)=>label(g,row,0,112+(i-(type.lines.length-1)/2)*44,
+            type.em,selected?c.ink:c.muted,"center",510,700));
+        }
+        g.restore();
+      };
+      const link = (item,t) => {
+        if(!item || !t) return;
+        g.save();
+        g.strokeStyle=c.line; g.lineWidth=2.4; g.lineCap="round";
+        const x=corner[0]+52*zoom, y=corner[1], end=center[1]-81*zoom;
+        const length=480-x+end-y;
+        g.beginPath(); g.moveTo(x,y); g.lineTo(452,y);
+        g.quadraticCurveTo(480,y,480,y+28); g.lineTo(480,end);
+        g.setLineDash([length*t,length+1]); g.stroke(); g.restore();
+      };
+      // Keep only the immediate parent. A return promotes the actual
+      // peripheral mark. Siblings share an unmoving parent.
+      if (!u) {
+        link(parent,1);
+        pin(parent,corner,false);
+        pin(active,center,true);
+        if (active.detail) {
+          const shape = boxType(g,{label:active.detail,w:.92,h:.27,fontSize:27*zoom},c.font,path);
+          for (const [i,row] of shape.lines.entries())
+            label(g,row,480,270+(111+i*34)*zoom,shape.em,c.ink,"center",795,500);
+        }
+        return;
+      }
+      const future = get(incoming.parent);
+      const descending = future===active, returning = incoming===parent;
+      const keep = parent && parent===future;
+      if(u<.25) link(parent,1-ramp(u,0,.25));
+      if(u>.75) link(future,ramp(u,.75,1));
+      const edge = [66,corner[1],0];
+      if(keep) pin(parent,corner,false);
+      else if(parent && !returning)
+        pin(parent,between(corner,edge,ramp(u,0,.34)),false,u<.09);
+      if(future && !keep && !descending)
+        pin(future,between(edge,corner,ramp(u,.66,1)),false,u>.91);
+      const bottom=270+.17*height;
+      const leave = descending ? corner : returning ? [786,bottom,0] : [805,corner[1],0];
+      const start = returning ? corner : descending ? [786,bottom,0] : [155,bottom,0];
+      const out = between(center,leave,ramp(u,0,.88));
+      const into = between(start,center,ramp(u,.12,1));
+      if(!descending) out[2]=zoom*(1-ramp(u,.15,.96));
+      if(!returning) into[2]=zoom*ramp(u,.04,.85);
+      pin(active,out,u<.5,descending || out[2]>=zoom*.5);
+      pin(incoming,into,u>=.5,returning || into[2]>=zoom*.5);
+    }
+
     // Unit coordinates belong to the whole stage. Nodes keep their bounds as
     // other nodes appear; a path is published in order of distance travelled.
-    function stagedNetwork(g, p, labels, c, props, elapsed=p) {
+    function stagedNetwork(g, p, labels, c, props, elapsed=p, viewport) {
+      if (props.conceptPath) return conceptFocus(g,c,props.conceptPath,elapsed*props.duration,viewport);
       const amount = time => !time ? 1 : time[1] === time[0] ? Number(p >= time[0]) : ramp(p,time[0],time[1]);
-      const nodes = props.nodes.map(n => {
+      const spoken = props.poseFocus?.filter(([,a,b])=>elapsed>=a && elapsed<b);
+      const focus = spoken?.length ? spoken : props.readingFocus && p>=props.readingFocus[1] ? [props.readingFocus] : null;
+      const stack=stackedSteps(props,viewport) || responsiveNodes(props,viewport);
+      const stroke=stack ? 1.65 : 1;
+      const nodes = props.nodes.map((source,index) => {
+        const n=stack ? stack(source,index) : source;
         const move = n.moveFrom;
         const t = move ? amount(move.slice(2)) : 1;
         return {...n, x:960*(move ? mix(move[0],n.x,t) : n.x), y:540*(move ? mix(move[1],n.y,t) : n.y),
           w:n.w*960, h:n.h*540, visible:amount(n.enter),
-          selected:(n.active && p>=n.active[0] && (p<n.active[1] || n.active[1]===1)) ||
-            props.poseFocus?.some(([id,a,b])=>id===n.id && elapsed>=a && elapsed<b)};
+          selected:focus?.length ? focus.some(([id])=>id===n.id) :
+            n.active && p>=n.active[0] && (p<n.active[1] || n.active[1]===1),
+          type:(!n.shape || n.shape==="box" || (n.shape==="text" && n.h>=.14)) &&
+            !n.label.includes("\n") ? boxType(g,n,c.font,source) : null};
       });
       const byId = new Map(nodes.map(node => [node.id,node]));
 
@@ -43,19 +344,19 @@
         const visible=amount(e.enter);
         if(visible===0) return;
         const end=position(visible);
-        g.save();g.strokeStyle=c.muted;g.lineWidth=2.5;g.lineJoin="round";
+        g.save();g.strokeStyle=c.muted;g.lineWidth=2.5*stroke;g.lineJoin="round";
         if(e.dashed) g.setLineDash([6,5]);
         g.beginPath();g.moveTo(points[0][0],points[0][1]);
         for(const s of segments) if(s.offset+s.length<visible*total) g.lineTo(s.b[0],s.b[1]);
         g.lineTo(end.x,end.y);g.stroke();g.restore();
-        if(e.directed!==false && visible*total>10) {
-          const dx=Math.cos(end.angle),dy=Math.sin(end.angle);
+        if(e.directed!==false && visible*total>10*stroke) {
+          const dx=Math.cos(end.angle)*stroke,dy=Math.sin(end.angle)*stroke;
           poly(g,[[end.x,end.y],[end.x-11*dx+4.7*dy,end.y-11*dy-4.7*dx],
             [end.x-11*dx-4.7*dy,end.y-11*dy+4.7*dx]],c.muted);
         }
         if(e.token && p>=e.token[0] && p<e.token[1]){
           const t=position(Math.min(visible,amount(e.token)));
-          dot(g,t.x,t.y,7,c.paper);dot(g,t.x,t.y,5.3,c.accent);
+          dot(g,t.x,t.y,7*stroke,c.paper);dot(g,t.x,t.y,5.3*stroke,c.accent);
         }
         if(e.label && visible>=1) {
           const m=position(.5);
@@ -75,7 +376,13 @@
           if(n.shape==="group") {
             box(g,x,y,w,h,n.selected ? c.accent : c.line,8);
             box(g,x+2,y+2,w-4,h-4,c.paper,6);
-            if(showLabel) label(g,n.label,x+13,y+15,17,c.muted,"left",w-26,600);
+            const size=stack ? n.fontSize : 17;
+            if(showLabel) label(g,n.label,x+13,y+size*.88,size,c.muted,"left",w-26,600);
+            return;
+          }
+          if(n.shape==="symbol") {
+            drawSymbol(g, n.symbol, n.x, y+h*.39, Math.min(w*.29,h*.32), n.selected?c.accent:c.muted, c.paper);
+            if(showLabel) label(g,n.label,n.x,y+h*.84,n.fontSize??19,c.ink,"center",w*.94);
             return;
           }
           if(n.shape==="circle") {
@@ -103,8 +410,8 @@
           if(!showLabel) return;
           const outside=n.shape==="text" || n.shape==="person";
           const textY=n.shape==="person"?y+h*.83:n.y+(["server","database","page"].includes(n.shape)?h*.08:0);
-          const lines=String(n.label).split("\n");
-          const fontSize=Math.min(n.fontSize??23,h*(n.shape==="person"?.30:.58)/Math.max(1,lines.length*.72));
+          const lines=n.type?.lines ?? String(n.label).split("\n");
+          const fontSize=n.type?.em ?? Math.min(n.fontSize??23,h*(n.shape==="person"?.30:.58)/Math.max(1,lines.length*.72));
           for(let i=0;i<lines.length;i++){
             label(g,lines[i],n.x,textY+(i-(lines.length-1)/2)*fontSize*1.06,fontSize,
               outside?(n.selected?c.accent:c.ink):ink,"center",w*(n.shape==="circle"?.78:.9),n.selected?700:550);
@@ -259,33 +566,54 @@
       }
     }
 
-    function messageLadder(g,p,labels,c,props,elapsed=p) {
+    function messageLadder(g,p,labels,c,props,elapsed=p,viewport) {
       const msgs=props.exchanges || [
         {from:0,label:"SYN"}, {from:1,label:"SYN + ACK"}, {from:0,label:"ACK"}
       ];
-      const left=257, right=704, top=134;
-      const lane=[left,right], pitch=Math.min(83,312/msgs.length);
+      const compact=viewport && viewport.width<=viewport.height*1.33;
+      const height=compact ? 960*viewport.height/viewport.width : 540;
+      const em=Math.max(42,Math.ceil(height/50));
+      const pitch=compact ? Math.min(259,(height*.9-145)/msgs.length) : Math.min(83,312/msgs.length);
+      const left=compact?172:257, right=compact?788:704;
+      const top=compact ? 270-(pitch*msgs.length-133)/2 : 134;
+      const lane=[left,right], offset=compact ? pitch*.48 : 25;
+      const slope=Math.min(compact?48:22,pitch*.35);
       const lastY=top+27+pitch*msgs.length;
       const start=.065, finish=.885, step=(finish-start)/msgs.length;
       let railEnd=top;
       msgs.forEach((msg,i)=>{
         const a=start+i*step, reach=ramp(p,a-.05,a+.84*step);
-        if(reach>0) railEnd=Math.max(railEnd,mix(top,top+38+i*pitch+Math.min(22,pitch*.35),reach));
+        if(reach>0) railEnd=Math.max(railEnd,mix(top,top+offset+13+i*pitch+slope,reach));
       });
       lane.forEach((x,i)=>{
-        box(g,x-87,80,174,51,c.quiet,8);
-        label(g,labels[i],x,105,26,c.ink,"center",151,620);
-        if(railEnd>top) line(g,x,top,x,Math.min(lastY,railEnd),c.muted,2);
+        if(compact){
+          box(g,x-150,top-121,300,115,c.quiet,8);
+          label(g,labels[i],x,top-64,em,c.ink,"center",275,620);
+        } else {
+          box(g,x-87,80,174,51,c.quiet,8);
+          label(g,labels[i],x,105,26,c.ink,"center",151,620);
+        }
+        if(railEnd>top) line(g,x,top,x,Math.min(lastY,railEnd),c.muted,compact?4:2);
       });
       msgs.forEach((msg,i)=>{
         const a=start+i*step, progress=ramp(p,a,a+.84*step);
         if(!progress) return;
-        const x=lane[msg.from],tx=lane[1-msg.from],y=top+25+i*pitch;
-        const slope=Math.min(22,pitch*.35);
+        const x=lane[msg.from],tx=lane[1-msg.from],y=top+offset+i*pitch;
         const path=t=>[mix(x,tx,t),y+slope*t];
-        studyArrow(g,path,progress,c.ink,2.6,false,11);
-        dot(g,x,y,3.5,c.accent);
+        studyArrow(g,path,progress,c.ink,compact?4.6:2.6,false,compact?20:11);
+        dot(g,x,y,compact?7:3.5,c.accent);
         if(progress>.47 && elapsed>=(props.poseLabels?.["message-"+(i+1)] ?? 0)) {
+          if(compact) {
+            const type=boxType(g,{label:msg.label,w:.53,h:Math.min(144,pitch*.84)/540,
+                                   fontSize:em,minFontSize:Math.ceil(height/50)},c.font,msg);
+            const h=type.em*1.12*type.lines.length+12;
+            const cy=y+slope/2;
+            g.font="700 "+type.em+"px "+c.font;
+            const gap=Math.min(490,Math.max(...type.lines.map(t=>g.measureText(t).width))+32);
+            box(g,480-gap/2,cy-h/2,gap,h,c.paper,2);
+            type.lines.forEach((t,j)=>label(g,t,480,cy+(j-(type.lines.length-1)/2)*type.em*1.12,type.em,c.ink,"center",465,630));
+            return;
+          }
           g.save();
           g.font=g.font.replace(/[\d.]+px/,"21px");
           const gap=Math.min(199,g.measureText(msg.label).width+16);

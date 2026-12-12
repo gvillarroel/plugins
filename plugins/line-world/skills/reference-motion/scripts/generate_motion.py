@@ -21,7 +21,7 @@ from playwright.sync_api import Error as BrowserError, sync_playwright
 
 sys.dont_write_bytecode=True
 from motion_recipe import asset_descriptor, compile_recipe, require
-from verify_movie import verify_movie
+from verify_movie import comparison_size, verify_movie
 
 ROOT=Path(__file__).resolve().parents[1]
 SCRIPTS=("motion.js","diagram-motion.js","systems-motion.js","demo-art.js","presets.js","recipe.js")
@@ -35,11 +35,26 @@ def save_json(path,value):
 
 def launch(runtime, channel, *, args=None):
     if channel: return runtime.chromium.launch(channel=channel,args=args)
+    configured = os.environ.get("LINE_WORLD_BROWSER")
+    if configured:
+        return runtime.chromium.launch(executable_path=configured, args=args)
     try:
         return runtime.chromium.launch(args=args)
-    except BrowserError:
-        if sys.platform=="win32": return runtime.chromium.launch(channel="msedge",args=args)
-        raise
+    except BrowserError as error:
+        if sys.platform != "win32":
+            raise
+        if "Executable doesn't exist" in str(error):
+            # Other Line World producers may already have installed a headless Chromium.
+            cache = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ms-playwright"
+            builds = cache.glob("chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe")
+            available = sorted((p for p in builds if p.parts[-3].split("-")[-1].isdigit()),
+                               key=lambda p: int(p.parts[-3].split("-")[-1]), reverse=True)
+            for executable in available:
+                try:
+                    return runtime.chromium.launch(executable_path=str(executable), args=args)
+                except BrowserError:
+                    continue
+        return runtime.chromium.launch(channel="msedge", args=args)
 
 
 def setup(browser):
@@ -188,6 +203,83 @@ def image_at(page,frame,validate=False):
     return base64.b64decode(page.evaluate("args=>MotionRecipe.png(...args)",[frame,validate]))
 
 
+def validated_frames(page,start,end):
+    # Draw sequentially on the same canvas. Bound both the number of frames
+    # and the data accumulated before asking Chromium for the next group.
+    while start<end:
+        images=page.evaluate("""async ([start,end])=>{
+            const images=[];
+            let bytes=0;
+            for(let i=start;i<end && bytes<2*1024*1024;i++){
+                const png=await MotionRecipe.png(i,true);
+                images.push(png);
+                bytes+=png.length;
+            }
+            return images;
+        }""",[start,min(start+8,end)])
+        require(images,"Chromium no devolvió los fotogramas solicitados")
+        for png in images:
+            yield base64.b64decode(png)
+        start+=len(images)
+
+
+# Independently redraw each reference at full delivery size. Only the verification
+# copy is reduced in Chromium, avoiding a full-size PNG round trip per frame.
+# Match Pillow's separable RGB BOX filter, including 22-bit fixed-point rounding
+# after each pass. Browser drawImage uses a different, platform-dependent filter.
+_COMPARISON_RENDERER = """([w,h]) => {
+    const src=MotionRecipe.canvas, ctx=src.getContext('2d'), W=src.width, H=src.height;
+    const out=document.createElement('canvas'); out.width=w; out.height=h;
+    const target=out.getContext('2d'), image=target.createImageData(w,h);
+    const mid=new Uint8Array(H*w*3);
+    function spans(input,output){
+        return Array.from({length:output},(_,i)=>{
+            const a=Math.round(i*input/output), b=Math.round((i+1)*input/output);
+            return [a,b,Math.round((1<<22)/(b-a))];
+        });
+    }
+    const columns=spans(W,w), rows=spans(H,h);
+    function average(pixels,first,last,stride,weight,dest,offset){
+        let r=0,g=0,b=0;
+        for(let p=first;p<last;p+=stride){r+=pixels[p];g+=pixels[p+1];b+=pixels[p+2];}
+        dest[offset]=(r*weight+(1<<21))>>22;
+        dest[offset+1]=(g*weight+(1<<21))>>22;
+        dest[offset+2]=(b*weight+(1<<21))>>22;
+    }
+    return async frame=>{
+        await MotionRecipe.draw(frame);
+        const rgb=ctx.getImageData(0,0,W,H).data;
+        for(let y=0;y<H;y++)for(let x=0;x<w;x++){
+            const c=columns[x];
+            average(rgb,(y*W+c[0])*4,(y*W+c[1])*4,4,c[2],mid,(y*w+x)*3);
+        }
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+            const c=rows[y], q=(y*w+x)*4;
+            average(mid,(c[0]*w+x)*3,(c[1]*w+x)*3,w*3,c[2],image.data,q);
+            image.data[q+3]=255;
+        }
+        target.putImageData(image,0,0);
+        return out.toDataURL('image/png').split(',')[1];
+    };
+}"""
+
+
+def verify_render(page, plan, path):
+    size=comparison_size(plan)
+    # A half-pixel boundary can round either way with floating-point kernels.
+    # Let Pillow handle those grids and small frames with little transfer cost.
+    axes=zip((plan["width"],plan["height"]),size)
+    if plan["width"]*plan["height"]<640*360 or any((n//math.gcd(m,n))%2==0 for m,n in axes):
+        return verify_movie(path,plan,lambda f:image_at(page,f))
+    renderer=page.evaluate_handle(_COMPARISON_RENDERER,size)
+    try:
+        def reference(frame):
+            return base64.b64decode(renderer.evaluate("(draw,f)=>draw(f)",frame))
+        return verify_movie(path,plan,reference)
+    finally:
+        renderer.dispose()
+
+
 def audit_plan(page,plan):
     reviewed=[]
     for index,scene in enumerate(plan["scenes"]):
@@ -264,23 +356,27 @@ def render(page,plan,out):
                 im.verify()
         else:
             require(shutil.which("ffmpeg") and shutil.which("ffprobe"),"La exportación MP4 necesita ffmpeg y ffprobe en PATH")
+            # Clone the final reading pose after conversion instead of sending,
+            # decoding and converting the same full-size PNG for every held frame.
+            last=plan["scenes"][-1]
+            extra=0 if last["video_assets"] else last["hold"]-1
+            pad=["-vf",f"format=yuv420p,tpad=stop_mode=clone:stop={extra}"] if extra else []
             cmd=["ffmpeg","-v","error","-y","-f","image2pipe","-framerate",str(plan["fps"]),"-c:v","png",
-                 "-i","pipe:0","-an","-c:v","libx264","-preset","veryfast","-crf","17","-pix_fmt","yuv420p","-movflags","+faststart",str(candidate)]
+                 "-i","pipe:0","-an",*pad,"-c:v","libx264","-preset","veryfast","-crf","17","-pix_fmt","yuv420p","-movflags","+faststart",str(candidate)]
             with subprocess.Popen(cmd,stdin=subprocess.PIPE) as process:
                 try:
                     for scene in plan["scenes"]:
                         hold=scene["start"]+scene["bridge"]+scene["reveal"]
-                        for f in range(scene["start"],hold): process.stdin.write(image_at(page,f,True))
-                        if scene["video_assets"]:
-                            for f in range(hold,scene["end"]): process.stdin.write(image_at(page,f,True))
-                        else:
-                            still=image_at(page,hold,True)
-                            for _ in range(scene["hold"]): process.stdin.write(still)
+                        end=scene["end"] if scene["video_assets"] else hold+1
+                        frames=validated_frames(page,scene["start"],end)
+                        for frame,png in enumerate(frames,scene["start"]):
+                            repeat=frame==hold and not scene["video_assets"] and scene is not last
+                            for _ in range(scene["hold"] if repeat else 1): process.stdin.write(png)
                     process.stdin.close()
                     require(process.wait()==0,"FFmpeg no pudo completar el archivo")
                 finally:
                     if process.poll() is None: process.kill()
-            decoded=verify_movie(candidate,plan,lambda f:image_at(page,f))
+            decoded=verify_render(page,plan,candidate)
         candidate.replace(out)
         return decoded
 
@@ -336,6 +432,7 @@ def main():
             if report_path:
                 require(report_path.resolve() not in protected,"El informe requiere su propio archivo")
             report={"engine":fingerprints,"recipe_sha256":hashlib.sha256(args.recipe.read_bytes()).hexdigest(),"fps":plan["fps"],
+                    "width":plan["width"],"height":plan["height"],
                     "frames":plan["frames"],"duration_s":plan["frames"]/plan["fps"],"scenes":audit_plan(page,plan)}
             report["transition_audit"]=plan["transition_audit"]
             report["media"]=plan["media"]
@@ -345,7 +442,7 @@ def main():
                 report["decoded"]=render(page,plan,args.output)
             if args.command=="verify":
                 require(args.output.suffix.lower()==".mp4" and args.output.is_file(),"verify requiere un MP4 existente")
-                report["decoded"]=verify_movie(args.output,plan,lambda f:image_at(page,f))
+                report["decoded"]=verify_render(page,plan,args.output)
             if args.command in {"render","verify"}:
                 report["output"]=str(args.output);report["output_sha256"]=hashlib.sha256(args.output.read_bytes()).hexdigest()
             if report_path:save_json(report_path,report)

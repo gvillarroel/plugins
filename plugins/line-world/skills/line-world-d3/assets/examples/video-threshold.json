@@ -1,0 +1,20 @@
+{
+  "kind": "time-series",
+  "id": "despacho",
+  "title": "Tiempo de preparación por pedido",
+  "unit": "Minutos por pedido",
+  "locale": "es-ES",
+  "duration": 6,
+  "revealObservations": true,
+  "threshold": {"label": "Meta", "value": 8},
+  "observations": [
+    {"date": "2026-02-02", "value": 12},
+    {"date": "2026-02-03", "value": 10},
+    {"date": "2026-02-04", "value": 11},
+    {"date": "2026-02-05", "value": null},
+    {"date": "2026-02-06", "value": 9},
+    {"date": "2026-02-09", "value": 7},
+    {"date": "2026-02-10", "value": 8},
+    {"date": "2026-02-11", "value": 6}
+  ]
+}

@@ -3,30 +3,40 @@
 <title>Data chart</title><style>
 html,body{margin:0;height:100%;background:#fff}svg{display:block;width:100%;height:100%;font-family:Arial,sans-serif;font-variant-numeric:tabular-nums}
 </style></head><body>
-<svg id="stage" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="asset-title asset-desc" data-colorset="colorset1"><title id="asset-title"></title><desc id="asset-desc"></desc>__CHART_FONT__</svg>
+<svg id="stage" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="asset-title asset-desc"><title id="asset-title"></title><desc id="asset-desc"></desc>__CHART_FONT__</svg>
 <script src="d3.min.js"></script><script>
 (() => {
 "use strict";
 const data = __DATA__;
+const pool = __POOL__;
 const stage = d3.select("#stage");
-const palette = {paper:"#ffffff", ink:"#333e48", red:"#9e1b32", muted:"#696969", rule:"#cfcfcf"};
+const palette = window.VIDEO_PALETTE = Object.freeze(__PALETTE__);
+const selection = window.VIDEO_SELECTION = Object.freeze(__SELECTION__);
+const colorset = selection.selected;
+stage.attr("data-colorset",colorset);
 const locale = data.locale || "en";
 const spanish = locale.toLowerCase().startsWith("es");
 const missing = spanish ? "Sin dato" : "No data";
 const num = new Intl.NumberFormat(locale, {maximumSignificantDigits:21});
+const scientific = new Intl.NumberFormat(locale,{notation:"scientific",maximumSignificantDigits:21});
 const monthDay = new Intl.DateTimeFormat(locale, {timeZone:"UTC", day:"numeric",month:"short"});
 const fullDate = new Intl.DateTimeFormat(locale, {timeZone:"UTC",day:"numeric",month:"short",year:"numeric"});
 const fmt = value => value == null ? missing : (Math.abs(value)>0 && Math.abs(value)<1e-8 ?
-  value.toExponential() : num.format(value)).replace(/^-/, "−");
+  scientific.format(value) : num.format(value)).replace(/^-/, "−");
 const utc = s => new Date(s+"T00:00:00Z");
 const lineMode = data.kind === "time-series";
 const numericTime = lineMode && data.timeUnit !== undefined;
 document.documentElement.lang = locale;
+stage.attr("lang",locale);
 document.title = data.title || data.unit;
 stage.select("title").text(data.title || data.unit);
 stage.select("desc").text(numericTime ? (spanish ? "Observaciones en una escala de " : "Observations on a scale of ") + data.timeUnit :
   lineMode ? (spanish ? "Observaciones por fecha, con huecos donde faltan medidas." : "Observations on a calendar scale. Missing measures leave gaps.") :
   (spanish ? "Comparación de valores con un cero común." : "Values compared on a common zero baseline."));
+if(data.threshold){
+  const desc=stage.select("desc");
+  desc.text(desc.text()+" "+data.threshold.label+" "+fmt(data.threshold.value)+" "+data.unit+".");
+}
 function text(g,x,y,content,size,opts={}) {
   return g.append("text").attr("x",x).attr("y",y).attr("font-size",size).attr("fill",opts.color || palette.ink)
     .attr("text-anchor",opts.anchor || "start").attr("font-weight",opts.weight || 400)
@@ -37,7 +47,10 @@ function rule(g,x1,y1,x2,y2,color,width=1) {
 }
 function fitTitle(node, width, size, minimum) {
   let px=size;
-  while (node.node().getComputedTextLength()>width && px>minimum) node.attr("font-size", --px);
+  while (node.node().getComputedTextLength()>width && px>minimum) {
+    px=Math.max(minimum,px-1);
+    node.attr("font-size",px);
+  }
 }
 function wrapLabel(node, width, alignBottom=false) {
   if(node.node().getComputedTextLength()<=width) return 1;
@@ -48,7 +61,15 @@ function wrapLabel(node, width, alignBottom=false) {
     let n=pending.length;
     while(n>1 && node.text(pending.slice(0,n).join("")).node().getComputedTextLength()>width) n--;
     const space=pending.lastIndexOf(" ",n);
-    if(n<pending.length && space>0) n=space;
+    if(n<pending.length && space>0) {
+      n=space;
+      // Keep paired counts together where possible instead of starting the
+      // next line with a bare slash or a denominator.
+      const divider=pending.indexOf("·");
+      if(divider>0 && divider<=space &&
+         node.text(pending.slice(divider).join("")).node().getComputedTextLength()<=width)
+        n=divider;
+    }
     lines.push(pending.splice(0,n).join("").trim());
     while(pending[0]===" ") pending.shift();
   }
@@ -57,30 +78,182 @@ function wrapLabel(node, width, alignBottom=false) {
     .attr("y",y+(alignBottom?i-lines.length+1:i)*height).text(s));
   return lines.length;
 }
-let seconds=0, state, paint;
+// A wrapped name can be taller than the number in the same row. Position the
+// measured pair between marks, independent of the active font's ascenders.
+function centerLabels(group, center) {
+  const box=group.node().getBBox();
+  const shift=center-box.y-box.height/2;
+  group.attr("transform","translate(0,"+shift+")");
+  return shift;
+}
+let seconds=0, state, paint, magnification=1;
 function draw() {
-  const w=Math.round(stage.node().clientWidth), h=Math.round(stage.node().clientHeight);
+  const width=Math.round(stage.node().clientWidth), height=Math.round(stage.node().clientHeight);
+  // HD portrait exports need the same stacked layout and type hierarchy as phone previews.
+  magnification=height>=width*1.6 ? Math.max(1,width/414) : 1;
+  const w=width/magnification, h=height/magnification;
   if(!w || !h) return;
-  stage.attr("viewBox","0 0 "+w+" "+h).attr("width",w).attr("height",h);
+  stage.attr("viewBox","0 0 "+width+" "+height).attr("width",width).attr("height",height);
   stage.selectAll("g.content").remove();
-  const g=stage.append("g").attr("class","content");
+  const g=stage.append("g").attr("class","content").attr("transform","scale("+magnification+")");
   g.append("rect").attr("width",w).attr("height",h).attr("fill",palette.paper);
-  const mobile=w<680;
-  const scale=mobile?1:Math.max(.9,Math.min(w/1020,h/620,2.4));
-  const pad=mobile?22:Math.round(w*.068), right=w-pad, available=right-pad;
-  const tiny=mobile?14:17*scale, body=mobile?18:23*scale, heading=mobile?31:45*scale;
-  let top=mobile?Math.min(80,h*.09):Math.max(heading*1.4,h*.13);
+  const wideTimeline=lineMode && w>=560 && w>=1.18*h;
+  const mobile=!wideTimeline && (w<640 || (w<860 && h>=w));
+  const scale=mobile?1:Math.max(.71,Math.min(w/1020,h/620,2.4));
+  const pad=mobile?(w<380?14:22):Math.round(w*(scale<.8 ? .025 : .068)), right=w-pad, available=right-pad;
+  // Keep compact comparisons readable at video size. Reserve the denser layout
+  // for longer lists and small canvases, where extra line wraps cost a row.
+  const compact=!mobile && !lineMode && data.encoding!=="pooled-rate" &&
+    data.records.length<=4 && available>=820*scale && h>=600*scale;
+  const portraitBars=mobile && h>=1.6*w && !lineMode && data.encoding!=="pooled-rate" && data.records.length<=4;
+  const tiny=mobile?(portraitBars?16:14):(compact?21:17)*scale;
+  const body=mobile?(portraitBars?20:18):(compact?30:23)*scale, heading=mobile?31:42*scale;
+  let top=mobile?Math.max(heading*1.24,Math.min(80,h*.09)):Math.max(heading*1.4,h*.13);
+  if(portraitBars) top=Math.max(top,h*(data.records.length<=2?.16:.12));
+  const headerWidth=wideTimeline ? available*.59 : available;
+  const dense=!lineMode && data.records.length>=6 && h<650;
+  if(dense) top=data.title?25:22;
   if(data.title){
-    const title=text(g,pad,top,data.title,heading,{family:"Georgia, serif"});
-    fitTitle(title,available,heading,body);
-    top+=(wrapLabel(title,available)-1)*+title.attr("font-size")*1.13;
-    top+=mobile?32:40*scale;
+    const titleSize=dense?Math.min(22,heading):heading;
+    const title=text(g,pad,top,data.title,titleSize,{weight:650}).attr("class","chart-title");
+    fitTitle(title,headerWidth,titleSize,dense?16:body);
+    top+=(wrapLabel(title,headerWidth)-1)*+title.attr("font-size")*1.13;
+    top+=dense?22:mobile?32:40*scale;
   }
-  text(g,pad,top,data.unit,tiny,{color:palette.muted}).attr("class","unit");
-  top+=mobile?23:27*scale;
-  if (lineMode) drawTimeline(g,{w,h,pad,right,top,mobile,scale,tiny,body});
+  if(data.encoding==="pooled-rate"){
+    drawPooledRate(g,{h,pad,right,top,mobile,scale,tiny,body});
+    window.renderAt(seconds);
+    return;
+  }
+  const unit=text(g,pad,top,data.unit,tiny,{color:palette.muted}).attr("class","unit");
+  fitTitle(unit,headerWidth,tiny,12);
+  top+=(wrapLabel(unit,headerWidth)-1)*+unit.attr("font-size")*1.13;
+  top+=dense?19:mobile?23:(compact?31:27)*scale;
+  if (lineMode) drawTimeline(g,{w,h,pad,right,top,mobile,scale,tiny,body,wideTimeline});
   else drawComparison(g,{w,h,pad,right,top,mobile,scale,tiny,body});
   window.renderAt(seconds);
+}
+
+function drawPooledRate(g,{h,pad,right,top,mobile,scale,tiny,body}) {
+  const rows=data.records, width=right-pad;
+  // Give short comparisons the same visual weight as a full table. Reserve room
+  // for wraps on narrower screens and keep all groups on a common count scale.
+  const spacious=!mobile && rows.length<=3 && width>=810*scale && h-top>=435*scale;
+  if(spacious){
+    tiny*=1.18;
+    body*=1.24;
+    top+=(h-top)*.055;
+  }
+  const dense=mobile && h-top<rows.length*52+250;
+  if(dense){
+    tiny=12;
+    body=15;
+    if(!data.title) top=24;
+  }
+  const rowRight=mobile?right:pad+width*(scale<.8 ? .55 : .46);
+  const sumsLeft=mobile?pad:pad+width*(scale<.8 ? .59 : .53), sumsWidth=right-sumsLeft;
+  const maxBase=d3.max(rows,d=>d.denominator);
+  const barWidth=d3.scaleLinear().domain([0,maxBase||1]).range([0,rowRight-pad]);
+  const header=spanish?"Casos / total de cada grupo":"Cases / total in each group";
+  text(g,pad,top,header,tiny,{color:palette.muted});
+  text(g,rowRight,top,data.unit,tiny,{anchor:"end",color:palette.muted}).attr("class","unit");
+  const blockTop=top+tiny*.8, available=h-blockTop;
+  const rowShare=mobile ? (dense ? .59 : .51) : (scale<.8 ? .98 : .82);
+  let rowHeight=Math.min(available*rowShare/rows.length,
+    (mobile?60:spacious?158:90)*scale);
+  function layoutRow(d,i){
+    const row=g.append("g").attr("class","record").attr("data-entity-id",d.id);
+    const labels=row.append("g");
+    const end=blockTop+(i+1)*rowHeight, y=end-rowHeight*.36;
+    const rate=d.value==null?missing:fmt(d.value)+" %";
+    const value=text(labels,rowRight,y,rate,body,{anchor:"end",weight:600})
+      .attr("class","source-value").attr("data-value",JSON.stringify(d.value));
+    const label=text(labels,pad,y,d.label+" · "+fmt(d.numerator)+" / "+fmt(d.denominator),body)
+      .attr("class","source-label");
+    const labelWidth=rowRight-pad-value.node().getComputedTextLength()-12*scale;
+    fitTitle(label,labelWidth,body,12);
+    wrapLabel(label,labelWidth,true);
+    const baseline=end-Math.min(4*scale,rowHeight*.1), thickness=Math.min(9*scale,rowHeight*.10);
+    centerLabels(labels,baseline-(rowHeight+thickness)/2);
+    for(const [field,color] of [["denominator",palette.rule],["numerator",palette.red]]){
+      row.append("rect").attr("class",field).attr("x",pad).attr("y",baseline-thickness)
+        .attr("width",barWidth(d[field])).attr("height",thickness).attr("fill",color);
+    }
+  }
+
+  const sum=field=>d3.sum(rows,d=>d[field]);
+  const cases=sum("numerator"), base=sum("denominator");
+  const overall=base?fmt(pool.result)+" %":missing;
+  stage.select("desc").text(spanish
+    ? "Casos y bases por grupo. Porcentaje conjunto de "+fmt(cases)+" sobre "+fmt(base)+": "+overall+"."
+    : "Counts and group totals. Overall percentage for "+fmt(cases)+" out of "+fmt(base)+": "+overall+".");
+  // The producer computes both rates from exact source fractions before rounding.
+  const percent=value=>fmt(value)+" %";
+  const sumLine=field=>rows.map(d=>fmt(d[field])).join(" + ")+" = "+fmt(sum(field));
+  const compact=dense && h<460;
+  const formulas=g.append("g").attr("class","pooled-calculations");
+  let y=mobile?0:top;
+  function formula(key,caption,expression,accent=false){
+    const section=formulas.append("g").attr("class","pooled-"+key);
+    text(section,sumsLeft,y,caption,tiny,{color:palette.muted});
+    y+=body*(compact?1.33:dense?1.22:1.37);
+    const formulaText=text(section,sumsLeft,y,expression,body,{weight:accent?650:500,color:accent?palette.red:palette.comparison})
+      .attr("class","expression");
+    fitTitle(formulaText,sumsWidth,body,Math.max(12,tiny*.9));
+    y+=(wrapLabel(formulaText,sumsWidth)-1)*+formulaText.attr("font-size")*1.13;
+    y+=compact?tiny*1.7:dense?tiny*1.52:spacious?Math.min(available*.14,64*scale):Math.max(tiny*2.2,Math.min(h*.057,40*scale));
+    return section;
+  }
+  if(pool.mean!==null){
+    const equality=pool.meanExact?" = ":" ≈ ";
+    const expression="("+rows.map(d=>percent(d.value)).join(" + ")+") ÷ "+fmt(rows.length)+equality+percent(pool.mean);
+    formula("mean",spanish?"Media con igual peso por grupo":"Mean with equal weight per group",expression);
+  }
+  const numerators=formula("numerator",spanish?"Suma de los casos":"Sum of cases",sumLine("numerator"));
+  const denominators=formula("denominator",spanish?"Suma de las bases":"Sum of group totals",sumLine("denominator"));
+  const ratio=base?fmt(cases)+" / "+fmt(base)+(pool.resultExact?" = ":" ≈ ")+percent(pool.result):
+    (spanish?"0 / 0 · Sin porcentaje definido":"0 / 0 · Percentage undefined");
+  const result=formula("result",spanish?"Porcentaje conjunto":"Overall percentage",ratio,true);
+
+  // Both sums appear at the same time. On short canvases, share a line only
+  // when the measured captions and equations fit without shortening either.
+  if(compact){
+    const first=numerators.node().getBBox(), second=denominators.node().getBBox();
+    if(Math.max(first.width,second.width)*2+16<=sumsWidth){
+      const shift=first.y-second.y;
+      denominators.attr("transform","translate("+(sumsWidth+16)/2+","+shift+")");
+      result.attr("transform","translate(0,"+shift+")");
+    }
+  }
+  if(mobile){
+    const box=formulas.node().getBBox(), gap=compact?6:tiny*(dense?1.3:1.9)+box.y;
+    // Keep valid geometry even if a custom table needs a taller frame. The
+    // bounds audit still rejects content extending past the canvas.
+    if(compact) rowHeight=Math.max(body*1.5,Math.min(rowHeight,(available-box.height-gap-10)/rows.length));
+    formulas.attr("transform","translate(0,"+(blockTop+rows.length*rowHeight+gap-box.y)+")");
+  }
+  rows.forEach(layoutRow);
+
+  // Reveal each source sum along its own line, keeping every group in view.
+  const clips=[numerators,denominators].map((section,i)=>{
+    const id="pool-sum-"+i, box=section.select(".expression").node().getBBox();
+    const clip=g.append("defs").append("clipPath").attr("id",id).attr("clipPathUnits","userSpaceOnUse")
+      .append("rect").attr("data-motion-track",id).attr("x",box.x-1).attr("y",box.y-1).attr("height",box.height+2);
+    section.select(".expression").attr("clip-path","url(#"+id+")");
+    return {id,clip,width:box.width+2};
+  });
+  paint=t=>{
+    const u=t/data.duration, progress=Math.min(1,Math.max(0,(u-.36)/.18)), moving=u>=.36&&u<.54;
+    const mean=g.select(".pooled-mean");
+    mean.attr("visibility",u>=.16?null:"hidden");
+    numerators.attr("visibility",u>=.36?null:"hidden");
+    denominators.attr("visibility",u>=.36?null:"hidden");
+    result.attr("visibility",u>=.58?null:"hidden");
+    clips.forEach(({clip,width})=>clip.attr("width",width*progress));
+    return {selectedId:"pool",value:pool.result,focusPoint:[sumsLeft,top],
+      phase:moving?"emphasis":"reading",holdSeconds:data.duration*.42,
+      tracks:clips.map(({id})=>({id,target:"pool",active:moving,progress}))};
+  };
 }
 
 function drawComparison(g,{h,pad,right,top,mobile,scale,tiny,body}) {
@@ -89,51 +262,91 @@ function drawComparison(g,{h,pad,right,top,mobile,scale,tiny,body}) {
   if(paired || rates){
     const key=paired?(spanish?"○ Antes   ● Después":"○ Before   ● After"):
       (spanish?"Casos / total observado":"Cases / observed total");
-    text(g,pad,top,key,tiny,{color:palette.muted});
-    top+=tiny*1.7;
+    const unit=g.select(".unit").node().getBBox();
+    const label=text(g,pad,top,key,tiny,{color:palette.muted});
+    if((scale<.8 || mobile && h<460) && unit.width+label.node().getComputedTextLength()+16<width){
+      label.attr("x",right).attr("text-anchor","end").attr("y",g.select(".unit").attr("y"));
+    } else top+=tiny*1.7;
   }
   const labels=g.append("g").attr("id","source-table");
   const marks=g.append("g").attr("id","comparison");
   const vals=rows.flatMap(d=>paired?[d.before,d.after]:[d.value]).filter(v=>v!=null);
   let min=Math.min(0,...vals), max=Math.max(0,...vals);
   if(min===max) max=1;
-  const chartLeft=mobile?pad:pad+width*.47, chartRight=right;
+  const chartLeft=mobile?pad:pad+width*(scale<.8 ? .64 : .47), chartRight=right;
   const x=d3.scaleLinear().domain([min,max]).nice(4).range([chartLeft,chartRight]);
-  const bottomSpace=mobile?60:70*scale;
-  const gap=Math.min((h-top-bottomSpace)/rows.length, mobile?94:105*scale);
+  const bottomSpace=mobile?(h<650?48:60):scale<.8?41:70*scale;
+  const space=h-top-bottomSpace;
+  // Short lists need a little more air on phones. Keep the scale and the
+  // focus path on the same baselines and leave room for playback controls.
+  const tall=mobile && h>=1.6*(right+pad);
+  const mobileGap=tall ? Math.max(94,h*(rows.length<=2?.245:.182)) : 94;
+  const gap=Math.min(space/rows.length, mobile?mobileGap:rows.length<=3?135*scale:105*scale);
+  if(tall) top+=Math.max(0,space-rows.length*gap)*.22;
+  if(mobile && gap<48){
+    // Reserve both marker radii and a small gap between successive baselines.
+    body=Math.max(12,Math.min(body,Math.floor((gap-(paired?20:18))/1.3)));
+  }
+  if(!mobile && rows.length<=3) top+=Math.max(0,space-rows.length*gap)/2;
   const first=top+(mobile?gap*.42:gap*.58), axis=top+rows.length*gap+(mobile?5:10);
   const rowY=i=>first+i*gap;
-  const axisSize=mobile?tiny:tiny*.93;
+  const axisSize=mobile?tiny:Math.max(12,tiny*.93);
   const ticks=x.ticks(mobile?3:4);
   if(!ticks.includes(0)) ticks.push(0);
   const axes=g.append("g");
   rule(axes,chartLeft,axis,chartRight,axis,palette.rule);
-  ticks.forEach(t=>{
+  // Keep the origin, then both ends, before adding optional intermediate
+  // labels. Tick marks stay on the real scale even for long signed numbers.
+  const occupied=[];
+  const ends=d3.extent(ticks);
+  const priority=n=>n===0?2:ends.includes(n)?1:0;
+  ticks.sort((a,b)=>priority(b)-priority(a)).forEach(t=>{
     const pos=x(t);
     rule(axes,pos,axis,pos,axis+5,palette.muted);
-    const label=text(axes,pos,axis+axisSize+9,fmt(t),axisSize,{color:palette.muted,anchor:"middle"});
+    const label=text(axes,pos,axis+axisSize+9,fmt(t),axisSize,{color:palette.muted,anchor:"middle"}).attr("class","axis-tick");
     if(pos-chartLeft<label.node().getComputedTextLength()/2) label.attr("text-anchor","start");
     if(chartRight-pos<label.node().getComputedTextLength()/2) label.attr("text-anchor","end");
+    const box=label.node().getBBox(), inset=6*scale;
+    if(box.x<chartLeft-1 || box.x+box.width>chartRight+1 ||
+       occupied.some(b=>box.x<b.x+b.width+inset && box.x+box.width>b.x-inset)) label.remove();
+    else occupied.push(box);
   });
-  const barY=i=>rowY(i)+(mobile?Math.min(22,gap*.34):-body*.28);
+  const barY=i=>rowY(i)+(mobile?gap*.41:-body*.28);
   if(mobile) rows.forEach((d,i)=>rule(axes,x(0),barY(i)-8,x(0),barY(i)+8,palette.muted,1.4).attr("class","zero"));
   else rule(axes,x(0),barY(0)-10*scale,x(0),axis,palette.muted,1.4*scale).attr("class","zero");
   if(!vals.length) axes.remove();
   const table=labels.selectAll("g").data(rows,d=>d.id).join("g").attr("class","record").attr("data-entity-id",d=>d.id);
   const bars=marks.selectAll("g").data(rows,d=>d.id).join("g").attr("class","mark").attr("data-entity-id",d=>d.id);
   const valueEdge=mobile?right:chartLeft-36*scale;
+  const valueY=[];
   table.each(function(d,i){
     const row=d3.select(this), y=rowY(i);
     const displayed=paired?fmt(d.before)+" → "+fmt(d.after):
       (data.signed && d.value>0?"+":"")+fmt(d.value)+(rates && d.value!=null?" %":"");
     const value=text(row,valueEdge,y,displayed,body,{anchor:"end",weight:600}).attr("class","source-value")
       .attr("data-value",d.value==null?"null":d.value);
+    const dense=mobile && gap<62;
+    fitTitle(value,(valueEdge-pad)*(dense ? .42 : .58),body,Math.max(12,12*scale));
     const source=rates?" · "+fmt(d.numerator)+" / "+fmt(d.denominator):"";
     const name=text(row,pad,y,d.label+source,body,{weight:500}).attr("class","source-label");
-    const remaining=valueEdge-pad-value.node().getComputedTextLength()-16*scale;
-    fitTitle(name,remaining,body,tiny);
-    wrapLabel(name,remaining,true);
-    if(i && mobile) rule(row,pad,y-gap*.60,right,y-gap*.60,palette.rule);
+    const remaining=valueEdge-pad-value.node().getComputedTextLength()-(dense?10:16)*scale;
+    fitTitle(name,remaining,body,Math.max(12,12*scale));
+    if(gap>=78 && name.node().getComputedTextLength()>remaining*2){
+      // A long pair of signed values can leave only a few letters per line.
+      // Use the available row height to keep the full name above both amounts.
+      const full=valueEdge-pad;
+      name.attr("font-size",body);
+      value.attr("font-size",body);
+      fitTitle(name,full,body,12);
+      fitTitle(value,full,body,12);
+      wrapLabel(name,full,true);
+      const nameBox=name.node().getBBox(), valueBox=value.node().getBBox();
+      value.attr("y",y+nameBox.y+nameBox.height+4*scale-valueBox.y);
+    } else {
+      const lines=wrapLabel(name,remaining,true);
+      if(lines>1) name.attr("transform","translate(0,"+(lines-1)*+name.attr("font-size")*.565+")");
+    }
+    valueY[i]=+value.attr("y")+centerLabels(row,mobile?barY(i)-gap/2:barY(i));
   });
   bars.each(function(d,i){
     const mark=d3.select(this), y=barY(i);
@@ -143,14 +356,14 @@ function drawComparison(g,{h,pad,right,top,mobile,scale,tiny,body}) {
       for(const role of ["before","after"]){
         if(d[role]==null) continue;
         mark.append("circle").attr("class","endpoint "+role).attr("cx",x(d[role])).attr("cy",y)
-          .attr("r",(role==="before"?7:3.8)*scale).attr("stroke",palette.ink)
-          .attr("stroke-width",1.6*scale).attr("fill",role==="before"?palette.paper:palette.ink);
+          .attr("r",(role==="before"?7:3.8)*scale).attr("stroke",palette.comparison)
+          .attr("stroke-width",1.6*scale).attr("fill",role==="before"?palette.paper:palette.comparison);
       }
       return;
     }
     if(d.value==null) return;
-    rule(mark,x(0),y,x(d.value),y,palette.ink,mobile?7:9*scale).attr("class","value-mark").attr("data-value",d.value);
-    if(d.value===0) mark.append("circle").attr("class","zero-dot").attr("cx",x(0)).attr("cy",y).attr("r",3.5*scale).attr("fill",palette.ink);
+    rule(mark,x(0),y,x(d.value),y,palette.comparison,mobile?7:9*scale).attr("class","value-mark").attr("data-value",d.value);
+    if(d.value===0) mark.append("circle").attr("class","zero-dot").attr("cx",x(0)).attr("cy",y).attr("r",3.5*scale).attr("fill",palette.comparison);
   });
   // At short durations, keep fewer focus changes; every source row remains visible.
   const focusCount=Math.max(1,Math.min(rows.length,Math.floor(data.duration/2.5)));
@@ -185,7 +398,7 @@ function drawComparison(g,{h,pad,right,top,mobile,scale,tiny,body}) {
     const rightEdge=underline?valueEdge:x(active.value);
     const leftEdge=underline?valueEdge-table.nodes()[row].querySelector(".source-value").getComputedTextLength():
       x(paired?active.before:0);
-    const y=underline?rowY(row)+5:barY(row), tip=leftEdge+(rightEdge-leftEdge)*progress;
+    const y=underline?valueY[row]+5:barY(row), tip=leftEdge+(rightEdge-leftEdge)*progress;
     accent.attr("x1",leftEdge).attr("x2",tip).attr("y1",y).attr("y2",y)
       .attr("stroke-width",underline?2*scale:mobile?7:9*scale);
     marker.attr("cx",tip).attr("cy",y);
@@ -195,12 +408,14 @@ function drawComparison(g,{h,pad,right,top,mobile,scale,tiny,body}) {
         {id:"end-marker",target:active.id,active:moving,progress}]};
   };
 }
-function drawTimeline(g,{h,pad,right,top,mobile,scale,tiny,body}) {
+function drawTimeline(g,{h,pad,right,top,mobile,scale,tiny,body,wideTimeline}) {
   const obs=data.observations.map(d=>({...d,time:numericTime ? d.t : utc(d.date)})), values=obs.filter(d=>d.value!=null);
   const timeLabel=d=>numericTime ? data.timeUnit+" · "+fmt(d.t) : fullDate.format(d.time);
   const timeKey=numericTime?"t":"date";
   const first=obs[0],last=obs[obs.length-1], lastValue=values[values.length-1];
-  const min=d3.min(values,d=>d.value), max=d3.max(values,d=>d.value);
+  const domain=values.map(d=>d.value);
+  if(data.threshold) domain.push(data.threshold.value);
+  const [min,max]=d3.extent(domain);
   const delta=min===max?Math.max(1,Math.abs(min)*.1):0;
   const y=d3.scaleLinear().domain([min-delta,max+delta]).nice(mobile?4:5);
   const yTicks=y.ticks(mobile?4:5);
@@ -208,36 +423,85 @@ function drawTimeline(g,{h,pad,right,top,mobile,scale,tiny,body}) {
   const labelWidth=d3.max(yTicks,n=>{measure.text(fmt(n));return measure.node().getComputedTextLength()});measure.remove();
   const left=pad+labelWidth+12*scale;
   const x=(numericTime ? d3.scaleLinear() : d3.scaleUtc()).domain([first.time,last.time]).range([left,right]);
-  const valueSize=mobile?48:60*scale;
-  const value=text(g,pad,top+valueSize,fmt(last.value),valueSize,{weight:650}).attr("class","last-value");
-  fitTitle(value,right-pad,valueSize,body);
-  const date=text(g,pad,top+valueSize+body*1.45,timeLabel(last),body,{color:palette.muted}).attr("class","last-date");
-  fitTitle(date,right-pad,body,tiny);
+  // On wide screens place the reading beside the heading. Position both in
+  // fixed columns so a changing sign or date cannot push the trace down.
+  const short=mobile && h<485;
+  const valueSize=short?32:mobile?48:60*scale;
+  const valueWidth=(right-pad)*(wideTimeline ? .37 : 1);
+  const readingTop=wideTimeline ? Math.max(9*scale,h*.033) : top;
+  const anchor=wideTimeline?"end":"start", origin=wideTimeline?right:pad;
+  const value=text(g,origin,readingTop+valueSize,fmt(last.value),valueSize,{weight:650,anchor}).attr("class","last-value");
+  const date=text(g,origin,readingTop+valueSize+body*1.45,timeLabel(last),body,{color:palette.muted,anchor}).attr("class","last-date");
   const valueBox=value.node().getBBox(), dateBox=date.node().getBBox(), gap=Math.max(6,body*.35);
   // Font ascent and descent differ across renderers. Position the two actual glyph boxes.
   const shift=Math.max(0,valueBox.y+valueBox.height+gap-dateBox.y);
   date.attr("y",+date.attr("y")+shift);
-  const chartTop=top+valueSize+body*2.9+shift;
-  const chartBottom=Math.min(h-(mobile?97:100*scale),chartTop+(mobile?355:330*scale));
-  y.range([chartBottom,chartTop]);
-  yTicks.forEach(n=>{
-    rule(g,left,y(n),right,y(n),n===0?palette.muted:palette.rule,n===0?1.6:1);
+  function showReading(record){
+    value.attr("font-size",valueSize).text(fmt(record.value));
+    fitTitle(value,valueWidth,valueSize,Math.max(12,body*.80));
+    date.attr("font-size",body).attr("aria-label",null).text(timeLabel(record));
+    fitTitle(date,valueWidth,body,Math.max(12,12*scale));
+    return (wrapLabel(date,valueWidth)-1)*+date.attr("font-size")*1.13;
+  }
+  // Reserve the space up front so changing the current date cannot move the axes.
+  const dateExtra=data.revealObservations && numericTime
+    ? showReading(obs.reduce((a,d)=>timeLabel(d).length>timeLabel(a).length?d:a)):0;
+  const chartTop=Math.max(top+tiny,readingTop+valueSize+body*(short?2.5:2.9)+shift+Math.max(dateExtra,showReading(last)));
+  const legend=g.append("g").attr("class","legend");
+  const gapKey=obs.length!==values.length
+    ? text(legend,pad,70*scale,"×  "+missing,tiny,{color:palette.muted}).attr("class","missing-label") : null;
+  const dash=[8*scale,5*scale].join(" ");
+  const sample=(group,x1,x2,yy)=>rule(group,x1,yy,x2,yy,palette.reference,2.3*scale).attr("stroke-dasharray",dash);
+  if(data.threshold){
+    const label=text(legend,right,70*scale,data.threshold.label+" · "+fmt(data.threshold.value),tiny,
+      {color:palette.reference,anchor:"end",weight:600}).attr("class","threshold-label");
+    const maxWidth=right-pad-48*scale;
+    fitTitle(label,maxWidth,tiny,Math.max(12,12*scale));
+    if(gapKey && label.node().getComputedTextLength()+gapKey.node().getComputedTextLength()+64*scale>right-pad)
+      label.attr("y",70*scale+tiny*1.65);
+    wrapLabel(label,maxWidth);
+    const end=label.node().getBBox().x-9*scale;
+    sample(legend,end-34*scale,end,+label.attr("y")-5*scale).attr("class","threshold-key");
+  }
+  const bounds=legend.node().getBBox();
+  const footer=Math.max(mobile?(short?60:97):(gapKey||data.threshold?100:68)*scale,bounds.y+bounds.height+12*scale);
+  const chartBottom=Math.min(h-footer,chartTop+(mobile?420:wideTimeline?485*scale:330*scale));
+  legend.attr("transform","translate(0,"+chartBottom+")");
+  // Keep the lowest point and a threshold at the domain edge clear of the date rail.
+  y.range([chartBottom-11*scale,chartTop]);
+  const pitch=yTicks.length>1 ? Math.abs(y(yTicks[0])-y(yTicks[1])) : Infinity;
+  const step=Math.max(1,Math.ceil(1.65*tiny/pitch));
+  const pivot=Math.max(0,yTicks.indexOf(0));
+  yTicks.filter((n,i)=>(i-pivot)%step===0).forEach(n=>{
+    if(!data.threshold || Math.abs(y(n)-y(data.threshold.value))>2*scale)
+      rule(g,left,y(n),right,y(n),n===0?palette.muted:palette.rule,n===0?1.6:1);
     text(g,left-9*scale,y(n)+tiny*.32,fmt(n),tiny,{color:palette.muted,anchor:"end"});
   });
   const acrossYears=!numericTime && first.time.getUTCFullYear()!==last.time.getUTCFullYear();
   const tickLabel=d=>numericTime ? fmt(d.t) : (acrossYears?fullDate:monthDay).format(d.time);
   const dateCandidates=numericTime && obs.length<=8 ? obs : [first, ...(obs.length>3 && !acrossYears ? [obs[Math.floor(obs.length/2)]]:[]), last];
   const lastTick=text(g,right,chartBottom+28*scale,tickLabel(last),tiny,{color:palette.muted,anchor:"end"});
+  const tickWidth=(right-pad-8*scale)/2;
+  fitTitle(lastTick,tickWidth,tiny,12);
   const lastTickLeft=lastTick.node().getBBox().x;
   let prevEnd=-Infinity;
   dateCandidates.slice(0,-1).forEach((point,i)=>{
     const anchor=i===0?"start":"middle";
     const el=text(g,x(point.time),chartBottom+28*scale,tickLabel(point),tiny,{color:palette.muted,anchor});
+    if(i===0){
+      fitTitle(el,tickWidth,tiny,12);
+      const start=Math.min(left,lastTickLeft-6*scale-el.node().getComputedTextLength());
+      if(start<left) el.attr("x",Math.max(pad,start));
+    }
     const box=el.node().getBBox();
     if(i>0 && (box.x<=prevEnd+6 || box.x+box.width>lastTickLeft-6)) el.remove();
     else prevEnd=box.x+box.width;
   });
   const defined=d=>d.value!=null;
+  if(data.threshold){
+    // The reference has its own dashed key, so hue is never the only distinction.
+    sample(g,left,right,y(data.threshold.value)).attr("class","threshold-line");
+  }
   const plot=g.append("g").attr("id","timeline").attr("data-entity-id",data.id||"series");
   const clip=plot.append("defs").append("clipPath").attr("id","time-reveal").attr("clipPathUnits","userSpaceOnUse")
     .append("rect").attr("x",left-6*scale).attr("y",chartTop-10*scale).attr("height",chartBottom-chartTop+20*scale)
@@ -257,13 +521,17 @@ function drawTimeline(g,{h,pad,right,top,mobile,scale,tiny,body}) {
         .attr("d",`M${pos-s},${cy-s}l${2*s},${2*s}m0,${-2*s}l${-2*s},${2*s}`)
         .attr("stroke",palette.ink).attr("stroke-width",1.5*scale).attr("fill","none").append("title").text(timeLabel(d)+" · "+missing);
     });
-    text(g,pad,chartBottom+70*scale,"×  "+missing,tiny,{color:palette.muted});
   }
   const progressive=data.revealObservations===true;
   const reveal=progressive ? data.duration*.65 : Math.min(2.2,data.duration/3);
   const datedMarks=plot.selectAll(".observation,.missing");
   let presented=-1;
-  const dateRail=rule(plot,left,chartBottom+2*scale,left,chartBottom+2*scale,palette.muted,2*scale)
+  // Keep the third categorical paint readable even on a white field.
+  const railBacking=selection.needsCues && selection.selected==="colorset1"
+    ? rule(plot,left,chartBottom+2*scale,left,chartBottom+2*scale,palette.ink,4*scale)
+        .attr("class","rail-backing").attr("aria-hidden","true")
+    : null;
+  const dateRail=rule(plot,left,chartBottom+2*scale,left,chartBottom+2*scale,palette.rail,2*scale)
     .attr("data-motion-track","date-progress");
   const cursor=plot.append("path").attr("data-motion-track","date-cursor").attr("fill",palette.red)
     .attr("d",`M${-5*scale},0H${5*scale}L0,${-7*scale}Z`);
@@ -273,16 +541,14 @@ function drawTimeline(g,{h,pad,right,top,mobile,scale,tiny,body}) {
     if(progressive && i!==presented){
       const record=obs[i];
       datedMarks.attr("visibility",d=>d.time<=record.time ? null : "hidden");
-      value.attr("font-size",valueSize).text(fmt(record.value));
-      fitTitle(value,right-pad,valueSize,body);
-      date.attr("font-size",body).text(timeLabel(record));
-      fitTitle(date,right-pad,body,tiny);
+      showReading(record);
       presented=i;
     }
     const drawing=obs[i].value!==null && obs[i+1]?.value!=null;
     const previous=values[d3.bisector(d=>d.time).right(values,current)-1];
     const traceX=drawing||u===1?pos:previous?x(previous.time):left;
     clip.attr("width",6*scale+(traceX-left)+(u===1?6*scale:0));
+    railBacking?.attr("x2",pos);
     dateRail.attr("x2",pos);
     cursor.attr("transform",`translate(${pos} ${chartBottom+9*scale})`);
     return {selectedId:data.id||"series",value:progressive?obs[i].value:last.value,holdSeconds:data.duration-reveal,
@@ -294,10 +560,15 @@ function drawTimeline(g,{h,pad,right,top,mobile,scale,tiny,body}) {
   };
 }
 window.VIDEO_DATA=data;
+window.VIDEO_POOL=pool;
 window.renderAt=clock=>{
   seconds=Math.min(data.duration,Math.max(0,Number(clock)||0));
-  if(paint) state={seconds,duration:data.duration,unit:data.unit,palette:"colorset1",guideColor:palette.red,
-    d3Version:d3.version,...paint(seconds)};
+  if(paint){
+    state={seconds,duration:data.duration,unit:data.unit,palette:colorset,guideColor:palette.red,
+      d3Version:d3.version,...paint(seconds)};
+    if(state.focusPoint) state.focusPoint=state.focusPoint.map(x=>x*magnification);
+    if(state.guideRadius) state.guideRadius*=magnification;
+  }
   return state;
 };
 window.snapshot=()=>structuredClone(state);

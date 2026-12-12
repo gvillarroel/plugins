@@ -5,6 +5,7 @@ import math
 import unicodedata
 
 from recommend_motion import MISSING, number_value
+from systems_recipe import SYMBOLS
 
 ABSENT_LABELS = MISSING - {"pendiente", "unknown"}
 
@@ -93,13 +94,14 @@ def peer_nodes(names, duration):
     return dict(nodes=nodes, edges=[], duration=duration)
 
 
-def lookup_table(rows, unit, duration):
+def lookup_table(rows, unit, duration, *, locale="es-ES"):
     """Compose a small source table with a fixed place for each literal observation."""
     columns = list(dict.fromkeys(key for row in rows for key in row))
     if not 1 <= len(columns) <= 5 or len(rows)>8:
         raise ValueError("Separa la tabla en planos con hasta cinco columnas y ocho filas legibles.")
     headings = [str(column) for column in columns]
-    matrix = [headings] + [["Sin dato" if row.get(c) is None or row.get(c)=="" else str(row[c])
+    missing = "No data" if locale=="en-US" else "Sin dato"
+    matrix = [headings] + [[missing if row.get(c) is None or row.get(c)=="" else str(row[c])
                             for c in columns] for row in rows]
     width = .92 / len(columns)
     height = min(.135, .78 / len(matrix))
@@ -190,3 +192,37 @@ def parallel_rows(rows, fields, duration):
         nodes.append(_node("after", (item,), _caption(after,cell_w),second_x,y,cell_w,row_h*.81,
                            fontSize=19, enter=[second_start,second_start+.07]))
     return {"nodes":nodes, "edges":[], "duration":duration}
+
+
+def object_locations(rows, fields, duration, title=None):
+    """Keep each named object on one track between two fixed places."""
+    records = _read_rows(rows, fields, ("item", "shape", "before", "after"), duration)
+    if not 1 <= len(records) <= 4:
+        raise ValueError("Usa entre una y cuatro piezas por plano de traslado.")
+    if len({item for item, *_ in records}) != len(records):
+        raise ValueError("Cada pieza necesita un nombre distinto.")
+    if any(shape not in SYMBOLS for _, shape, _, _ in records):
+        raise ValueError("Asigna a cada pieza una silueta disponible: " + ", ".join(SYMBOLS))
+    places = list(dict.fromkeys(place for _, _, before, after in records for place in (before, after)))
+    if len(places) != 2 or not any(before != after for _, _, before, after in records):
+        raise ValueError("Un traslado compara dos lugares y requiere que alguna pieza cambie de lugar.")
+
+    columns = dict(zip(places, (.26, .74)))
+    nodes = []
+    top = .16 if title else .10
+    bottom = .91
+    if title:
+        nodes.append(_node("title", [title], _caption(title, .91, 24, 1), .5, .07, .92, .1,
+                           shape="text", fontSize=24))
+    for place, x in columns.items():
+        nodes.append(_node("place", [place], _caption(place, .41, 17, 1), x, (top+bottom)/2,
+                           .445, bottom-top, shape="group"))
+    band = (bottom-top-.11) / len(records)
+    for index, (item, shape, before, after) in enumerate(records):
+        y = top + .09 + (index+.5)*band
+        travel = {}
+        if before != after:
+            travel = {"moveFrom": [columns[before], y, .26, .72], "active": [0, 1]}
+        nodes.append(_node("object", [item], _caption(item, .38, 19, 1), columns[after], y,
+                           .38, min(.42, band*.94), shape="symbol", symbol=shape, fontSize=19, **travel))
+    return {"duration": duration, "nodes": nodes, "edges": []}

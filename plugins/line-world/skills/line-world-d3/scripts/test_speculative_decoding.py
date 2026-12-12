@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import json
+from importlib.util import find_spec
+import os
 from pathlib import Path
 import subprocess
 import shutil
@@ -21,6 +23,12 @@ from build_speculative_decoding import build_html, build_svg
 
 HERE = Path(__file__).resolve().parent
 NS = {"s": "http://www.w3.org/2000/svg"}
+
+
+def verifier():
+    if os.environ.get("UV_OFFLINE","").lower() in ("1","true") and find_spec("playwright"):
+        return [sys.executable,str(HERE / "verify_speculative_decoding.py")]
+    return [shutil.which("uv") or "uv","run","--script",str(HERE / "verify_speculative_decoding.py")]
 
 
 class SpeculativeDecodingTests(unittest.TestCase):
@@ -120,8 +128,7 @@ class SpeculativeDecodingTests(unittest.TestCase):
         self.assertIn('prefers-reduced-motion', root.find("s:style", NS).text)
 
     def test_browser_verifier_positive_and_missing_replay(self):
-        runner = shutil.which("uv")
-        self.assertIsNotNone(runner, "The browser verifier is a uv script with declared Playwright dependencies")
+        self.assertIsNotNone(shutil.which(verifier()[0]), "Install the verifier's declared Playwright dependencies or uv")
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as scratch:
             root = Path(scratch)
             svg, html = root / "lesson.svg", root / "lesson.html"
@@ -133,7 +140,7 @@ class SpeculativeDecodingTests(unittest.TestCase):
                     content = content.replace('>Replay</button>', '>Start</button>')
                 html.write_text(content, encoding="utf-8")
                 report = root / "check.json"
-                result = subprocess.run([runner, "run", "--script", str(HERE / "verify_speculative_decoding.py"), str(html), "--svg", str(svg),
+                result = subprocess.run([*verifier(), str(html), "--svg", str(svg),
                                          "--screenshot", str(root / "preview.png"), "--json-report", str(report)], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0 if with_replay else 1, result.stdout + result.stderr)
                 parsed = json.loads(report.read_text(encoding="utf-8"))
@@ -152,7 +159,7 @@ class SpeculativeDecodingTests(unittest.TestCase):
             html.write_text(build_html(source, "colorset1", "Speculative decoding"), encoding="utf-8")
             svg.write_text(source.replace('viewBox="0 0 720 440"', 'viewBox="0 0 800 480"'), encoding="utf-8")
             report = root / "check.json"
-            result = subprocess.run([shutil.which("uv"), "run", "--script", str(HERE / "verify_speculative_decoding.py"), str(html), "--svg", str(svg),
+            result = subprocess.run([*verifier(), str(html), "--svg", str(svg),
                                      "--screenshot", str(root / "preview.png"), "--json-report", str(report)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertIn("htmlFinalViewBox", json.loads(report.read_text(encoding="utf-8"))["failedChecks"])
@@ -165,7 +172,7 @@ class SpeculativeDecodingTests(unittest.TestCase):
             html.write_text(build_html(source, "colorset1", "Speculative decoding"), encoding="utf-8")
             svg.write_text(source, encoding="utf-8")
             before = html.read_bytes()
-            result = subprocess.run([shutil.which("uv"), "run", "--script", str(HERE / "verify_speculative_decoding.py"), str(html), "--svg", str(svg),
+            result = subprocess.run([*verifier(), str(html), "--svg", str(svg),
                                      "--screenshot", str(html)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertEqual(html.read_bytes(), before)

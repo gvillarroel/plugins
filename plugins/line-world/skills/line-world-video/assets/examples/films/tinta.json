@@ -1,0 +1,24 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "locale": "es-ES",
+  "shots": [
+    {"title": "Baja", "ocean": {"density": "sparse", "cell": 3, "seed": 7}, "totalDuration": 4},
+    {"title": "Media", "ocean": {"density": "medium", "cell": 3, "seed": 7}, "totalDuration": 4},
+    {"title": "Alta", "ocean": {"density": "rich", "cell": 3, "seed": 7}, "totalDuration": 4},
+    {
+      "intent": "compare-categories",
+      "title": "Superficie media en rojo",
+      "unit": "%",
+      "focus": "Baja",
+      "colorset": "auto",
+      "totalDuration": 6,
+      "rows": [
+        {"category": "Baja", "value": 3.67},
+        {"category": "Media", "value": 5.52},
+        {"category": "Alta", "value": 8.99}
+      ]
+    }
+  ]
+}

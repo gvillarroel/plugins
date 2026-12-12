@@ -5,17 +5,15 @@
 # ///
 """Build aligned photographic focus plans and inspect actual parent-clock colors."""
 import argparse
-import functools
 import hashlib
 import io
 import json
 import math
 import subprocess
-import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from PIL import Image, ImageChops
-from inspect_focus import Quiet, browser_path
+from inspect_focus import browser_path
+from local_scene import open_local_scene
 
 
 def read(path):
@@ -79,14 +77,12 @@ def inspect(html, plan_path, output, screenshot=None, video=None, duration=None,
     from playwright.sync_api import sync_playwright
     html = html.resolve()
     report = {'ok': False, 'photos': [], 'issues': [], 'scope': 'Declared SVG photo pairs at sampled focus times; exact endpoint pixels, fixed bounds and repeated seek. Not speech or full-film certification.'}
-    server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(html.parent)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=browser_path(), headless=True)
             page = browser.new_page(viewport={'width': 1920, 'height': 1080}, device_scale_factor=1)
             errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
-            page.goto(f'http://127.0.0.1:{server.server_port}/{html.name}')
+            open_local_scene(page, html, errors)
             page.evaluate('''async()=>{await document.fonts.ready;if(window.ready)await window.ready;for(const t of Object.values(window.__timelines||{}))t?.pause?.(0);window.gsap?.ticker?.sleep?.();}''')
             embedded = page.evaluate('window.PHOTO_FOCUS_PLAN?.bindings')
             bindings = read(plan_path)['bindings'] if plan_path else embedded
@@ -153,7 +149,7 @@ def inspect(html, plan_path, output, screenshot=None, video=None, duration=None,
                 report['video'] = {'file': str(video), 'frames': frames, 'fps': fps, 'duration': frames / fps, 'audio': False, 'sha256': hashlib.sha256(video.read_bytes()).hexdigest()}
             report['issues'] += errors; browser.close(); report['ok'] = not report['issues']
     finally:
-        server.shutdown(); server.server_close(); save(output, report)
+        save(output, report)
     return report
 
 

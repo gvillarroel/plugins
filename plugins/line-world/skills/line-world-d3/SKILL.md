@@ -1,9 +1,21 @@
 ---
 name: line-world-d3
-description: Creates data-driven SVG charts, linked views and seeded geometric layouts specifically for Line World videos. Use inside the video plugin when D3 geometry must fit full-frame sections, share entity focus and follow the parent clock with sparse line styling.
+description: Creates synchronized D3 charts, linked SVG views and seeded geometric layouts for Line World videos. Use for animated comparisons, time series with targets, or editable portrait and landscape charts with colorset1 or colorset2, deterministic seeking and local MP4 export.
 ---
 
 # Line World D3
+
+For an animated trend against a target, start with the [editable example](assets/examples/video-threshold.json).
+Replace its fictional records and target with sourced data. Remove the example title unless requested.
+Leave `--colorset` unset or pass `auto` to `build`. Start with `colorset1` and
+automatically use `colorset2` if the trace, target and progress indicator require
+independent colors. Keep the chosen palette throughout the shot. A named
+colorset pins it. Inspect `paletteDecision` in the export receipt.
+For `colorset1` categories use red, then grays 900, 100, 800, 200, 700, 300,
+600, 400 and 500. Keep a contrasting edge behind pale lines on white.
+Preserve monotone scales for quantities and explicit roles for named marks.
+
+For an explainer combining a diagram and a chart, try the [ready shots](../line-world-video/assets/kits/README.md) first. The [film command](../line-world-video/references/pelicula-local.md) can derive a process, baseline and paired comparison from one table, or compare group rates and calculate their pooled rate. Use the same records throughout the film.
 
 For a rate, keep the two counts on the same row as its percentage. For a paired change, share the position scale across both endpoints and preserve identity, signed values and missing observations. Numeric elapsed time uses the source coordinate and its unit. [Input mapping and direction](../reference-motion/references/decidir-el-plano.md)
 
@@ -18,9 +30,11 @@ Create the data geometry for the film. Read the bundled
    For signed comparisons or dated observations, start with the bundled
    `uv run --script <skill-root>/scripts/video_chart.py --help`, then use its
    `build` and `export` commands with `uv run --script`, including help calls.
+   For revisions to a generated chart, edit its `data.json`, run `update --project <folder>`
+   and export again. Omit the `title` field unless the request calls for a heading.
    It reflows labels and marks for portrait and landscape. Supply the records
    and units, then export at the actual viewing dimensions. For example, use
-   `--width 390 --height 844` for a portrait clip. Dated observations preserve
+   `--width 1080 --height 1920` for a portrait clip. Dated observations preserve
    elapsed calendar time and explicit gaps. See the [input formats and export commands](references/producer-workflows.md).
 3. Author the chart as a semantic SVG group in the parent composition, or as an
    editable standalone SVG/HTML with native bounds and focus ports. Use thin
@@ -38,7 +52,7 @@ Create the data geometry for the film. Read the bundled
    Let the parent own reveal, camera,
    duration, pause and seeking. When the parent is unavailable, provide a small
    local preview with transport controls outside the SVG.
-6. Inspect rendered bounds, pairwise labels and repeatable seeking. Export the
+6. Inspect rendered bounds, spacing between labels and marks, and repeatable seeking. Export the
    settled geometry and a receipt with data, units, palette and producer version.
 
 The copied [producer workflows](references/producer-workflows.md) and their

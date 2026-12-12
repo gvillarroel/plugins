@@ -36,6 +36,11 @@ class Captions(unittest.TestCase):
             code,report=compare(script)
             self.assertEqual((code,report["streamIndex"],report["authoredSrt"]["ok"]),(0,2,True))
             self.assertEqual([s["default"] for s in report["candidateStreams"]],[False,True])
+            alternate=extract(movie,"spa",stream_index=1)
+            self.assertFalse(alternate["default"])
+            self.assertIn("Calló el oro.",alternate["cues"][0]["text"])
+            with self.assertRaisesRegex(ValueError,"stream 0"):
+                extract(movie,"spa",stream_index=0)
             for wrong in (script.replace("123","124"), script.replace("111","110"),
                           script.replace("oro.\nSubió","oro. Subió"), script.replace("TLT","oro"),
                           script+"\n2\n00:00:01,200 --> 00:00:01,450\nFalta.\n"):
@@ -61,6 +66,42 @@ class Captions(unittest.TestCase):
         self.assertFalse(report["clockMatches"])
         self.assertEqual(report["issues"][0]["code"],"phrase-clock")
         self.assertFalse(compare_speech(rows,[{"id":"bonos","sentences":[]}],1000)["available"])
+
+    def test_cue_with_two_partial_phrases_must_reach_both_recordings(self):
+        scene={"id":"precio","sentences":[
+            {"text":"Sube ahora.","absolute_start_sample":0,"absolute_end_sample":1000},
+            {"text":"Baja luego.","absolute_start_sample":4000,"absolute_end_sample":5000}]}
+        def check(start,end):
+            rows=[{"text":"Sube","startMs":0,"endMs":300},
+                  {"text":"ahora. Baja","startMs":start,"endMs":end},
+                  {"text":"luego.","startMs":4800,"endMs":5000}]
+            return compare_speech(rows,[scene],1000)
+        self.assertTrue(check(800,4200)["ok"])
+        self.assertTrue(check(1050,3950)["ok"])  # Within the measured boundary tolerance.
+        for interval in ((1250,3700),(300,600),(4300,4600)):
+            with self.subTest(interval=interval):
+                report=check(*interval)
+                self.assertTrue(report["textMatches"])
+                self.assertFalse(report["clockMatches"])
+                self.assertEqual([(i["code"],i["cue"]) for i in report["issues"]],[("phrase-clock",2)])
+
+    def test_han_text_can_wrap_without_changing_verbatim_numbers(self):
+        scene={"id":"rate","sentences":[
+            {"text":"价格下降了−2.50%。","absolute_start_sample":0,"absolute_end_sample":2000}]}
+        rows=[{"text":"价格","startMs":0,"endMs":900},
+              {"text":"下降\n了-2.50%","startMs":900,"endMs":2000}]
+        self.assertTrue(compare_speech(rows,[scene],1000)["ok"])
+        for wrong in ("下降了+2.50%","下降了-25.0%","上涨了-2.50%"):
+            self.assertFalse(compare_speech([rows[0],{**rows[1],"text":wrong}],[scene],1000)["textMatches"])
+
+    def test_missing_block_separator_or_invisible_cue_is_rejected(self):
+        stamp="00:00:00,000 --> 00:00:00,900"
+        with self.assertRaisesRegex(ValueError,"separator"):
+            parse_srt(f"1\n{stamp}\nUno.\n2\n00:00:00,900 --> 00:00:02,000\nDos.")
+        for invisible in ("<i> </i>","&nbsp;"):
+            with self.assertRaisesRegex(ValueError,"needs text"):
+                parse_srt(f"1\n{stamp}\n{invisible}")
+        self.assertEqual(len(parse_srt(f"1\n{stamp}\nUno.\n \n \n2\n00:00:00,900 --> 00:00:02,000\nDos.")),2)
 
     def test_srt_preserves_breaks_unicode_and_time(self):
         text="\ufeff1\r\n00:59:59,999 --> 01:00:01,100\r\nDiez & oro\r\n<i>−23 pb</i>\r\n"

@@ -263,7 +263,7 @@
       name: "basic-red-neutral-style",
       allowed: ["#000000", "#1c1c1c", "#333e48", "#363636", "#4f4f4f", "#696969", "#6d1222", "#828282", "#9c9c9c", "#9e1b32", "#b5b5b5", "#cfcfcf", "#e7e7e7", "#e8002a", "#f7f7f7", "#ffccd5", "#ffffff"],
       roles: {"background": "#f7f7f7", "surface": "#ffffff", "ink": "#333e48", "inkDark": "#1c1c1c", "primary": "#9e1b32", "primaryDark": "#6d1222", "accent": "#e8002a", "accentSoft": "#ffffff", "muted": "#828282", "line": "#cfcfcf", "quiet": "#e7e7e7", "secondaryHighlight": "#696969"},
-      sequence: ["#9e1b32", "#b5b5b5", "#e7e7e7", "#9c9c9c", "#cfcfcf", "#828282", "#f7f7f7", "#ffffff", "#696969", "#6d1222", "#e8002a", "#4f4f4f", "#363636", "#333e48", "#1c1c1c", "#000000"]
+      sequence: ["#9e1b32", "#1c1c1c", "#e7e7e7", "#363636", "#cfcfcf", "#4f4f4f", "#b5b5b5", "#696969", "#9c9c9c", "#828282", "#f7f7f7", "#ffffff", "#6d1222", "#e8002a", "#333e48", "#000000"]
     },
     colorset2: {
       name: "full-color-style",

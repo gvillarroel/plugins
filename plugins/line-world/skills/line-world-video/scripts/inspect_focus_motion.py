@@ -5,18 +5,16 @@
 # ///
 """Verify visible target motion during focus holds longer than two seconds."""
 import argparse
-import functools
 import hashlib
 import io
 import json
 import math
 import subprocess
-import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from PIL import Image, ImageChops, ImageFilter
 from playwright.sync_api import sync_playwright
 from inspect_focus import Quiet, browser_path
+from local_scene import open_local_scene
 
 SKILL = Path(__file__).resolve().parent.parent
 
@@ -48,15 +46,13 @@ def inspect(html, output, screenshot, plan=None, video=None, fps=30, duration=No
     for path in [output, screenshot, *([video] if video else [])]:
         if path.resolve().is_relative_to(SKILL): raise ValueError('Keep task outputs outside the loaded skill.')
         path.parent.mkdir(parents=True, exist_ok=True)
-    server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(html.parent.resolve())))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
     report = {'ok': False, 'windows': [], 'issues': [], 'browserErrors': [], 'scope': 'Samples actual target pixels with the guide hidden for motion proof. Checks stable geometry/text and repeat seeking. This is not independent audio or semantic validation.'}
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=browser_path(), headless=True)
             page = browser.new_page(viewport={'width': 1920, 'height': 1080}, device_scale_factor=1)
             page.on('pageerror', lambda e: report['browserErrors'].append(str(e)))
-            page.goto(f'http://127.0.0.1:{server.server_port}/{html.name}')
+            open_local_scene(page, html, report['browserErrors'])
             page.evaluate('''async()=>{await document.fonts.ready;if(window.ready)await window.ready;for(const timeline of Object.values(window.__timelines||{}))timeline?.pause?.(0);window.gsap?.ticker?.sleep?.();}''')
             windows = json.loads(plan.read_text(encoding='utf-8-sig'))['windows'] if plan else page.evaluate('window.FOCUS_PLAN?.windows')
             if not windows: raise ValueError('Provide a focus-window plan, including every chart/diagram hold.')
@@ -123,8 +119,8 @@ def inspect(html, output, screenshot, plan=None, video=None, fps=30, duration=No
                     if process.poll() is None: process.terminate(); process.wait()
                 report['video'] = {'path': str(video), 'frames': round(seconds * fps), 'fps': fps, 'duration': seconds, 'sha256': hashlib.sha256(video.read_bytes()).hexdigest(), 'audio': False}
             browser.close()
+            report['ok'] = report['ok'] and not report['browserErrors']
     except Exception as error: report['ok'] = False; report['browserErrors'].append(str(error))
-    finally: server.shutdown(); server.server_close()
     output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8'); return report
 
 

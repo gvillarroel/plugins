@@ -53,6 +53,36 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual({s['codec_type'] for s in probe(self.output)['streams']}, {'audio', 'video'})
         self.assertEqual([s['voiceSamples'] for s in result['scenes']], [RATE, RATE])
 
+    def test_discarded_audio_cannot_extend_a_join_or_shift_the_first_frame(self):
+        clip = self.root / self.value['scenes'][0]['clip']
+        subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', str(self.base / 'first.mp4'),
+                        '-f', 'lavfi', '-i', 'sine=f=250:r=44100:d=1.5', '-map', '1:a', '-map', '0:v',
+                        '-c:v', 'copy', '-c:a', 'aac', str(clip)], check=True)
+        result = assemble(self.request, self.root / 'review #2' / 'film.mp4', self.report)
+        self.assertEqual(result['clock']['videoSeconds'], 2)
+        self.assertEqual(result['clock']['audioSeconds'], 2)
+        self.assertLess(result['clock']['maxFrameDriftMs'], .01)
+
+    def test_fractional_audio_boundaries_use_the_cumulative_clock(self):
+        self.value['fps'] = 24
+        for scene in self.value['scenes']:
+            subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=24',
+                            '-frames:v', '25', '-c:v', 'libx264', str(self.root / scene['clip'])], check=True)
+        save(self.request, self.value)
+        result = assemble(self.request, self.output, self.report)
+        self.assertEqual(sum(s['voiceSamples'] + s['paddingSamples'] for s in result['scenes']), 50 * RATE // 24)
+
+    def test_final_hold_rounds_up_to_cover_the_last_sample(self):
+        self.value['fps'] = 25
+        for scene in self.value['scenes']:
+            subprocess.run(['ffmpeg', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=25:d=1',
+                            '-c:v', 'libx264', str(self.root / scene['clip'])], check=True)
+        save(self.request, self.value)
+        self.write_voice(.25)
+        result = assemble(self.request, self.output, self.report)
+        self.assertEqual(result['scenes'][-1]['extraFinalHoldFrames'], 7)
+        self.assertEqual(result['frames'], 57)
+
     def test_unchanged_output_reuses_without_media_commands(self):
         first = assemble(self.request, self.output, self.report)
         with patch('project_delivery.run', side_effect=AssertionError('Cached bytes should not be decoded again.')):

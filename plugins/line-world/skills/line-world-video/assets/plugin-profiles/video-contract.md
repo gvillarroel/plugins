@@ -70,16 +70,16 @@ Use `data-lw-align="preserve"` for deliberately aligned objects. The theme audit
 flags incorrect icon ink, content off-center by more than two CSS pixels and
 content overflow. Verify selected and inactive states at playback size.
 
-- Default to exact colorset1 with primary red first, light/medium grays second
-  and black last. Use the bundled video palette sequence, not a general
-  producer's black-second order. Keep white `#ffffff` for normal surfaces.
+- Start with colorset1. In D3 and Three.js, assign independent categories
+  to primary red, then grays 900, 100, 800, 200, 700, 300, 600, 400, 500.
+  Keep white `#ffffff` for normal surfaces and reserve black for last.
 - Use `assets/palettes/video-colors.json` for the video sequence and text
   choices. `colorsets.json` retains the unchanged base token contract.
-- Use dark gray `#696969` for the second highlighted comparison series or bar.
+- Use dark gray `#696969` for the named secondary highlight.
   Keep pale grays for quiet quantitative areas and inactive category fills. Keep
   charcoal `#333e48` for readable text, icons and fine structural outlines.
-  Reserve near-black/black for a concrete last contrast or notation need;
-  avoid large black blocks. Preserve quantitative widths and areas.
+  Outside category encodings, reserve near-black and black for contrast
+  or notation. Avoid large black blocks. Preserve quantitative widths and areas.
 - Use red `#9e1b32` as a filled small object, selected label, small accent or guiding
   point. Avoid filling large panels red merely to create energy.
 - Keep the guide exactly primary red `#9e1b32`, never accent `#e8002a`.

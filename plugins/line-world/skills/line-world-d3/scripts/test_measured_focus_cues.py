@@ -28,6 +28,26 @@ def request(encoding):
 
 
 class MeasuredFocusCuesTest(unittest.TestCase):
+    def test_simple_comparison_preserves_raw_rows_and_binds_narration_in_the_output_clock(self):
+        rows=[dict(category="North",value="-123.456.789,25"),dict(category="West",value=None),
+              dict(category="East",value=0)]
+        cues=[dict(target="West",mention_s=.15,hold_s=.4,role="emphasis"),
+              dict(target="r1",mention_s=.75,hold_s=.7,role="emphasis"),
+              dict(target="r3",mention_s=1.67,hold_s=.53,role="emphasis")]
+        spec=dict(brief="Produce a D3 comparison with one marked absence",unit="USD",rows=rows,
+                  sourceLocale="es-ES",locale="en-US",width=320,height=568,fps=25,
+                  narration=dict(duration_s=2.2,cues=cues))
+        _, report=adapt(spec)
+        self.assertEqual(report["narration"]["status"],"bound")
+        self.assertEqual([cue["frame"] for cue in report["narration"]["cues"]],[4,19,42])
+        data=video_chart.check_data(report["d3_chart"])
+        self.assertEqual([item["sourceRow"] for item in data["records"]],rows)
+        self.assertEqual([item["value"] for item in data["records"]],[-123456789.25,None,0])
+        self.assertEqual([cue["target"] for cue in data["focusCues"]],["r2","r1","r3"])
+        self.assertEqual(video_chart.frame_count(data["duration"],report["narration"]["fps"]),55)
+        self.assertEqual(data["locale"],"en-US")
+        self.assertNotIn("title",data)
+
     def test_roles_targets_and_overlapping_times_keep_specialist_handoff(self):
         for change in ({"role":"result"}, {"target":"Unknown"}, {"pose":.5},
                        {"hold_s":2}, {"hold_s":.005}, {"hold_s":8}):

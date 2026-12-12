@@ -12,7 +12,12 @@ SKILL=Path(__file__).resolve().parent.parent
 class ThemeTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):
-  cls.pw=sync_playwright().start();paths=sorted((Path(os.environ.get('LOCALAPPDATA',''))/'ms-playwright').glob('chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe'),reverse=True);cls.browser=cls.pw.chromium.launch(executable_path=str(paths[0]) if paths else None,headless=True);cls.page=cls.browser.new_page(viewport={'width':1000,'height':600})
+  cls.pw=sync_playwright().start()
+  cache=Path(os.environ.get('LOCALAPPDATA',''))/'ms-playwright'
+  paths=sorted(cache.glob('chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe'),reverse=True)
+  executable=os.environ.get('LINE_WORLD_BROWSER') or (str(paths[0]) if paths else None)
+  cls.browser=cls.pw.chromium.launch(executable_path=executable,headless=True)
+  cls.page=cls.browser.new_page(viewport={'width':1000,'height':600})
  @classmethod
  def tearDownClass(cls):cls.browser.close();cls.pw.stop()
  def setUp(self):

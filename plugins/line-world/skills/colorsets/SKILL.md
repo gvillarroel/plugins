@@ -5,6 +5,12 @@ description: Apply the user's original colorset1 or colorset2 palette and Open S
 
 # Colorsets for HyperFrames
 
+For native [D3 charts](../line-world-d3/SKILL.md) and [Three.js shots](../line-world-threejs/SKILL.md), omit the colorset or use `--colorset auto`. Both start with `colorset1` and switch to `colorset2` when it distinguishes more simultaneous identities. Named colorsets pin the selection. Confirm the chosen palette in each receipt. The frame specification below applies to HyperFrames compositions.
+
+Assign independent `colorset1` categories in these producers to primary red,
+then grays 900, 100, 800, 200, 700, 300, 600, 400 and 500. Skip the canvas.
+Keep numeric ramps monotone and preserve named semantic colors.
+
 Apply the selected visual identity through HyperFrames' native design spec.
 Use the presets below to style the project. For a complete film, follow
 `line-world-video`. For a scene rendered with HyperFrames, use the

@@ -5,7 +5,7 @@
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", {willReadFrequently:true});
   let plan, media = {}, findings, checkText = false, labels = new Set(), occupied = [];
-  let keyLabels = new Set(), measured = {}, positions = {};
+  let keyLabels = new Set(), measured = {}, positions = {}, allLabels = false, trackAnchor = true;
   function criticalLabels(scene) {
     const p=scene.props;
     if(scene.artifact==="pivot-rotation") return [p.radius.toLocaleString("es-ES",{maximumSignificantDigits:15})+" "+p.unit];
@@ -54,17 +54,17 @@
           const a=x-m.actualBoundingBoxLeft*scale, b=x+m.actualBoundingBoxRight*scale;
           const top=y-m.actualBoundingBoxAscent, bottom=y+m.actualBoundingBoxDescent, t=this.getTransform();
           const points=[[a,top],[b,top],[a,bottom],[b,bottom]].map(([px,py])=>t.transformPoint({x:px,y:py}));
-          if(labels.has(String(label))) positions[label]=points.map(p=>[p.x,p.y]);
+          if(allLabels || labels.has(String(label))) positions[label]=points.map(p=>[p.x,p.y]);
           if (points.some(p=>p.x< -2 || p.x>canvas.width+2 || p.y< -2 || p.y>canvas.height+2))
             findings.add("Texto fuera del encuadre: "+label);
-          if (keyLabels.has(String(label))) {
+          if (trackAnchor && keyLabels.has(String(label))) {
             const ys=points.map(p=>p.y), xs=points.map(p=>p.x);
             const height=Math.max(...ys)-Math.min(...ys);
             measured[label]={x:Math.min(...xs),y:Math.min(...ys),width:Math.max(...xs)-Math.min(...xs),height,
                              mobileInkHeight:height*Math.min(1,390/canvas.width)};
             if (measured[label].mobileInkHeight<7.8) findings.add("Texto clave demasiado pequeño a 390 px: "+label);
           }
-          if ((labels.has(String(label)) || keyLabels.has(String(label))) && style && /^#[0-9a-f]{6}$/i.test(style)) {
+          if ((allLabels || labels.has(String(label)) || keyLabels.has(String(label))) && style && /^#[0-9a-f]{6}$/i.test(style)) {
             const em=Number(this.font.match(/([\d.]+)px/)?.[1]) * Math.hypot(t.c,t.d);
             if(em < canvas.height/50) findings.add("Texto demasiado pequeño a tamaño de entrega: "+label);
             const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
@@ -122,11 +122,26 @@
   const startsAtZero=scene=>engine.diagrams.includes(scene.artifact) || hasFocusWindow(scene);
   const waitsForJoin=scene=>mediaOverlays.has(scene.artifact) || startsAtZero(scene);
   const timeOrigin=scene=>startsAtZero(scene)?0:lead;
+  // Audit the actual rendered rows, including each line of a video title.
+  function onTextLayout(source,rows) {
+    if(!source || source===rows.join("\n")) return;
+    const original=source.split("\n").filter(Boolean);
+    if(trackAnchor && original.length && original.every(line=>keyLabels.has(line))) {
+      original.forEach(line=>keyLabels.delete(line));
+      rows.filter(Boolean).forEach(line=>keyLabels.add(line));
+    }
+    rows.forEach(line=>labels.add(line));
+  }
   function paint(g, w, h, scene, time, deferLabels=false) {
     g.save();
     try {
+      // Two categories can have the same value. Measure the focus by row,
+      // so that the last matching number never replaces the anchor.
+      trackAnchor=scene.artifact!=="data-chart";
       g.fillStyle="#ffffff";g.fillRect(0,0,w,h);
       presets.drawArtifact(g,scene.artifact,time,scene.inputs,{width:w,height:h,mode:"solid",deferMediaLabels:deferLabels,
+        onTextLayout:checkText && g===ctx ? onTextLayout : undefined,
+        onChartRow:checkText && g===ctx ? focus=>{trackAnchor=focus;} : undefined,
         completeGuestNames:scene.artifact==="guest-grid" && scene.bridge>1});
     } finally {g.restore();}
   }
@@ -166,6 +181,8 @@
     labels=new Set();occupied=[];measured=Object.create(null);positions=Object.create(null);keyLabels=new Set();
     if (settled) {
       const scene=plan.scenes.find(s=>s.end>frame);
+      // A wrapped node's two painted lines still need size, overlap and contrast checks.
+      allLabels=scene.artifact==="staged-network" || scene.artifact==="data-chart";
       addLabels(scene.props);keyLabels=new Set(criticalLabels(scene));
       if(scene.video_assets?.length && scene.props.title)
         for(const line of scene.props.title.split("\n").filter(Boolean)) keyLabels.add(line);
@@ -202,6 +219,14 @@
   async function reading(index) {
     const scene=plan.scenes[index],begin=scene.start+scene.bridge, hold=begin+scene.reveal;
     const frames=[hold];
+    const path=scene.props.conceptPath;
+    if (path) {
+      for (const beat of path.beats) {
+        const arrival=begin+Math.round(beat.at*plan.fps);
+        if(arrival!==hold) frames.push(arrival);
+        if(beat.at>0) frames.push(arrival-Math.round(path.move*plan.fps/2));
+      }
+    }
     if(["chart-ring","rigid-rearrangement","pivot-rotation"].includes(scene.artifact) || (scene.artifact==="data-chart" && scene.props.focusHold>0))
       for(let i=0;i<8;i++)frames.push(begin+Math.floor(i*scene.reveal/8));
     if(scene.video_assets?.length)

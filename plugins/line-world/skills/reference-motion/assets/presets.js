@@ -88,7 +88,9 @@
   }
   function drawArtifact(ctx,id,time,props=defaults(id),options={}) {
     const w=options.width ?? ctx.canvas.width, h=options.height ?? ctx.canvas.height;
-    const parameters=resolveProps(props);
+    // Network nodes contain no media tokens. Keep their identity across
+    // frames so that measured line breaks can be reused on every seek.
+    const parameters=id==="staged-network" ? props : resolveProps(props);
     const underlay={"speaker-id":"@host","chart-focus":"@schedule","question-card":"@station-detail","orbital-caption":"@network"}[id];
     ctx.save();
     try {

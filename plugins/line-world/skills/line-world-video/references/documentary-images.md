@@ -3,6 +3,7 @@
 ## Contents
 
 - [Select and verify](#select-and-verify)
+- [One-bit artwork](#one-bit-artwork)
 - [Prepare once](#prepare-once)
 - [Place and inspect](#place-and-inspect)
 
@@ -41,6 +42,43 @@ search returns one.
    Obra Dinn can guide the monochrome dither texture; keep the real source's
    silhouette, fan, ports and other identifying features. Never generate a
    substitute documentary object or use a filter to invent missing evidence.
+
+## One-bit artwork
+
+Default to primary colorset1 red `#9e1b32` on white for one-ink layers.
+For a still layer, run the bundled renderer from the video skill directory.
+Choose a new output folder in the project. Use Python 3.11+ with NumPy,
+Pillow and Playwright, or replace `python` with `uv run --script` to
+resolve the declared dependencies.
+
+```sh
+python scripts/one_bit_layer.py --scene gioconda --scope intro --output out/portrait
+python scripts/one_bit_layer.py --scene sea --scope scene --target harbor --output out/sea
+python scripts/one_bit_layer.py --source beacon.png --scope element --target beacon --output out/beacon
+```
+
+The sea is procedural. The bundled portrait is an AI-generated interpretation
+of La Gioconda. For documentary identity or the original painting, use a
+verified source and the cached `one-bit` treatment below. Place a scene
+background behind native content. An element is transparent by default.
+Inspect `preview.png` on its intended backing. Preserve the credit, pixel
+grid, aspect ratio and clean text area. Keep captions separate.
+
+For an HTML composition, copy the [clock helper](../assets/vendor/photo-onebit/one-bit-layer.mjs)
+and the generated `layer.png` and `layer.json` into the project. Load the
+manifest as `meta`. Mount into a dedicated positioned slot before capture.
+
+```js
+import { mountOneBit } from "./one-bit-layer.mjs";
+const art = await mountOneBit(slot, { src: "./portrait/layer.png", meta, start, end });
+// Inside the parent's renderAt(seconds), on every seek:
+art.seek({ scene: activeSceneId, seconds });
+```
+
+Match `scene` to the manifest target (default `intro` for the opening).
+For a single object, pass `element: activeElementId` instead. Use the parent's
+start and end times in seconds. Check the last visible frame, the cut at
+`end` and a backward seek. Call `art.dispose()` on teardown.
 
 ## Prepare once
 

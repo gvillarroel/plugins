@@ -11,6 +11,30 @@ from check_narrated_export import audio_agreement
 
 
 class AudioChannels(unittest.TestCase):
+    def test_silent_intro_accepts_aac_residue_but_rejects_early_audio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            master, movie = root / "master.wav", root / "voice.m4a"
+            rate, start = 48000, 38400
+            t = (np.arange(2*start)-start)/rate
+            voice = .2*np.sin(2*np.pi*432*t)*np.clip(t/.02, 0, 1)
+            with wave.open(str(master), "wb") as wav:
+                wav.setparams((1, 2, rate, 0, "NONE", ""))
+                wav.writeframes(np.rint(voice*32767).astype("<i2").tobytes())
+            scenes = [{"id":"intro", "voice":{"end_sample":start}},
+                      {"id":"voice", "voice":{"end_sample":2*start}}]
+            def encode(filters):
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(master), *filters,
+                                "-c:a", "aac", "-b:a", "144k", str(movie)], check=True)
+                return audio_agreement(master, movie, scenes, rate)
+            clean = encode([])
+            self.assertTrue(clean[0]["silent"])
+            self.assertTrue(all(s["ok"] for s in clean), clean)
+            self.assertTrue(compare(master, movie, scenes, rate, 1)["ok"])
+            early = encode(["-af", "atrim=start_sample=4800,asetpts=PTS-STARTPTS,apad=pad_len=4800"])
+            self.assertFalse(early[0]["ok"])
+            self.assertFalse(compare(master, movie, scenes, rate, 1)["ok"])
+
     def test_lossless_master_preserves_an_odd_sample_count_and_stereo(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

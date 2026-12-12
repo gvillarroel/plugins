@@ -48,22 +48,49 @@
     g.fillStyle = fill;
     g.fillText(value, x, y);
   }
-  function fieldPacking(g, p, labels, c) {
+  // These figures reflow in a 360-unit column on square and portrait canvases.
+  // Balance two lines by measured width so a long title keeps its emphasis.
+  function columnHeading(g, text, c) {
+    if (!text) return 14;
+    g.font = "650 22px " + fonts.get(g);
+    const words = text.trim().split(/\s+/);
+    let lines = [text], width = g.measureText(text).width;
+    if (width > 320 || text.includes("\n")) {
+      for (let cut = 1; cut < words.length; ++cut) {
+        const pair = [words.slice(0,cut).join(" "), words.slice(cut).join(" ")];
+        const longest = Math.max(...pair.map(v => g.measureText(v).width));
+        if (longest < width) { lines = pair; width = longest; }
+      }
+    }
+    const size = Math.min(22, 22 * 320 / width);
+    lines.forEach((v,i) => label(g,v,20,30+i*26,size,c.ink,"left",320,650));
+    return 51 + (lines.length-1)*26;
+  }
+  function fieldPacking(g, p, labels, c, props, column) {
     const split = ramp(p, .17, .33);
-    const x = mix(218, 50, split);
-    const y = mix(105, 100, split);
-    const w = mix(524, 379, split);
-    const h = mix(308, 265, split);
-    const previewX = mix(996, 515, split);
-    const previewY = 100;
+    // Keep the 16-byte grid at its original pitch and flow it below the fields.
+    const height = column*440/360;
+    if (column) g.scale(360/440,360/440);
+    const w = column ? 389 : mix(524, 379, split);
+    const h = column ? Math.min(250,height*.39) : mix(308, 265, split);
+    const margin = column ? Math.max(20,(height-654)/4) : 0;
+    const x = column ? 25 : mix(218, 50, split);
+    const y = column ? mix((height-h)/2,margin,split) : mix(105, 100, split);
+    const previewW = 389;
+    const previewH = column ? Math.min(218,height*.30) : 218;
+    const previewX = column ? 25 : mix(996, 515, split);
+    // Bring the grid and output in together from below the moving field list.
+    const entry = (height-h+previewH+89)/2 * (1-split);
+    const previewY = column ? height-previewH-margin+entry : 100;
+    const gridY = column ? (h+height-previewH-69)/2+entry : 348;
     const colors = [c.accent, c.neutral, c.ink, c.muted];
     const fields = [
       { first: 0, count: 12 }, { first: 12, count: 4 },
       { first: 16, count: 12 }, { first: 32, count: 12 },
     ];
-    function fieldY(i) { return y + 72 + i * (h - 107) / 3; }
+    function fieldY(i) { return column ? y+(i+.5)*h/4 : y + 72 + i * (h - 107) / 3; }
     function cell(index) {
-      return [previewX + 2 + (index % 16) * 24.3, 348 + Math.floor(index / 16) * 24.3];
+      return [previewX + 2 + (index % 16) * 24.3, gridY + Math.floor(index / 16) * 24.3];
     }
 
     // Field identity is stationary in the left panel while its byte copies leave.
@@ -77,15 +104,14 @@
         g.rect(x+19,fy-21,(w-38)*arrive,48);
         g.clip();
       }
-      label(g, labels[i], x + 30, fy, 27, c.ink, "left", w - 118, 550);
-      if (i < 3) line(g, x + 30, fy + 24, x + w - 30, fy + 24, c.line, 1);
+      label(g, labels[i], x + 30, fy, column ? 23 : 27, c.ink, "left", w - 118, 550);
+      const separator = fy+(column ? h/8 : 24);
+      if (i < 3) line(g, x + 30, separator, x + w - 30, separator, c.line, 1);
       box(g, x + w - 56, fy - 7, 14, 14, colors[i], 2);
       g.restore();
     }
     if (split <= 0) return;
 
-    const previewW = 389;
-    const previewH = 218;
     box(g, previewX, previewY, previewW, previewH, c.ink, 9);
     for (let i = 0; i < 48; i++) {
       const [cx, cy] = cell(i);
@@ -103,9 +129,13 @@
         const [cx, cy] = cell(first + i);
         const tx = cx + 10;
         const ty = cy + 10;
-        // A low control point makes bytes fall first and then settle horizontally.
-        const bx = (1-u)*(1-u)*sourceX + 2*(1-u)*u*(sourceX+10) + u*u*tx;
-        const by = (1-u)*(1-u)*sourceY + 2*(1-u)*u*(ty+8) + u*u*ty;
+        // In a column use the outside margin to clear every other field marker.
+        const bx = column
+          ? mix(mix(sourceX,x+w+8,ramp(u,0,.22)),tx,ramp(u,.65,1))
+          : (1-u)*(1-u)*sourceX + 2*(1-u)*u*(sourceX+10) + u*u*tx;
+        const by = column
+          ? mix(sourceY,ty,ramp(u,.12,.83))
+          : (1-u)*(1-u)*sourceY + 2*(1-u)*u*(ty+8) + u*u*ty;
         const size = mix(8, 20, u);
         flights.push({bx, by, size, paint:colors[field]});
       }
@@ -130,52 +160,60 @@
     }
   }
 
-  function layerPreview(g, p, labels, c) {
+  function layerPreview(g, p, labels, c, props, column) {
     const reframe = ramp(p, .04, .22);
-    const stackX = mix(287, 82, reframe);
-    const stackW = mix(385, 324, reframe);
-    const baseY = 355;
-    const ceiling = baseY - 18 - 39 - 4 * 49 * ramp(p, .22, .40);
-    const previewX = mix(990, 454, reframe);
-    const viewport = { x: previewX, y: 114, w: 439, h: 261 };
+    const stackX = column ? 20 : mix(287, 82, reframe);
+    const stackW = column ? 320 : mix(385, 324, reframe);
+    const pitch = column ? Math.min(46,column*.075) : 49;
+    const baseH = column ? pitch*1.2 : 73, chipH = column ? pitch-3 : 34;
+    const gap = column ? 12 : 18;
+    const viewportScale = column ? Math.min(320/439,(column-5*pitch-baseH-gap-52)/261) : 1;
+    const margin = (column-5*pitch-baseH-gap-261*viewportScale)/3;
+    const baseY = column ? mix(column/2,margin+5*pitch+gap,reframe) : 355;
+    const ceiling = baseY - gap - (column ? pitch : 39) - 4*pitch*ramp(p,.22,.40);
+    const previewX = column ? (360-439*viewportScale)/2 : mix(990, 454, reframe);
+    const previewY = column ? mix(column,column-margin-261*viewportScale,reframe) : 114;
+    const viewport = { x: previewX, y: previewY, w: 439, h: 261 };
     const starts = [.392,.454,.518,.582];
     const levels = starts.map(t => ramp(p, t, t+.072));
     const siding = ramp(p, .68, .75) * (1-ramp(p, .80, .89));
 
-    box(g, stackX, baseY, stackW, 73, c.quiet, 5);
-    label(g, "WebGPU", stackX+stackW/2, baseY + 37, 28, c.ink, "center", stackW - 30, 650);
-    box(g, stackX, baseY - 12, stackW, 9, c.accent, 2);
+    box(g, stackX, baseY, stackW, baseH, c.quiet, 5);
+    label(g, "WebGPU", stackX+stackW/2, baseY + (column ? baseH/2 : 37), column ? 18 : 28, c.ink, "center", stackW - 30, 650);
+    box(g, stackX, baseY - (column ? 9 : 12), stackW, column ? 6 : 9, c.accent, 2);
     const topLabels = ["Bucle", "Pases", "Shaders"];
     topLabels.forEach((v,i) => {
       const bw = (stackW - 8)/3;
       const chipX = stackX + i*(bw+4);
-      box(g,chipX,ceiling,bw,34,c.quiet,3);
-      label(g,v,chipX+bw/2,ceiling+17,17,c.ink,"center",bw-8,550);
+      box(g,chipX,ceiling,bw,chipH,c.quiet,3);
+      label(g,v,chipX+bw/2,ceiling+chipH/2,17,c.ink,"center",bw-8,550);
     });
     if (reframe <= 0) return;
 
     for (let i = 0; i < 4; i++) {
       if (levels[i] <= 0) continue;
       const reveal = levels[i];
-      const rowY = baseY - 18 - (i+1)*49;
+      const rowY = baseY - gap - (i+1)*pitch;
+      const rowH = column ? pitch-3 : 44;
+      const dy = column ? 0 : 6*(1-reveal);
       g.save();
       g.beginPath();
-      g.rect(stackX,rowY,stackW*reveal,45);
+      g.rect(stackX,rowY,stackW*reveal,rowH+1);
       g.clip();
       const isLead = i === 3;
       const fill = isLead ? c.accent : [c.neutral, c.quiet, c.neutral][i];
-      box(g, stackX, rowY + 6*(1-reveal), stackW, 44, fill, 3);
-      label(g, labels[i], stackX+18, rowY+22+6*(1-reveal), 23, isLead ? c.light : c.ink, "left", stackW-34, 550);
+      box(g, stackX, rowY+dy, stackW, rowH, fill, 3);
+      label(g, labels[i], stackX+18, rowY+rowH/2+dy, column ? 17 : 23, isLead ? c.light : c.ink, "left", stackW-34, 550);
       g.restore();
     }
     if (siding > 0) {
       g.save();
-      const y = baseY - 18 - 4*49;
+      const y = baseY-gap-4*pitch, coverH = 4*pitch-2;
       g.beginPath();
-      g.rect(stackX, y, stackW*siding, 194);
+      g.rect(stackX, y, stackW*siding, coverH);
       g.clip();
-      box(g,stackX,y,stackW,194,c.ink,3);
-      label(g,"Motor",stackX+stackW/2,y+97,32,c.light,"center",stackW-40,600);
+      box(g,stackX,y,stackW,coverH,c.ink,3);
+      label(g,"Motor",stackX+stackW/2,y+coverH/2,column ? 21 : 32,c.light,"center",stackW-40,600);
       g.restore();
     }
 
@@ -183,6 +221,7 @@
     const {x,y,w,h} = viewport;
     g.save();
     g.translate(x,y);
+    if (column) g.scale(viewportScale,viewportScale);
     g.beginPath();
     g.roundRect(0,0,w,h,9);
     g.clip();
@@ -239,8 +278,7 @@
 
   }
   // Front, side and top use the same projected axes as the receiving socket.
-  function slab(g, x, y, w, d, h, name, selected, c) {
-    const slope = .34;
+  function slab(g, x, y, w, d, h, name, selected, c, slope) {
     const a = [x, y], b = [x+w, y+w*slope], e = [x+d, y-d*.5], f = [b[0]+d, b[1]-d*.5];
     const down = v => [v[0], v[1]+h];
     poly(g, [a,b,down(b),down(a)], selected ? c.accent : c.quiet);
@@ -253,38 +291,77 @@
     g.restore();
   }
 
-  function isometricLayers(g, p, labels, c) {
-    const layout = ramp(p,.09,.37);
-    const x = mix(368,128,layout);
-    const y = 301;
-    const step = 47;
+  function isometricLayers(g, p, labels, c, props, column) {
+    const shift = ramp(p,.09,.37);
+    const x = column ? mix(105,18,shift) : mix(354,112,shift);
+    const y = column ? column*.56 : 301, step = column ? Math.min(54,column*.095) : 47;
+    const w = column ? 124 : 184, d = column ? 26 : 68, h = step-1;
+    const targetX = column ? 180 : 576, targetY = column ? column*.65 : 340;
+    // A shallower projection keeps neighboring label bounds distinct in a square.
+    const slope = column ? Math.min(.28,(step-20)/105) : .34;
     const floor = ramp(p,.17,.37);
     if (floor > 0) {
+      // Construct the well around the resting slab's exact footprint.
       g.save();
-      g.translate(703,399);
+      g.translate(targetX+(w+d)/2,targetY+h+(slope*w-.5*d)/2);
       g.scale(floor,floor);
-      const outline = [[-155,-13],[-59,-61],[158,12],[62,60]];
-      poly(g,outline,c.muted);
-      poly(g,outline.map(([a,b])=>[a*.96,b*.94]),c.paper);
-      poly(g,[[-115,-12],[-57,-41],[113,16],[55,44]],c.quiet);
+      function rim(pad, color) {
+        const a = w/2+pad, b = d/2+pad;
+        const project = (u,v) => [u+v,slope*u-.5*v];
+        poly(g,[project(-a,-b),project(-a,b),project(a,b),project(a,-b)],color);
+      }
+      rim(column ? 9 : 15,c.muted);
+      rim(column ? 6 : 11,c.paper);
+      rim(0,c.quiet);
       g.restore();
     }
     for (let i=0; i<labels.length-1; i++) {
-      slab(g,x,y-i*step,156,61,step-1,labels[i],false,c);
+      slab(g,x,y-i*step,w,d,h,labels[i],false,c,slope);
     }
     const travel = ramp(p,.39,.82);
-    const lift = 56*Math.sin(Math.PI*travel);
+    const lift = (column ? 24 : 56)*Math.sin(Math.PI*travel);
     const activeY = y - (labels.length - 1)*step;
-    slab(g,mix(x,590,travel),mix(activeY,340,travel)-lift,
-      mix(156,179,travel),mix(61,67,travel),step-1,labels.at(-1),true,c);
+    // Slide clear of the other faces before descending in the narrow lane.
+    slab(g,mix(x,targetX,column ? ramp(travel,0,.53) : travel),
+      mix(activeY,targetY,column ? ramp(travel,.49,1) : travel)-lift,
+      w,d,h,labels.at(-1),true,c,slope);
   }
 
-  function moduleTransfer(g, p, labels, c, props) {
+  // Split only at a word boundary and only when it buys legibility. Keep
+  // both lines at the same size and leave the row's baseline fixed.
+  function columnLabel(g, text, x, y, width, size, ink, align="left", weight=500) {
+    g.font = weight + " " + size + "px " + fonts.get(g);
+    const measure = value => g.measureText(value).width;
+    const full = measure(text);
+    let best = full, parts;
+    if (full>width*1.1 && full<=width*4) {
+      for (const match of text.matchAll(/\s+/g)) {
+        const left = text.slice(0,match.index), right = text.slice(match.index+match[0].length);
+        if (!left || !right) continue;
+        const span = Math.max(measure(left),measure(right));
+        if (span<best) { best=span; parts=[left,right]; }
+      }
+    }
+    if (!parts || best>full*.90) return label(g,text,x,y,size,ink,align,width,weight);
+    const em = Math.min(size,size*width/best);
+    parts.forEach((part,i)=>label(g,part,x,y+(i-.5)*em*1.1,em,ink,align,width,weight));
+  }
+
+  function moduleTransfer(g, p, labels, c, props, column) {
     const focus = props.highlightIndex ?? 1;
-    const left = 48, top = 82, rowX = 521, rowY = 90, rowW = 358, rowH = 48, gap = 17;
-    box(g,left,top,421,364,c.quiet,9);
-    box(g,left+3,top+3,415,358,c.paper,7);
-    const route = ramp(p,.16,.52);
+    const left = column ? 19 : 48, top = column ? column*.06 : 75;
+    const rowX = column ? 193 : 532, rowY = top+(column ? 7 : 17);
+    const rowW = column ? 140 : 380, rowH = column ? Math.min(51,column*.078) : 56;
+    const gap = column ? Math.min(13,column*.016) : 16;
+    const frameW = column ? rowW+14 : 414, frameH = column ? 5*rowH+4*gap+14 : 378;
+    const dock = column ? mix(frameH,rowH+14,ramp(p,.52,.65)) : frameH;
+    box(g,left,top,frameW,dock,c.line,9);
+    box(g,left+2,top+2,frameW-4,dock-4,c.paper,7);
+    // Leave through the selected row's own slot before travelling up.
+    // A diagonal path masks the remaining inventory, especially from row 5.
+    const travel = column ? rowX-left-7 : 467;
+    const bend = focus ? .16+.36*travel/(travel+focus*(rowH+gap)) : .52;
+    const slide = ramp(p,.16,bend), rise = focus ? ramp(p,bend,.52) : 1;
     for (let i=0; i<labels.length; i++) {
       const y = rowY+i*(rowH+gap);
       if (i===focus) {
@@ -296,89 +373,110 @@
         g.restore();
       } else {
         box(g,rowX,y,rowW,rowH,c.quiet,4);
-        label(g,labels[i],rowX+18,y+rowH/2,24,c.ink,"left",rowW-40);
+        label(g,labels[i],rowX+(column ? 8 : 18),y+rowH/2,column ? 17 : 26,c.ink,"left",rowW-(column ? 16 : 40));
       }
     }
-    const x = mix(rowX,left+16,route), y = mix(rowY+focus*(rowH+gap),top+17,route);
+    const x = mix(rowX,left+(column ? 7 : 17),slide), y = mix(rowY+focus*(rowH+gap),rowY,rise);
     box(g,x,y,rowW,rowH,c.accent,4);
-    label(g,labels[focus],x+18,y+rowH/2,24,c.paper,"left",rowW-40,600);
+    label(g,labels[focus],x+(column ? 8 : 18),y+rowH/2,column ? 17 : 26,c.paper,"left",rowW-(column ? 16 : 40),600);
     // Two columns are dependent on the arrival of the selected module.
     const columns = [
-      {title:"Entradas", x:left+20, items:props.inputs ?? ["root","tamaño","objetivo"], start:.55},
-      {title:"Salidas", x:left+218, items:props.outputs ?? ["vista","proyección"], start:.71}
+      {title:"Entradas", x:left+(column ? 2 : 20), items:props.inputs ?? ["root","tamaño","objetivo"], start:.55},
+      {title:"Salidas", x:left+(column ? 174 : 218), items:props.outputs ?? ["vista","proyección"], start:.71}
     ];
     for (const col of columns) {
       const open = ramp(p,col.start,col.start+.16);
       if (!open) continue;
-      label(g,col.title,col.x,top+109,22,c.muted,"left",157,600);
+      const caption = column ? top+frameH+(column-top-frameH)*.22 : top+117;
+      const rule = caption+(column ? 17 : 24), width = column ? 145 : 174;
+      if (column) {
+        const start = left+frameW/2, branch = top+frameH+7;
+        const end = col === columns[0] ? start : col.x+width/2;
+        line(g,start,top+dock,start,mix(top+dock,branch,open),c.line,2);
+        if (open === 1) {
+          line(g,start,branch,end,branch,c.line,2);
+          line(g,end,branch,end,caption-16,c.line,2);
+          dot(g,end,caption-16,3,c.accent);
+        }
+      }
+      label(g,col.title,col.x,caption,column ? 18 : 24,c.ink,"left",width,600);
+      line(g,col.x,rule,col.x+width*open,rule,c.line,2);
       col.items.forEach((item,i) => {
-        const by = top+155+i*42;
+        const by = column ? rule+(column-rule)*(i+.68)/3.35 : top+181+i*67;
         if (open < (i+.3)/col.items.length) return;
-        dot(g,col.x+5,by,4,c.accent);
-        label(g,item,col.x+18,by,20,c.ink,"left",155);
+        columnLabel(g,item,col.x,by,width,column ? 17 : 23,c.ink);
       });
     }
   }
 
-  function sharedHost(g, p, labels, c) {
-    const zoom = ramp(p,.26,.47);
-    const topology = ramp(p,.73,.96);
-    const centralWidth = mix(207,144,zoom);
-    const cx = 480, cy = mix(262,135,topology);
-    const cardW = mix(centralWidth,137,topology), cardH = mix(mix(230,168,zoom),59,topology);
-    const adapterW = 255, adapterH = mix(150,95,topology);
+  function sharedHost(g, p, labels, c, props, column) {
+    const zoom = ramp(p,.26,.47), topology = ramp(p,.73,.96);
+    const expand = ramp(topology,.64,1);
+    const cx = column ? 180 : 480, cy = column ? column*mix(.5,.24,topology) : mix(262,134,topology);
+    const cardW = column ? mix(mix(204,124,zoom),158,expand) : mix(292,242,zoom);
+    const cardH = column ? mix(mix(192,150,zoom),84,topology) : mix(mix(239,202,zoom),104,topology);
+    const adapterW = column ? mix(89,142,expand) : 246, adapterH = column ? 83 : mix(150,104,topology);
+    const adapterY = column ? column*mix(.5,.75,topology) : mix(262,376,topology);
     const top = cy-cardH/2;
-    const leftOpen = ramp(p,.27,.47), rightOpen = ramp(p,.48,.67);
-    const adapterY = mix(262,355,topology);
-    const centers = [mix(192,247,topology), mix(768,713,topology)];
+    // The two sockets are structural. Rendering sample API names here would
+    // assert the same implementation for every user-supplied pair of clients.
+    const ports = [0,1].map(i => ({
+      y:cy+(i ? (column ? 44 : 60) : 12)*(1-topology),
+      open:ramp(p,.07+.09*i,.16+.09*i)
+    }));
     function adapter(side, open) {
       if (!open) return;
       const s = side ? 1 : -1;
-      const center = centers[side];
+      const center = cx+s*(column ? mix(123,87,expand) : mix(309,226,topology));
       const innerX = center - s*adapterW/2;
-      const portX = cx + s*cardW/2;
-      const cable = ramp(open,0,.23);
-      const unfold = ramp(open,.23,1);
-      for (const offset of [-19,25]) {
-        const py = cy+offset*(1-topology);
-        const endX = mix(portX,mix(innerX,center,topology),cable);
-        const endY = mix(py,adapterY-adapterH/2,topology);
-        line(g,portX,py,endX,py,c.muted,2);
-        line(g,endX,py,endX,endY,c.muted,2);
+      const portX = cx+s*cardW/2;
+      const cable = ramp(open,0,.23), unfold = ramp(open,.23,1);
+      const endX = mix(portX,mix(innerX,center,topology),cable);
+      for (const {y} of ports) {
+        line(g,portX,y,endX,y,c.muted,3);
+        // Once the adapter drops below its port, keep the elbow attached
+        // throughout the descent. The card masks any interior segment.
+        const joinY = Math.max(y,adapterY-adapterH/2);
+        line(g,endX,y,endX,joinY,c.muted,3);
       }
       const width = adapterW*unfold;
-      if (width <= 0) return;
-      const mid = innerX + s*width/2;
-      box(g,mid-width/2,adapterY-adapterH/2,width,adapterH,c.quiet,6);
-      if (width>90) label(g,labels[side?2:0],mid,adapterY-mix(26,0,topology),27,c.ink,"center",width-18,600);
-      if (unfold>.65 && topology<.60) {
-        label(g,side?"useScene(…)":"web.host(…)",mid,adapterY+19,19,c.muted,"center",width-25);
+      box(g,innerX+(s<0?-width:0),adapterY-adapterH/2,width,adapterH,c.quiet,6);
+      if (unfold===1) {
+        columnLabel(g,labels[side?2:0],center,adapterY,adapterW-(column ? 10 : 32),column ? 17 : 27,c.ink,"center",600);
       }
     }
-    adapter(0,leftOpen);adapter(1,rightOpen);
-    box(g,cx-cardW/2,top,cardW,cardH,c.ink,7);
-    label(g,labels[1],cx,top+mix(30,cardH/2,topology),27,c.paper,"center",cardW-18,600);
-    const ports = ramp(p,.07,.25)*(1-topology);
-    if (ports > .03) {
-      g.save();
-      g.beginPath();g.rect(cx-cardW/2,top+51,cardW,Math.max(0,cardH-57));g.clip();
-      ["root","surface"].forEach((name,i) => {
-        const slot = i ? Math.min(1,Math.max(0,ports*2-1)) : Math.min(1,ports*2);
-        const y=cy+(i?25:-19);
-        if (slot>0) {
-          box(g,cx-(cardW-32)*slot/2,y-15,(cardW-32)*slot,30,c.accent,2);
-          if (slot>.75) label(g,name,cx,y,18,c.paper,"center",cardW-40,600);
+    adapter(0,ramp(p,.27,.47));
+    adapter(1,ramp(p,.48,.67));
+    box(g,cx-cardW/2,top,cardW,cardH,c.accent,7);
+    columnLabel(g,labels[1],cx,top+mix(column ? 37 : 47,cardH/2,ramp(topology,.33,1)),
+      column ? cardW-16 : 220,column ? 19 : 28,c.paper,"center",650);
+    for (const {y,open} of ports) {
+      const width = (cardW-48)*open*(1-ramp(topology,0,.32));
+      if (width>0) {
+        box(g,cx-width/2,y-11,width,22,c.paper,11);
+        if (width>48) {
+          dot(g,cx-width/2+12,y,5,c.accent);
+          dot(g,cx+width/2-12,y,5,c.accent);
         }
-      });
-      g.restore();
+      }
+      for (const s of [-1,1]) {
+        const x=cx+s*cardW/2;
+        dot(g,x,y,9*open,c.paper);
+        dot(g,x,y,5.5*open,c.ink);
+      }
     }
   }
-  function passStrip(g, p, labels, c) {
+  function passStrip(g, p, labels, c, props, column) {
     const x = 50, w = 860, top = 36, viewportH = 211;
     const lighting = ramp(p,.07,.17);
     const lamps = ramp(p,.17,.26);
     // The upper result holds its camera, even when attention moves down to the frame.
     g.save();
+    const previewScale = 320/860, previewY = column*.056;
+    if (column) {
+      g.translate(20-x*previewScale,previewY-top*previewScale);
+      g.scale(previewScale,previewScale);
+    }
     g.beginPath();
     g.roundRect(x,top,w,viewportH,7);
     g.clip();
@@ -425,6 +523,30 @@
     const progresses=stage.map(start=>ramp(p,start,start+.088));
     const submitted=ramp(p,.76,.84);
     const focused=submitted>0 ? -1 : stage.findLastIndex(start=>p>=start);
+    if (column) {
+      // Pair each pass with its own recording call in a single readable row.
+      const begin = previewY + viewportH*previewScale + column*.05;
+      const pitch = (column-begin-previewY)/6;
+      const names = ["Encoder",...labels,"Submit"];
+      const levels = [ramp(p,.25,.32),...progresses,submitted];
+      box(g,138,begin+pitch,202,4*pitch-4,c.quiet,5);
+      names.forEach((name,i) => {
+        const progress = levels[i], y = begin+i*pitch, mid = y+pitch/2-2;
+        const active = i === 5 || (i>0 && focused === i-1);
+        if (progress > 0) {
+          const ink = i===0 ? c.ink : active ? c.accent : c.neutral;
+          box(g,20,y,94*progress,pitch-4,ink,4);
+          if (progress>.97) label(g,name,67,mid,16,i===0 || active ? c.paper : c.ink,"center",86,600);
+        }
+        if (i===0 || i===5) return;
+        if (active) box(g,138,y,4,pitch-4,c.accent,2);
+        label(g,name+".record(frame)",149,mid,16,active ? c.accent : c.ink,"left",185,active ? 650 : 500);
+        const annotate = ramp(p,.79+(i-1)*.032,.85+(i-1)*.032);
+        if (annotate>0) line(g,137,mid,mix(137,116,annotate),mid,c.neutral,1.6);
+        if (annotate>.95) dot(g,116,mid,3,c.muted);
+      });
+      return;
+    }
     const stripY=263, stripH=40, startW=116, endW=120;
     const segmentW=(w-startW-endW-15)/4;
     const segmentXs=stage.map((_,i)=>x+startW+3+i*(segmentW+3));
@@ -479,7 +601,7 @@
       }
     }
   }
-  function importFootprint(g, p, labels, c, props = {}) {
+  function importFootprint(g, p, labels, c, props = {}, column) {
     // The source's light cells were counted in three individual frames. Shared
     // indices deliberately remain shared rather than partitioning the bundle.
     const data = props.footprint || {
@@ -494,70 +616,106 @@
     const selected = new Set(data.groups[take]);
     const counting = p >= 0.27, breakdown = p >= 0.44;
     const zoom = ramp(p, 0.255, 0.44);
-    const columns = Math.min(data.total, Math.ceil(Math.sqrt(data.total * 2.64)));
+    const columns = Math.min(data.total, Math.ceil(Math.sqrt(data.total * 1.75)));
     const rows = Math.ceil(data.total / columns);
-    const finalPitch = Math.min(624 / columns, 221 / rows, 82);
+    const gridX = column ? 20 : 48, gridY = column ? Math.max(45,column*.098) : 107;
+    const gridW = column ? 320 : 494, gridH = column ? Math.min(185,column*.29) : 273;
+    const finalPitch = Math.min(gridW / columns, gridH / rows, 110);
     const pitch = mix(174, finalPitch, zoom);
-    const finalX = 66 + (624 - finalPitch * columns) / 2;
-    const finalY = 64 + (221 - finalPitch * rows) / 2;
-    const originX = mix(111, finalX, zoom), originY = mix(100, finalY, zoom);
-    const gap = pitch * 0.145;
+    const gap = pitch * 0.13;
+    const originX = gridX + mix(6, (gridW - finalPitch * columns) / 2, zoom) + gap/2;
+    const originY = gridY + mix(6, (gridH - finalPitch * rows) / 2, zoom) + gap/2;
+    const memberships = new Uint8Array(data.total);
+    for (const group of data.groups) for (const cell of group) memberships[cell]++;
 
-    box(g, 48, 44, 864, 297, c.line, 10);
-    box(g, 50, 46, 860, 293, c.paper, 9);
+    label(g, data.total + ' ' + data.unit, gridX, column ? gridY/2+2 : 66, column ? 23 : 38, c.ink, 'left', gridW, 650);
     g.save();
-    g.beginPath(); g.rect(63, 60, 628, breakdown ? 232 : 271); g.clip();
-    for (let index = 0; index < data.total; index++) {
+    g.beginPath();
+    g.rect(gridX,gridY,gridW,gridH);
+    g.clip();
+    for (let index=0; index<data.total; index++) {
       const x = originX + (index % columns) * pitch;
       const y = originY + Math.floor(index / columns) * pitch;
       const ink = breakdown && selected.has(index) ? c.accent : counting ? c.neutral : c.quiet;
-      box(g, x, y, pitch - gap, pitch - gap, ink);
+      box(g,x,y,pitch-gap,pitch-gap,ink,Math.min(4,pitch*.065));
     }
     g.restore();
+
+    // The same address always refers to the same cell, including when two
+    // groups share it. Keep previous counts visible for a direct comparison.
+    const listX = column ? 20 : 590, right = column ? 340 : 912;
+    const caption = column ? gridY+gridH+column*.053 : 66;
+    const footer = column ? column-Math.max(76,column*.2) : 407;
+    const stride = column ? (footer-caption-15)/3 : 91;
+    label(g, 'Por grupo', listX, caption, column ? 17 : 26, c.ink, 'left', 310, 600);
+    labels.forEach((name,i) => {
+      const y = column ? caption+15+(i+.5)*stride : 152+i*91;
+      const lineY = y-(column ? stride/2 : 45);
+      line(g,listX,lineY,right,lineY,c.line,column ? 1 : 2);
+      const active = breakdown && take===i;
+      const color = active ? c.accent : c.ink;
+      const flag = column ? Math.min(37,.7*stride) : 44;
+      if (active) box(g,listX,y-flag/2,6,flag,color,3);
+      columnLabel(g,name,listX+20,y,226,column ? 17 : 24,color,'left',active?650:500);
+      if (breakdown && i<=take) {
+        label(g,String(data.groups[i].length),right,y,column ? 20 : 31,color,'right',66,650);
+      }
+    });
     if (breakdown) {
-      const readoutY = 315, readout = String(selected.size) + ' ' + data.unit;
-      box(g, 72, readoutY - 7, 14, 14, c.accent);
-      label(g, labels[take], 99, readoutY, 20, c.ink, 'left', 360, 600);
-      label(g, readout, 681, readoutY, 21, c.accent, 'right', 210, 650);
-    }
-
-    // An original small viewport keeps the right-hand framing static while
-    // the left-hand camera pulls back. It encodes no part of the byte count.
-    box(g, 705, 72, 190, 231, c.quiet, 4);
-    label(g, 'GPU', 721, 101, 20, c.muted, 'left', 95, 650);
-    box(g, 720, 121, 160, 106, c.paper);
-    poly(g, [[720,208],[766,152],[792,188],[817,161],[880,213],[880,227],[720,227]], c.neutral);
-    poly(g, [[720,218],[756,191],[784,205],[822,181],[866,205],[880,204],[880,227],[720,227]], c.muted);
-    line(g, 720, 237, 880, 237, c.line, 1.5);
-
-    box(g, 48, 353, 864, 143, c.quiet, 10);
-    const statement = counting ? "import * as kit from 'kit'" : "import * as frames from 'kit/frames'";
-    label(g, statement, 72, mix(420, 397, zoom), 27, c.ink, 'left', 806);
-    if (counting) {
-      label(g, String(data.total) + ' ' + data.unit, 72, 456, 40, c.ink, 'left', 270, 650);
-      label(g, 'minificado · gzip', 357, 460, 19, c.muted, 'left', 430);
+      // These three counts are disjoint, unlike the module totals above.
+      const counts = [0,0,0];
+      for (const n of memberships) counts[Math.min(n,2)]++;
+      line(g,gridX,footer,right,footer,c.line,2);
+      ['Sin grupo','En un grupo','En varios grupos'].forEach((name,i) => {
+        if (column) {
+          const center = 72+i*108;
+          label(g,String(counts[i]),center,footer+(column-footer)*.26,20,c.ink,'center',96,650);
+          columnLabel(g,name,center,footer+(column-footer)*.65,99,16,c.ink,'center');
+          return;
+        }
+        const x = 48+i*288;
+        label(g,String(counts[i]),x,459,31,c.ink,'left',60,650);
+        label(g,name,x+72,459,22,c.ink,'left',202);
+      });
     }
   }
-  function vertexRemap(g, p, labels, c) {
+  function vertexRemap(g, p, labels, c, props, column) {
     // The 15 by 25 parameter grid has 14 by 24 cells and two triangles per cell.
     const columns = 15, rows = 25;
-    const left = 280, right = 438, top = 67, bottom = 246;
+    const codeTop = column ? column*.64 : 300;
+    const center = column ? (codeTop+36)/2 : 156.5;
+    const factor = column ? Math.min(.82,(codeTop-124)/200) : 1;
+    const left = column ? 92-79*factor : 280, right = column ? 92+79*factor : 438;
+    const top = center-89.5*factor, bottom = center+89.5*factor;
+    const axis = column ? 273 : 687;
     const sample = (row, col) => {
       const u = col / (columns - 1), v = row / (rows - 1);
       const angle = u * Math.PI * 2 - Math.PI / 2;
       const tier = (3 * v) % 1;
-      const radius = (1 - v) * (1 - 0.54 * tier) * 57;
-      return [687 + Math.cos(angle) * radius, 244 - v * 183 + Math.sin(angle) * radius * 0.21];
+      const radius = (1 - v) * (1 - 0.54 * tier) * 57*factor;
+      return [axis + Math.cos(angle) * radius, bottom-2*factor - v*183*factor + Math.sin(angle) * radius * 0.21];
     };
-    box(g, 48, 42, 864, 242, c.line, 9);
-    box(g, 50, 44, 860, 238, c.paper, 8);
-    box(g, 48, 300, 864, 197, c.quiet, 9);
-    label(g, String(columns * rows), 72, 116, 48, c.ink, 'left', 154, 650);
-    label(g, labels[0], 74, 148, 20, c.muted, 'left', 176);
     const surface = ramp(p, 0.65, 0.91);
-    if (surface > 0) {
-      label(g, String((columns - 1) * (rows - 1) * 2), 72, 211, 42, c.ink, 'left', 154, 650);
-      label(g, 'triángulos', 74, 240, 20, c.muted);
+    const triangles = (columns-1)*(rows-1)*2;
+    if (column) {
+      label(g,String(columns*rows),20,28,22,c.ink,"left",47,650);
+      label(g,labels[0],70,28,16,c.muted,"left",106);
+      if (surface > 0) {
+        label(g,String(triangles),195,28,22,c.ink,"left",47,650);
+        label(g,"triángulos",245,28,16,c.muted,"left",95);
+      }
+      line(g,20,48,340,48,c.line,1);
+      box(g,15,codeTop,330,column-codeTop-14,c.quiet,7);
+    } else {
+      box(g, 48, 42, 864, 242, c.line, 9);
+      box(g, 50, 44, 860, 238, c.paper, 8);
+      box(g, 48, 300, 864, 197, c.quiet, 9);
+      label(g, String(columns * rows), 72, 116, 48, c.ink, 'left', 154, 650);
+      label(g, labels[0], 74, 148, 20, c.muted, 'left', 176);
+      if (surface > 0) {
+        label(g, String(triangles), 72, 211, 42, c.ink, 'left', 154, 650);
+        label(g, 'triángulos', 74, 240, 20, c.muted);
+      }
     }
     for (let col = 0; col < columns; col++) {
       const x = mix(left, right, col / (columns - 1));
@@ -567,14 +725,16 @@
       const y = mix(bottom, top, row / (rows - 1));
       line(g, left, y, right, y, c.quiet, 1);
     }
-    label(g, 'u', (left + right) / 2, bottom + 19, 15, c.muted, 'center');
-    label(g, 'v', left - 15, (top + bottom) / 2 + 5, 15, c.muted, 'center');
+    label(g, 'u', (left + right) / 2, bottom + 19, column ? 16 : 15, c.muted, 'center');
+    label(g, 'v', left - 15, (top + bottom) / 2 + 5, column ? 16 : 15, c.muted, 'center');
     const route = ramp(p, 0.15, 0.22);
     if (route > 0) {
-      const endpoint = mix(463, 578, route);
-      line(g, 463, 162, endpoint, 162, c.neutral);
-      poly(g, [[endpoint, 162], [endpoint - 8, 158], [endpoint - 8, 166]], c.muted);
-      label(g, 'f (u, v)', 519, 144, 18, c.ink, 'center');
+      const x = column ? right+10 : 463, y = column ? center : 162;
+      const endpoint = mix(x,column ? axis-57*factor-10 : 578,route);
+      line(g,x,y,endpoint,y,c.neutral);
+      poly(g,[[endpoint,y],[endpoint-8,y-4],[endpoint-8,y+4]],c.muted);
+      // Keep the caption above every vertex path during the transfer.
+      label(g,'f (u, v)',column ? 183 : 519,column ? top-17 : 144,column ? 16 : 18,c.ink,'center');
     }
     // Paint the back of each ring before its front. The seam uses both u endpoints.
     const sectors = Array.from({ length: columns - 1 }, (_, col) => col)
@@ -600,8 +760,22 @@
         const x = mix(mix(left, right, u), destinationX, travel);
         const y = mix(mix(bottom, top, v), destinationY, travel);
         const filled = surface > 0 && v <= surface;
-        dot(g, x, y, filled ? 1.38 : 1.85, filled ? c.paper : travel > 0 && travel < 1 ? c.accent : c.ink);
+        dot(g,x,y,(filled ? 1.38 : 1.85)*Math.max(.75,factor),
+          filled ? c.paper : travel > 0 && travel < 1 ? c.accent : c.ink);
       }
+    }
+    if (column) {
+      const pitch = (column-codeTop-14)/4;
+      const formula = "(x, y, z) = (r(v) cos θ, h × v, r(v) sin θ)";
+      label(g,labels[1]+" (u, v)",31,codeTop+pitch*.56,17,c.ink,"left",296,600);
+      if (p>=.13 && p<.68) box(g,22,codeTop+pitch,4,2*pitch,c.accent,2);
+      label(g,"θ = 2πu",34,codeTop+pitch*1.5,16,c.muted);
+      label(g,formula,34,codeTop+pitch*2.5,16,c.ink,"left",303);
+      if (surface>0) {
+        box(g,22,codeTop+pitch*3.08,4,pitch*.8,c.accent,2);
+        label(g,"2 × 14 × 24 = 672",34,codeTop+pitch*3.5,16,c.ink);
+      }
+      return;
     }
     const codeX = 78, secondY = 394;
     label(g, labels[1] + ' (u, v)', codeX, 351, 23, c.ink, 'left', 760, 600);
@@ -614,45 +788,63 @@
     }
   }
 
-  function commandLanes(g, p, labels, c) {
+  function commandLanes(g, p, labels, c, props, column) {
     const spread = ramp(p, 0.29, 0.37);
     const result = ramp(p, 0.54, 0.65);
     const compare = ramp(p, 0.79, 0.88);
     const top = mix(173, 83, spread), bottom = mix(368, 464, spread);
-    const busX = 890, laneX = 467;
-    const ys = [157, 235, mix(270, 313, spread), 391];
-    box(g, 52, top, 383, bottom - top, c.line, 10);
-    box(g, 54, top + 2, 379, bottom - top - 4, c.paper, 9);
-    box(g, busX, mix(204, 137, spread), 20, mix(133, 274, spread), c.muted, 2);
-    label(g, 'GPU', busX + 10, mix(187, 120, spread), 18, c.ink, 'center', 80, 650);
+    const busX = column ? 325 : 890, laneX = column ? 20 : 467;
+    const stride = (column-59)/4;
+    const ys = column ? labels.map((_,i) => 48+stride*(i+.58)) : [157, 235, mix(270, 313, spread), 391];
+    if (column) {
+      ys[2] = mix(column*.52,ys[2],spread);
+      const start = mix(column*.52,ys[0],spread)-19;
+      const end = mix(column*.52,ys[3],spread)+19;
+      box(g,busX,start,12,end-start,c.muted,2);
+      label(g,"GPU",338,start-15,17,c.ink,"right",64,650);
+    } else {
+      box(g, 52, top, 383, bottom - top, c.line, 10);
+      box(g, 54, top + 2, 379, bottom - top - 4, c.paper, 9);
+      box(g, busX, mix(204, 137, spread), 20, mix(133, 274, spread), c.muted, 2);
+      label(g, 'GPU', busX + 10, mix(187, 120, spread), 18, c.ink, 'center', 80, 650);
+    }
     const ops = ['beginPass', 'viewport', 'pipeline', 'bind', 'draw', 'end'];
     const fractions = [0.19, mix(0.94, 0.67, compare), 0.38, 0.28];
     const active = p > 0.65;
     for (let row = 0; row < 4; row++) {
       const expansion = row === 2 ? 1 : spread;
       if (expansion <= 0) continue;
-      if (row !== 2 && (ys[row] < top + 25 || ys[row] > bottom - 25)) continue;
+      if (row !== 2 && (column ? spread < .6 : ys[row] < top + 25 || ys[row] > bottom - 25)) continue;
       const y = ys[row], selected = row === 1 && active;
       const strip = row === 2 ? mix(53, 30, spread) : 30 * spread;
       const laneWidth = (busX - laneX) * expansion;
       const textX = row === 2 ? mix(78, 82, spread) : 82;
       const textSize = row === 2 ? mix(32, 22, spread) : 22;
-      if (selected) {
-        box(g, 56, y - 21, 5, 41, c.accent, 2);
-        box(g, 66, y - 20, 355, 40, c.quiet, 4);
+      if (column) {
+        if (selected) box(g,20,y-43,4,19,c.accent,2);
+        label(g,labels[row]+".record()",selected ? 32 : 20,y-(row===2 ? mix(45,33,spread) : 33),
+          17,selected ? c.accent : c.ink,"left",248,selected ? 650 : 500);
+      } else {
+        if (selected) {
+          box(g, 56, y - 21, 5, 41, c.accent, 2);
+          box(g, 66, y - 20, 355, 40, c.quiet, 4);
+        }
+        label(g, labels[row] + '.record()', textX, y + 7, textSize, selected ? c.accent : c.ink, 'left', 337, selected ? 650 : 500);
+        line(g, 435, y, laneX, y, c.neutral, 2);
       }
-      label(g, labels[row] + '.record()', textX, y + 7, textSize, selected ? c.accent : c.ink, 'left', 337, selected ? 650 : 500);
-      line(g, 435, y, laneX, y, c.neutral, 2);
       box(g, laneX, y - strip / 2, laneWidth, strip, c.quiet, 2);
       g.save();
       g.beginPath(); g.rect(laneX, y - strip / 2, laneWidth, strip); g.clip();
       if (p < 0.55) {
         if (row === 2 && spread < 0.85) {
-          const step = 156, speed = 2850;
+          const step = column ? 102 : 156, speed = column ? 2475 : 2850;
           for (let n = 0; n < ops.length; n++) {
-            const x = laneX - 110 + speed * p - n * step;
-            box(g, x, y - 17, 117, 34, c.neutral, 4);
-            label(g, ops[n], x + 58.5, y + 6, 16, c.ink, 'center', 109, 600);
+            const width = column ? 94 : 117;
+            const x = laneX - (column ? 94 : 110) + speed * p - n * step;
+            box(g, x, y - 17, width, 34, c.neutral, 4);
+            if (!column || (x>=laneX && x+width<=busX)) {
+              label(g,ops[n],x+width/2,y+(column ? 0 : 6),16,c.ink,'center',width-8,600);
+            }
           }
         } else {
           const step = 13, start = (p - 0.32) * 3500;
@@ -665,29 +857,40 @@
       if (result > 0) {
         const w = laneWidth * fractions[row] * result;
         box(g, busX - w, y - strip / 2, w, strip, selected ? c.accent : c.muted, 2);
-        if (selected) label(g, compare > 0.5 ? 'toon' : 'PBR', busX - w + 12, y + 6, 17, c.paper, 'left', w - 20, 600);
+        if (selected) label(g, compare > 0.5 ? 'toon' : 'PBR', busX - w + 12, y+(column ? 0 : 6), 17, c.paper, 'left', w - 20, 600);
       }
       g.restore();
     }
   }
 
-  function splitClock(g, p, labels, c) {
-    const origin = 210, pitch = 82, top = 212, bottom = 337;
-    const boxW = 39, period = 8;
-    box(g, 51, 57, 860, 59, c.quiet, 8);
-    label(g, 'render (', 73, 95, 25, c.ink);
-    label(g, 'worker', 166, 95, 25, c.accent, 'left', 130, 650);
-    label(g, ')', 253, 95, 25, c.ink);
-    label(g, labels[0], 52, top + 38, 21, c.ink, 'left', 132, 600);
-    label(g, labels[1], 52, bottom + 38, 21, c.ink, 'left', 132, 600);
-    box(g, origin - 11, top, 710, 67, c.quiet, 4);
-    box(g, origin - 11, bottom, 710, 67, c.quiet, 4);
+  function splitClock(g, p, labels, c, props, column) {
+    const origin = column ? 30 : 210, pitch = column ? 39 : 82;
+    const top = column ? column*.34 : 212, bottom = column ? column*.71 : 337;
+    const boxW = column ? 19 : 39, period = 8;
+    if (column) {
+      const caption = column*.122;
+      box(g,20,caption-22,320,44,c.quiet,6);
+      label(g,"render (",36,caption,19,c.ink);
+      label(g,"worker",108,caption,19,c.accent,"left",96,650);
+      label(g,")",177,caption,19,c.ink);
+      label(g,labels[0],20,top-19,18,c.ink,"left",245,600);
+      label(g,labels[1],20,bottom+86,18,c.ink,"left",320,600);
+      label(g,"vsync",340,top-19,16,c.muted,"right");
+    } else {
+      box(g, 51, 57, 860, 59, c.quiet, 8);
+      label(g, 'render (', 73, 95, 25, c.ink);
+      label(g, 'worker', 166, 95, 25, c.accent, 'left', 130, 650);
+      label(g, ')', 253, 95, 25, c.ink);
+      label(g, labels[0], 52, top + 38, 21, c.ink, 'left', 132, 600);
+      label(g, labels[1], 52, bottom + 38, 21, c.ink, 'left', 132, 600);
+    }
+    for (const y of [top,bottom]) box(g,origin-11,y,column ? 321 : 710,67,c.quiet,4);
     const overrun = ramp(p, 0.66, 0.78);
     for (let i = 0; i < period; i++) {
       const x = origin + pitch * i;
       const first = ramp(p, -0.028 + i * 0.014, 0.011 + i * 0.014);
       const second = ramp(p, 0.30 + i * 0.013, 0.37 + i * 0.013);
-      if (first > 0) box(g, x + 6, top + 8, 25 * first, 51, c.muted, 2);
+      if (first > 0) box(g, x + 6, top + 8, (column ? 15 : 25) * first, 51, c.muted, 2);
       // A longer worker frame absorbs the fifth dispatch; the UI keeps every beat.
       const dispatched = i === 4 ? 1 - overrun : 1;
       if (first * dispatched > 0) box(g, x, top + 8, 3 * first * dispatched, 51, c.ink);
@@ -698,9 +901,9 @@
       const duration = i === 3 ? boxW + pitch * overrun : boxW * dispatched;
       if (second * duration > 0) box(g, x, bottom + 8, duration * second, 51, c.accent, 2);
     }
-    label(g, 'vsync', origin - 2, top - 14, 16, c.muted);
+    if (!column) label(g, 'vsync', origin - 2, top - 14, 16, c.muted);
   }
-  function objectRoute(g, p, unused, c, props) {
+  function objectRoute(g, p, unused, c, props, column) {
     const visits = props.stops;
     const named = s => typeof s === "string" && s.length > 0 && s.trim() === s;
     if (!named(props.objectLabel) || !Array.isArray(visits) || visits.length < 2 || !visits.every(named)) {
@@ -708,15 +911,18 @@
     }
     const stations = [...new Set(visits)];
     if (stations.length < 2 || stations.length > 8) throw new RangeError("object-route requires two to eight distinct stations");
-    const inset = stations.length === 2 ? 198 : 129;
-    const pitch = (960 - 2 * inset) / (stations.length - 1);
+    const header = column ? columnHeading(g,props.title,c) : 0;
+    const inset = column ? header+62 : stations.length === 2 ? 198 : 129;
+    const pitch = (column ? column-inset-34 : 960-2*inset) / (stations.length - 1);
     const stationX = new Map(stations.map((name, i) => [name, inset + pitch * i]));
-    const baseline = 333;
+    const baseline = column ? 108 : 333;
     const phase = p * (visits.length - 1);
     const leg = Math.min(visits.length - 2, Math.floor(phase));
     const progress = ramp(phase - leg, .18, .78);
     const start = stationX.get(visits[leg]), end = stationX.get(visits[leg + 1]);
-    const lift = (a, b) => a === b ? 0 : Math.min(128, 40 + Math.abs(b-a) * .13) + (a > b ? 26 : 0);
+    const lift = (a, b) => a === b ? 0 : column ?
+      Math.min(62, 18 + Math.abs(b-a) * .16) + (a > b ? 14 : 0) :
+      Math.min(128, 40 + Math.abs(b-a) * .13) + (a > b ? 26 : 0);
 
     function point(a, b, u) {
       return [mix(a,b,u), baseline - 4 * lift(a,b) * u * (1-u)];
@@ -736,7 +942,11 @@
         line(g,mx-6*dir,my+5,mx+dir,my,paint,2.5);
       }
     }
-    label(g, props.title, 51, 61, 32, c.ink, "left", 858, 650);
+    if (column) {
+      label(g,props.objectLabel,20,header+15,19,c.accent,"left",320,700);
+      // Transpose only the route, retaining upright station labels.
+      g.save(); g.transform(0,1,1,0,0,0);
+    } else label(g, props.title, 51, 61, 32, c.ink, "left", 858, 650);
     const visited = new Set(visits.slice(0, leg + 1));
     const past = new Set();
     for (let i = 0; i < leg; i++) {
@@ -746,10 +956,19 @@
       past.add(edge);
     }
     trail(start,end,progress,c.muted);
+    if (column) g.restore();
     if (progress === 1) visited.add(visits[leg + 1]);
 
     stations.forEach((name, index) => {
       const x = stationX.get(name);
+      if (column) {
+        const radius = Math.min(14,pitch*.41);
+        dot(g,baseline,x,radius,visited.has(name) ? c.ink : c.neutral);
+        dot(g,baseline,x,radius-3,c.paper);
+        if (pitch >= 44) columnLabel(g,name,137,x,203,18,c.ink,"left",600);
+        else label(g,name,137,x,16,c.ink,"left",203,600);
+        return;
+      }
       const stagger = stations.length > 4;
       const y = baseline + (stagger && index % 2 ? 108 : 55);
       const width = Math.min(229, pitch * (stagger ? 1.85 : .92));
@@ -767,17 +986,19 @@
         label(g,name,x,y,26,c.ink,"center",width,600);
       }
     });
-    const [x,y] = point(start,end,progress);
+    const position = point(start,end,progress);
+    const [x,y] = column ? position.reverse() : position;
     poly(g, [[x-11,y-5],[x-5,y-12],[x+6,y-12],[x+12,y-5],
              [x+12,y+5],[x+6,y+12],[x-5,y+12],[x-11,y+5]], c.accent);
     dot(g,x,y,3,c.light);
+    if (column) return;
     g.font = "700 27px " + fonts.get(g);
     const nameWidth = Math.min(228,g.measureText(props.objectLabel).width);
     box(g,x-nameWidth/2-4,y-50,nameWidth+8,32,c.paper,3);
     label(g,props.objectLabel,x,y-34,27,c.accent,"center",228,700);
   }
 
-  function contactTransfer(g, p, labels, c, props) {
+  function contactTransfer(g, p, labels, c, props, column) {
     const lever = (props.drive ?? "lever") === "lever";
     const displace = props.effect === "displace";
     const approach = ramp(p, .12, .50);
@@ -796,10 +1017,26 @@
     const gripX = pivotX + 300 * Math.cos(angle);
     const gripY = pivotY + 300 * Math.sin(angle);
     const capY = pinY - 13;
-    label(g, props.title, 51, 43, 32, c.ink, "left", 862, 650);
+    // The same rigid mechanism fits a narrow frame when the unused left
+    // margin is removed. Fan out only the leaders, never the moving joints.
+    const compactScale = .45;
+    let spread = 1;
+    if (column) {
+      const top = columnHeading(g,props.title,c);
+      const room = column-top-20;
+      spread = Math.min(2.25, (room-45)/(396*compactScale));
+      g.save();
+      g.translate(18-242*compactScale, top+room/2-264*compactScale);
+      g.scale(compactScale,compactScale);
+    } else label(g, props.title, 51, 43, 32, c.ink, "left", 862, 650);
+    const guide = y => 264 + (y-264)*spread;
 
     // All callouts end at their physical part. Only the endpoints follow it.
     function partName(name, y, color) {
+      if (column) {
+        columnLabel(g,name,700,y,252,17/compactScale,color,"left",600);
+        return;
+      }
       g.font = "600 25px " + fonts.get(g);
       const words = name.trim().split(/\s+/);
       if (words.length > 1 && g.measureText(name).width > 215) {
@@ -812,6 +1049,12 @@
       }
     }
     function callout(name, x, y, labelY) {
+      if (column && labelY===365 && !displace) {
+        // Clear the paper edge before descending beside the print callout.
+        line(g,x,y,648,y,c.neutral,1.5);
+        x = 648;
+      }
+      labelY = guide(labelY);
       line(g, x, y, 661, labelY, c.neutral, 1.5);
       line(g, 661, labelY, 685, labelY, c.neutral, 1.5);
       partName(name, labelY, c.ink);
@@ -892,16 +1135,18 @@
       const tipX = displace ? 561 : axis + 24 + 13 * pressure;
       const tipY = displace ? surface + depth : surface + 2;
       line(g, tipX, tipY, 631, tipY + 1, c.accent, 1.5);
-      line(g, 631, tipY + 1, 665, 462, c.accent, 1.5);
-      line(g, 665, 462, 685, 462, c.accent, 1.5);
-      partName(labels[3], 462, c.accent);
+      line(g, 631, tipY + 1, 665, guide(462), c.accent, 1.5);
+      line(g, 665, guide(462), 685, guide(462), c.accent, 1.5);
+      partName(labels[3], guide(462), c.accent);
     }
+    if (column) g.restore();
   }
 
-  function intervalRefinement(g, p, unused, c, props) {
+  function intervalRefinement(g, p, unused, c, props, column) {
     const input = props.intervals;
     const outward = input[1].low < input[0].low || input[1].high > input[0].high;
-    const steps = outward ? input.slice().reverse() : input, root = steps[0], left = 66, right = 894;
+    const steps = outward ? input.slice().reverse() : input, root = steps[0];
+    const left = column ? 20 : 66, right = column ? 340 : 894;
     if (outward) p = 1-p;
     const phase = unit(p) * (steps.length - 1);
     const i = Math.min(steps.length - 2, Math.floor(phase));
@@ -912,71 +1157,114 @@
     const fmt = v => Number(v.toPrecision(15)).toLocaleString("es-ES", {maximumSignificantDigits:15});
     const range = s => fmt(s.low) + " – " + fmt(s.high) + " " + props.unit;
     const active = select > 0 ? child : parent;
-    label(g, props.title, left, 62, 31, c.ink, "left", right-left, 650);
-    label(g, root.label, left, 136, 21, c.muted, "left", 390);
-    label(g, range(root), right, 136, 22, c.ink, "right", 402);
-    box(g, left, 162, right-left, 15, c.quiet, 2);
+    let sourceY = 162, focusY = 289, thickness = 48;
+    if (column) {
+      const top = columnHeading(g, props.title, c);
+      const padding = Math.max(0, (column - 360) / 6);
+      sourceY = top + 63 + padding;
+      focusY = column - 146 - padding;
+      thickness = 30 + Math.min(16, padding/2);
+      label(g,root.label,left,sourceY-42,17,c.muted,"left",320);
+      label(g,range(root),left,sourceY-18,20,c.ink,"left",320,600);
+    } else {
+      label(g, props.title, left, 62, 31, c.ink, "left", right-left, 650);
+      label(g, root.label, left, 136, 21, c.muted, "left", 390);
+      label(g, range(root), right, 136, 22, c.ink, "right", 402);
+    }
+    box(g, left, sourceY, right-left, 15, c.quiet, 2);
     const a = x(low,root.low,root.high), b = x(high,root.low,root.high);
-    box(g, a, 162, b-a, 15, c.accent);
-    line(g, a, 157, a, 183, c.accent, 2);
-    line(g, b, 157, b, 183, c.accent, 2);
-    line(g, a, 190, left, 284, c.line);
-    line(g, b, 190, right, 284, c.line);
-    box(g, left, 289, right-left, 48, i > 0 && select === 0 ? c.accent : c.quiet, 3);
+    box(g, a, sourceY, b-a, 15, c.accent);
+    line(g, a, sourceY-5, a, sourceY+21, c.accent, 2);
+    line(g, b, sourceY-5, b, sourceY+21, c.accent, 2);
+    line(g, a, sourceY+28, left, focusY-5, c.line);
+    line(g, b, sourceY+28, right, focusY-5, c.line);
+    box(g, left, focusY, right-left, thickness, i > 0 && select === 0 ? c.accent : c.quiet, 3);
     const l = x(child.low,low,high), r = x(child.high,low,high);
     if (select > 0) {
-      box(g,l,289,(r-l)*select,48,c.accent);
-      line(g,l,282,l,344,c.ink,2);
-      line(g,l+(r-l)*select,282,l+(r-l)*select,344,c.ink,2);
+      box(g,l,focusY,(r-l)*select,thickness,c.accent);
+      for (const edge of [l,l+(r-l)*select]) line(g,edge,focusY-7,edge,focusY+thickness+7,c.ink,2);
     }
     if (zoom === 0 || zoom === 1) {
       const axis = zoom === 0 ? parent : child;
-      label(g,fmt(axis.low),left,365,22,c.ink,"left",386);
-      label(g,fmt(axis.high),right,365,22,c.ink,"right",386);
+      const y = focusY + thickness + (column ? 22 : 28);
+      label(g,fmt(axis.low),left,y,column ? 17 : 22,c.ink,"left",column ? 155 : 386);
+      label(g,fmt(axis.high),right,y,column ? 17 : 22,c.ink,"right",column ? 155 : 386);
+    }
+    if (column) {
+      const y = column - 62 - Math.max(0,column-360)/14;
+      label(g,active.label,left,y,20,c.ink,"left",320,620);
+      label(g,range(active),left,y+30,25,c.accent,"left",320,650);
+      return;
     }
     label(g,active.label,left,449,30,c.ink,"left",388,620);
     label(g,range(active),right,449,30,c.accent,"right",414,650);
   }
 
-  function trajectoryTrace(g, p, unused, c, props) {
+  function trajectoryTrace(g, p, unused, c, props, column) {
     const data = props.samples, first = data[0], last = data[data.length-1];
     const time = mix(first.t, last.t, p);
     const extent = key => [Math.min(...data.map(s=>s[key])), Math.max(...data.map(s=>s[key]))];
     const [xmin,xmax] = extent("x"), [ymin,ymax] = extent("y");
-    // Both views use the same vertical projection. The plan preserves aspect ratio.
+    // Both views use the same vertical scale, also when stacked.
+    const top = column ? columnHeading(g,props.title,c) : 0;
+    const plotHeight = column ? (column-top-130)/2 : 230;
     const scale = Math.min(xmax > xmin ? 295/(xmax-xmin) : Infinity,
-                           ymax > ymin ? 210/(ymax-ymin) : Infinity);
+                           ymax > ymin ? (plotHeight-20)/(ymax-ymin) : Infinity);
     const k = Number.isFinite(scale) ? scale : 1;
-    const px = s => 242 + (s.x-(xmin+(xmax-xmin)/2))*k;
-    const py = s => 286 - (s.y-(ymin+(ymax-ymin)/2))*k;
-    const tx = s => 532 + 350*((s.t-first.t)/(last.t-first.t));
+    const px = s => (column ? 180 : 242) + (s.x-(xmin+(xmax-xmin)/2))*k;
+    const py = s => (column ? top+32+plotHeight/2 : 286) - (s.y-(ymin+(ymax-ymin)/2))*k;
+    const ty = s => py(s) + (column ? plotHeight+49 : 0);
+    const tx = s => (column ? 62 : 532) + (column ? 273 : 350)*((s.t-first.t)/(last.t-first.t));
     const fmt = v => Number(v.toPrecision(4)).toLocaleString("es-ES",{maximumSignificantDigits:4});
     let j = data.findIndex(s=>s.t>time);
     if (j < 0) j = data.length;
     const prev = data[j-1], next = data[j] || prev;
     const f = prev === next ? 0 : unit((time-prev.t)/(next.t-prev.t));
     const current = {t:time, x:mix(prev.x,next.x,f), y:mix(prev.y,next.y,f)};
-    label(g,props.title,56,61,32,c.ink,"left",850,650);
-    label(g,"Posición ("+props.unit+")",56,135,26,c.ink,"left",360,600);
-    label(g,"Altura ("+props.unit+")",510,135,26,c.ink,"left",374,600);
-    box(g,54,170,373,230,c.quiet,5);
-    line(g,532,172,532,403,c.muted); line(g,532,403,883,403,c.muted);
+    if (column) {
+      label(g,"Posición ("+props.unit+")",20,top+13,17,c.ink,"left",156,600);
+      label(g,"y = "+fmt(current.y)+" "+props.unit,340,top+13,17,c.ink,"right",156,600);
+      box(g,20,top+32,320,plotHeight,c.quiet,5);
+      const second = top+plotHeight+61;
+      label(g,"Altura ("+props.unit+")",20,second,17,c.ink,"left",150,600);
+      label(g,"t = "+fmt(time)+" "+props.timeUnit,340,second,17,c.ink,"right",166,600);
+      line(g,62,second+20,62,column-49,c.muted);
+      line(g,62,column-49,335,column-49,c.muted);
+    } else {
+      label(g,props.title,56,61,32,c.ink,"left",850,650);
+      label(g,"Posición ("+props.unit+")",56,135,26,c.ink,"left",360,600);
+      label(g,"Altura ("+props.unit+")",510,135,26,c.ink,"left",374,600);
+      box(g,54,170,373,230,c.quiet,5);
+      line(g,532,172,532,403,c.muted); line(g,532,403,883,403,c.muted);
+    }
     const ticks = py({y:ymin})-py({y:ymax})>32 ? [ymin,ymax] : [ymin];
     for (const y of ticks) {
-      const yy=py({y});
-      line(g,528,yy,885,yy,c.line,1);
-      label(g,fmt(y),518,yy,18,c.muted,"right",72);
+      const yy=ty({y});
+      line(g,column ? 58 : 528,yy,column ? 335 : 885,yy,c.line,1);
+      label(g,fmt(y),column ? 53 : 518,yy,column ? 16 : 18,c.muted,"right",column ? 43 : 72);
     }
-    const span = (a,b,x,color,width) => line(g,x(a),py(a),x(b),py(b),color,width);
+    const span = (a,b) => {
+      line(g,px(a),py(a),px(b),py(b),c.ink,3);
+      line(g,tx(a),ty(a),tx(b),ty(b),c.ink,3);
+    };
     for (let i=1;i<j;i++) {
-      span(data[i-1],data[i],px,c.ink,3);
-      span(data[i-1],data[i],tx,c.ink,3);
+      span(data[i-1],data[i]);
     }
-    span(prev,current,px,c.ink,3); span(prev,current,tx,c.ink,3);
+    span(prev,current);
     g.save(); g.setLineDash([4,7]);
-    line(g,px(current),py(current),tx(current),py(current),c.muted,1.5);
+    if (column) {
+      line(g,px(current),py(current),340,py(current),c.muted,1.5);
+      line(g,tx(current),ty(current),tx(current),column-49,c.muted,1.5);
+    } else line(g,px(current),py(current),tx(current),py(current),c.muted,1.5);
     g.restore();
-    for (const x of [px,tx]) dot(g,x(current),py(current),7,c.accent);
+    dot(g,px(current),py(current),column ? 6 : 7,c.accent);
+    dot(g,tx(current),ty(current),column ? 6 : 7,c.accent);
+    if (column) {
+      label(g,fmt(first.t),62,column-26,16,c.muted,"left",64);
+      label(g,fmt(last.t),335,column-26,16,c.muted,"right",64);
+      label(g,"Tiempo ("+props.timeUnit+")",198,column-26,16,c.ink,"center",137);
+      return;
+    }
     label(g,fmt(first.t),532,428,20,c.muted,"left",112);
     label(g,fmt(last.t),882,428,20,c.muted,"right",112);
     label(g,"Tiempo ("+props.timeUnit+")",707,431,20,c.ink,"center",160);
@@ -1037,7 +1325,7 @@
       end.map((v,i) => [v[0],rows[i]]), end];
   }
 
-  function rigidRearrangement(g, p, unused, c, props) {
+  function rigidRearrangement(g, p, unused, c, props, column) {
     const pieces = props.pieces, route = rearrangementRoute(pieces);
     const lengths = route.slice(1).map((pose,k) => Math.max(...pose.map(([x,y],i) =>
       Math.hypot(x-route[k][i][0],y-route[k][i][1]))));
@@ -1050,14 +1338,24 @@
       Math.min(...route.flatMap(pose => pose.map(v => v[axis]))),
       Math.max(...route.flatMap(pose => pose.map((v,i) => v[axis]+pieces[i][side])))];
     const [left,right] = bounds(0,"width"), [bottom,top] = bounds(1,"height");
-    const scale = Math.min(830/(right-left),293/(top-bottom));
-    const x = v => 480+(v-left-(right-left)/2)*scale;
-    const y = v => 283-(v-bottom-(top-bottom)/2)*scale;
+    const header = column ? columnHeading(g,props.title,c) : 0;
+    const plotTop = header+58, plotBottom = column-64;
+    const scale = Math.min((column ? 314 : 830)/(right-left),
+                           (column ? plotBottom-plotTop : 293)/(top-bottom));
+    const x = v => (column ? 180 : 480)+(v-left-(right-left)/2)*scale;
+    const y = v => (column ? (plotTop+plotBottom)/2 : 283)-(v-bottom-(top-bottom)/2)*scale;
     const fmt = v => v.toLocaleString("es-ES",{maximumSignificantDigits:15});
-    label(g,props.title,54,68,34,c.ink,"left",585,650);
-    label(g,"Área de las piezas",905,41,19,c.muted,"right",235);
-    label(g,fmt(pieces.reduce((s,v) => s+v.width*v.height,0))+" "+props.unit+"²",905,75,33,c.accent,"right",250,650);
-    line(g,54,112,906,112,c.line,1);
+    const area = fmt(pieces.reduce((s,v) => s+v.width*v.height,0))+" "+props.unit+"²";
+    if (column) {
+      label(g,"Área de las piezas",20,header+15,17,c.muted,"left",155);
+      label(g,area,340,header+15,23,c.accent,"right",160,650);
+      line(g,20,header+38,340,header+38,c.line,1);
+    } else {
+      label(g,props.title,54,68,34,c.ink,"left",585,650);
+      label(g,"Área de las piezas",905,41,19,c.muted,"right",235);
+      label(g,area,905,75,33,c.accent,"right",250,650);
+      line(g,54,112,906,112,c.line,1);
+    }
     const outlines = [["from",c.muted,[3,5]],["to",c.accent,[10,5]]];
     for (const [key,color,dash] of outlines) {
       g.save(); g.setLineDash(dash); g.lineWidth = 2; g.strokeStyle = color;
@@ -1077,24 +1375,29 @@
       g.strokeStyle = c.paper;
       g.lineWidth = Math.min(1.5,w/4,h/4);
       g.strokeRect(l+g.lineWidth/2,t+g.lineWidth/2,w-g.lineWidth,h-g.lineWidth);
-      label(g,s.label,l+w/2,t+h/2,Math.min(28,h*.60),
+      label(g,s.label,l+w/2,t+h/2,Math.min(column ? 22 : 28,h*.60),
         fill === c.neutral || fill === c.quiet ? c.ink : c.light,"center",w*.88,650);
     });
     for (const [i,[,color,dash]] of outlines.entries()) {
-      const l = 56+i*161;
-      g.save(); g.setLineDash(dash); line(g,l,485,l+34,485,color,2); g.restore();
-      label(g,i ? "Final" : "Inicial",l+44,485,21,c.ink);
+      const l = column ? 20+i*88 : 56+i*161, y = column ? column-33 : 485;
+      const end = l+(column ? 24 : 34);
+      g.save(); g.setLineDash(dash); line(g,l,y,end,y,color,2); g.restore();
+      label(g,i ? "Final" : "Inicial",end+(column ? 6 : 10),y,column ? 16 : 21,c.ink);
     }
-    const target = 105/scale, power = 10**Math.floor(Math.log10(target));
+    const target = (column ? 54 : 105)/scale, power = 10**Math.floor(Math.log10(target));
     const ruler = ([5,2,1].find(n => n*power <= target) || 1)*power;
-    const end = 904, begin = end-ruler*scale;
-    line(g,begin,480,end,480,c.ink); line(g,begin,475,begin,485,c.ink); line(g,end,475,end,485,c.ink);
-    label(g,fmt(ruler)+" "+props.unit,begin-12,480,19,c.ink,"right",180);
+    const end = column ? 340 : 904, begin = end-ruler*scale, yRule = column ? column-33 : 480;
+    line(g,begin,yRule,end,yRule,c.ink);
+    for (const edge of [begin,end]) line(g,edge,yRule-5,edge,yRule+5,c.ink);
+    label(g,fmt(ruler)+" "+props.unit,begin-12,yRule,column ? 16 : 19,c.ink,"right",column ? 82 : 180);
   }
 
-  function pivotRotation(g, p, unused, c, props) {
+  function pivotRotation(g, p, unused, c, props, column) {
     const compass = props.orientation === "compass";
-    const cx = 308, cy = 295, radius = 147;
+    const header = column ? columnHeading(g,props.title,c) : 0;
+    const top = header+(compass ? 40 : 16), bottom = column-151;
+    const cx = column ? 180 : 308, cy = column ? (top+bottom)/2 : 295;
+    const radius = column ? Math.min(124,(bottom-top)/2) : 147;
     const progress = ramp(p,.10,.88), turned = props.sweepAngle*progress;
     // Canvas angles grow clockwise from the right. Compass bearings start above.
     const start = (compass ? props.startAngle%360-90 : -props.startAngle%360)*Math.PI/180;
@@ -1102,8 +1405,10 @@
     const theta = start+sign*(turned%360)*Math.PI/180;
     const x = a => cx+radius*Math.cos(a), y = a => cy+radius*Math.sin(a);
     const fmt = v => v.toLocaleString("es-ES",{maximumSignificantDigits:15});
-    label(g,props.title,54,58,34,c.ink,"left",850,650);
-    line(g,54,98,906,98,c.line,1);
+    if (!column) {
+      label(g,props.title,54,58,34,c.ink,"left",850,650);
+      line(g,54,98,906,98,c.line,1);
+    }
     // The circle, the reference direction and the initial ray all remain in place.
     g.save(); g.setLineDash([3,6]); g.lineWidth = 2; g.strokeStyle = c.neutral;
     g.beginPath(); g.arc(cx,cy,radius,0,2*Math.PI); g.stroke();
@@ -1111,7 +1416,7 @@
     const zero = compass ? -Math.PI/2 : 0;
     line(g,x(zero),y(zero),cx+(radius+8)*Math.cos(zero),cy+(radius+8)*Math.sin(zero),c.muted);
     label(g,compass ? "N · 0°" : "0°",compass ? cx : cx+radius+16,compass ? cy-radius-19 : cy,
-      19,c.muted,compass ? "center" : "left");
+      column ? 16 : 19,c.muted,compass ? "center" : "left");
     if (turned !== 0) {
       const sweep = sign*Math.sign(turned)*Math.min(360,Math.abs(turned))*Math.PI/180;
       g.strokeStyle = c.accent; g.lineWidth = 3;
@@ -1121,12 +1426,27 @@
     line(g,cx,cy,x(theta),y(theta),c.ink,4);
     dot(g,cx,cy,9,c.ink); dot(g,cx,cy,3,c.paper);
     dot(g,x(theta),y(theta),10,c.accent);
+    const shown = progress === 1 ? props.sweepAngle : Number(turned.toPrecision(3));
+    if (column) {
+      const y = column-120;
+      label(g,"Radio",20,y,16,c.muted);
+      label(g,fmt(props.radius)+" "+props.unit,20,y+24,22,c.ink,"left",146,650);
+      label(g,"Giro desde el inicio",340,y,16,c.muted,"right",168);
+      label(g,(shown>0 ? "+" : "")+fmt(shown)+"°",340,y+24,22,c.accent,"right",164,650);
+      dot(g,26,y+54,6,c.ink); dot(g,26,y+54,2,c.paper);
+      label(g,props.pivotLabel || "Pivote",39,y+54,16,c.ink,"left",130);
+      dot(g,193,y+54,6,c.accent);
+      label(g,props.pointLabel || "Marca",206,y+54,16,c.ink,"left",134);
+      label(g,"Inicio  "+fmt(props.startAngle)+"°",20,y+81,16,c.ink,"left",320);
+      label(g,compass ? "Desde el norte, giro horario positivo" : "Desde el este, giro antihorario positivo",
+        20,y+101,16,c.muted,"left",320);
+      return;
+    }
     const left = 548;
     label(g,"Radio",left,174,22,c.muted);
     label(g,fmt(props.radius)+" "+props.unit,left,216,39,c.ink,"left",350,650);
     line(g,left,255,904,255,c.line,1);
     label(g,"Giro desde el inicio",left,287,22,c.muted);
-    const shown = progress === 1 ? props.sweepAngle : Number(turned.toPrecision(3));
     label(g,(shown>0 ? "+" : "")+fmt(shown)+"°",left,330,39,c.accent,"left",350,650);
     dot(g,left+6,386,6,c.ink); dot(g,left+6,386,2,c.paper);
     label(g,props.pivotLabel || "Pivote",left+24,386,21,c.ink,"left",306);
@@ -1151,12 +1471,13 @@
   let systems;
   function draw(g, id, time, props, options) {
     const w = options.width, h = options.height;
-    const scale = Math.min(w/960,h/540);
+    const column = w <= h && renderers[id] ? 360*h/w : 0;
+    const scale = column ? w/360 : Math.min(w/960,h/540);
     fonts.set(g,options.theme.font);
     g.save();
     try {
       box(g,0,0,w,h,options.theme.paper);
-      g.translate((w-960*scale)/2,(h-540*scale)/2);
+      if (!column) g.translate((w-960*scale)/2,(h-540*scale)/2);
       g.scale(scale,scale);
       let render = renderers[id];
       if (!render) {
@@ -1175,7 +1496,8 @@
           pose=mix(from,to,(elapsed-a)/(b-a));
         }
       }
-      render(g,pose,props.labels,options.theme,props,elapsed);
+      if (renderers[id]) render(g,pose,props.labels,options.theme,props,column);
+      else render(g,pose,props.labels,options.theme,props,elapsed,options);
     } finally { g.restore(); }
   }
   globalThis.LineWorldDiagrams = Object.freeze({draw});

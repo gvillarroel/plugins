@@ -11,7 +11,7 @@ VIDEO = Path(__file__).resolve().parents[1]
 PROFILES = VIDEO / "assets" / "plugin-profiles"
 PRODUCERS = ("line-world-d3", "line-world-hyperframes", "line-world-icons", "line-world-mermaid")
 D3_FILES = ("scripts/video_chart.py", "assets/templates/video-chart.html",
-            "scripts/video_chart_audit.js", "scripts/video_chart_motion_audit.js")
+            "scripts/video_chart_audit.js", "scripts/video_chart_motion_audit.js", "scripts/palette_policy.py")
 
 
 def digest(data):

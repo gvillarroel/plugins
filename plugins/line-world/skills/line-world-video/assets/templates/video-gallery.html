@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; media-src blob:; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Line World · Galería de video</title>
+<style>
+@font-face{font-family:Space;src:url(data:font/ttf;base64,__FONT__) format("truetype");font-weight:300 700;font-display:swap}
+:root{--red:#9e1b32;--dark:#6d1222;--ink:#333e48;--black:#1c1c1c;--soft:#f7f7f7;--muted:#696969;--line:#e7e7e7}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#fff;font:15px/1.43 Space,system-ui,sans-serif}
+button,input,a{font:inherit;touch-action:manipulation}
+button,a{cursor:pointer;color:inherit;text-decoration:none}
+button{background:transparent;border:0;padding:0}
+:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+[hidden]{display:none!important}
+svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+main{max-width:1540px;width:93%;margin:auto;padding-bottom:36px}
+header,.brand,.line,.bar,.filters,.download,.transport,.search,.actions,.nav,.tools{display:flex;align-items:center}
+header{padding:26px 0 22px;border-bottom:1px solid var(--line);justify-content:space-between;gap:18px}
+.brand{gap:10px;font-weight:700;font-size:20px;letter-spacing:-.7px;color:var(--black)}
+.brand svg{width:37px;height:32px;stroke-width:2.8;color:var(--red)}
+.brand span{font-weight:400;color:var(--muted);margin-left:7px;border-left:1px solid #cfcfcf;padding-left:18px;font-size:16px;letter-spacing:-.2px}
+.search{padding:8px 12px;border:1px solid #cfcfcf;border-radius:6px;gap:8px;color:var(--muted)}
+.search:focus-within{border-color:var(--red)}
+.search input{outline:0;width:210px;min-width:0;background:none;border:0;color:var(--ink);font-size:14px}
+.search input::placeholder{color:var(--muted)}
+.search svg{width:18px;height:18px}
+.bar{justify-content:space-between;margin:10px 0 19px;gap:16px}
+.filters{gap:clamp(14px,2.5vw,40px);overflow:auto;scrollbar-width:none}
+.filters button{padding:13px 0 10px;white-space:nowrap;color:var(--muted);font-weight:500;border-bottom:3px solid transparent}
+.filters button:hover,.filters [aria-pressed=true]{color:var(--red)}
+.filters [aria-pressed=true]{border-color:var(--red);font-weight:700}
+#count{font-size:14px;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(282px,25%);gap:clamp(20px,3.1vw,50px);align-items:start}
+section,aside{min-width:0}
+.player{border:1px solid var(--line);background:var(--soft);overflow:hidden;border-radius:8px}
+.screen{width:100%;height:min(36vw,56vh);min-height:315px;display:flex;align-items:center;justify-content:center;background:#fff}
+video{display:block;width:100%;height:100%;object-fit:contain;background:#fff;cursor:pointer}
+.player.tall video{background:var(--soft)}
+.player:fullscreen{display:flex;flex-direction:column;border:0;border-radius:0;background:#fff}
+.player:fullscreen .screen{flex:1;min-height:0}
+.player:fullscreen video{object-fit:contain}
+.transport{gap:14px;padding:10px 16px;min-height:56px;border-top:1px solid var(--line);background:#fff}
+.icon{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;flex:none}
+.icon:hover{background:var(--soft);color:var(--red)}
+.icon:disabled{opacity:.4;cursor:default}
+#play{color:#fff;background:var(--red);width:37px;height:37px}
+#play:hover,.download:hover{background:var(--dark)}
+#play svg{width:18px;height:18px;fill:currentColor;stroke:none}
+#play[aria-pressed=true] .start,#play[aria-pressed=false] .pause{display:none}
+input[type=range]{accent-color:var(--red);margin:0;flex:1;min-width:36px;cursor:pointer;max-width:100%;height:30px}
+#time{font-size:13px;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
+.line{justify-content:space-between;align-items:flex-start;gap:18px;margin-top:23px}
+h1,h2,p{margin:0}
+h1{font-weight:600;font-size:clamp(25px,2.25vw,38px);letter-spacing:-1.1px;line-height:1.14;color:var(--black)}
+h2{font-size:22px;letter-spacing:-.6px;font-weight:600}
+#description{max-width:70ch;font:15px/1.53 system-ui,sans-serif;margin-top:12px}
+#how{margin-top:12px;max-width:70ch}
+#how summary{cursor:pointer;list-style:none;font-weight:600;color:var(--red);padding:5px 0;width:fit-content}
+#how summary::-webkit-details-marker{display:none}
+#how summary::before{content:"+";display:inline-block;width:20px;font-size:18px}
+#how[open] summary::before{content:"−"}
+#how p{margin:8px 0 13px;font:15px/1.55 system-ui,sans-serif;padding-left:16px;border-left:2px solid var(--line);user-select:all}
+#promptFeedback{font-size:13px;margin-left:8px}
+#meta{color:var(--muted);font-size:14px;margin-top:8px}
+.actions{gap:9px;flex:none}
+.download,.secondary{height:42px;border-radius:5px;padding:0 15px;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;font-weight:600;font-size:14px}
+.download{background:var(--red);color:white}
+.secondary{border:1px solid #cfcfcf;background:#fff}
+.secondary:hover{border-color:var(--red);color:var(--red)}
+.download svg,.secondary svg{width:17px;height:17px}
+.nav{justify-content:space-between;border-bottom:1px solid #cfcfcf;gap:8px;padding:0 0 9px}
+.nav h2{font-size:16px}
+#position{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tools{gap:3px}
+#items{max-height:calc(min(36vw,56vh) + 172px);min-height:370px;overflow:auto;scrollbar-width:thin;scrollbar-color:#cfcfcf transparent;padding-right:5px}
+.choice{width:100%;text-align:left;display:grid;grid-template-columns:30px 1fr;align-items:center;gap:6px;border-bottom:1px solid var(--line);padding:14px 10px;color:var(--ink);position:relative}
+.choice strong,.choice small{display:block}
+.choice strong{font-size:15px;font-weight:600;line-height:1.25}
+.choice small{margin-top:4px;color:var(--muted);font-weight:400;font-size:12px}
+.choice .num{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.choice:hover,.choice[aria-current=true]{background:var(--soft)}
+.choice[aria-current=true]::before{content:"";position:absolute;inset:0 auto 0 0;background:var(--red);width:3px}
+.choice[aria-current=true] strong,.choice[aria-current=true] .num{color:var(--red)}
+.choice:focus-visible{outline-offset:-3px}
+#empty{padding:50px 0;text-align:center}
+#empty button{margin-top:22px}
+dialog{width:min(690px,94vw);border:1px solid var(--line);padding:24px;color:var(--ink);border-radius:9px}
+dialog::backdrop{background:#1c1c1c80}
+dialog .nav{margin-bottom:16px}
+dialog p{font:14px/1.55 system-ui,sans-serif}
+dialog pre{margin:10px 0 14px;padding:16px;border:1px solid var(--line);background:var(--soft);font:13px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;border-radius:4px}
+dialog .actions{justify-content:flex-end;flex-wrap:wrap;margin-top:15px}
+#feedback{margin-right:auto;font-size:13px}
+#error{margin-top:8px;color:var(--red)}
+@media(max-width:1030px){
+ .line{flex-direction:column;gap:12px}.actions{flex-wrap:wrap}
+ .workspace{grid-template-columns:minmax(0,1fr) 264px}
+ .transport{gap:8px;padding:9px 11px}
+}
+@media(max-width:780px){
+ main{width:94%}header{padding:14px 0;gap:10px}.brand{font-size:18px;gap:7px}.brand span{display:none}
+ .brand svg{width:27px}.search{padding:6px 8px}.search input{width:clamp(88px,30vw,190px)}
+ .bar{margin:2px 0 12px;gap:12px}.filters{gap:17px;font-size:14px}#count{display:none}
+ .workspace{display:flex;flex-direction:column;gap:22px}section,aside{width:100%}
+ .screen{height:min(53vw,60vh);min-height:0}.tall .screen{height:min(93vw,45vh)}
+ .transport{min-height:47px;padding:6px 9px;gap:7px}#play{width:32px;height:32px}.icon{width:30px;height:30px}
+ #time{font-size:12px}.line{margin-top:15px}#description{font-size:14px;margin-top:10px}
+ #items{min-height:0;max-height:45vh}.choice{padding:12px 10px}.actions{gap:8px}
+ .download,.secondary{height:39px;padding:0 12px;font-size:14px}
+ dialog{padding:15px}
+}
+@media(max-width:400px){
+ #replay{display:none}.brand{font-size:16px}.filters{gap:14px;font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="brand"><svg viewBox="0 0 40 32" aria-hidden="true"><path d="M3 10h10l5-6 6 12 5-6h8M3 17h8l7-7 6 12 6-5h7M3 24h9l6-7 6 11 5-4h8"/></svg>Line World<span>Galería de video</span></div>
+ <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="query" type="search" autocomplete="off" aria-label="Buscar en la galería" placeholder="Buscar"></label>
+</header>
+<div class="bar"><div class="filters" id="filters" role="group" aria-label="Categorías"></div><span id="count" role="status"></span></div>
+<div class="workspace" id="workspace">
+ <section aria-labelledby="headline">
+  <div class="player" id="player">
+   <div class="screen"><video muted playsinline preload="auto" id="video"></video></div>
+   <div class="transport">
+    <button class="icon" id="play" aria-label="Reproducir" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="start" d="M5 2l12 8-12 8Z"/><path class="pause" d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+    <button class="icon" id="replay" aria-label="Volver al inicio" title="Volver al inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
+    <input type="range" id="timeline" aria-label="Fotograma" min="0" step="1" value="0">
+    <span id="time"></span>
+    <button class="icon" id="expand" aria-label="Pantalla completa" title="Pantalla completa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+   </div>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <div class="line"><div><h1 id="headline"></h1><p id="meta"></p></div>
+   <div class="actions">
+    <a id="movie" class="download" download><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>MP4</a>
+    <button id="open" class="secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-5 6 5 6M17 6l5 6-5 6M14 4l-4 16"/></svg>Plantilla JSON</button>
+   </div>
+  </div>
+  <p id="description"></p>
+  <details id="how">
+   <summary>Cómo pedir un video parecido</summary>
+   <p id="prompt"></p>
+   <button class="secondary" id="copyPrompt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></svg>Copiar solicitud</button>
+   <span id="promptFeedback" role="status"></span>
+  </details>
+ </section>
+ <aside><div class="nav"><h2>Ejemplos</h2><div class="tools"><span id="position"></span>
+  <button id="prev" class="icon" aria-label="Anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+  <button id="next" class="icon" aria-label="Siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+ </div></div><div id="items"></div></aside>
+</div>
+<div id="empty" hidden><h2>Sin resultados</h2><p>Prueba con «mar», «3D» o «tasas».</p><button id="clear" class="secondary">Ver todos los ejemplos</button></div>
+</main>
+<dialog id="dialog" aria-labelledby="name">
+ <div class="nav"><h2 id="name"></h2><button id="close" class="icon" aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+ <p id="instructions"></p><pre id="code" tabindex="0"></pre>
+ <p>Guarda la plantilla como <b>film.json</b> en una carpeta de trabajo. Desde el directorio de video, usa el comando siguiente con la ruta de esa carpeta.</p>
+ <pre>python scripts/line_world.py film --project /ruta/al/proyecto</pre>
+ <div class="actions"><span id="feedback" role="status"></span><button class="secondary" id="copy">Copiar</button><a id="source" class="download" download>Descargar JSON</a></div>
+</dialog>
+<template id="license">__FONT_LICENSE__</template>
+<script type="application/json" id="records">__RECORDS__</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const records=JSON.parse(el("records").textContent);
+el("records").remove();
+const video=el("video"), range=el("timeline"), items=el("items"), query=el("query");
+const pad=n=>String(n).padStart(2,"0");
+const clock=t=>pad(Math.floor(t/60))+":"+pad(Math.floor(t%60));
+const clean=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+let selected=null, shown=[], group="Todos", movieURL, sourceURL, raf;
+const categories=["Todos",...new Set(records.map(r=>r.group))];
+const hints={
+ mar:"one pixel style one-bit Obra Dinn Obra Gran Dim rojo olas horizonte bucle mar animado pocos puntos fondo deck",
+ tinta:"one pixel style one-bit rojo olas mar animado pocos puntos densidad porcentaje comparar",
+ "monitor-cuadrado":"CPU chip temperatura sensor umbral meta sin dato cuadrado",
+ "cinta-vertical":"vertical reel paquete logística automatización lector",
+ flujo:"secuencia etapas cadena pasos diagrama", entradas:"nodos muchos a uno sensores",
+ evento:"nodos uno a muchos distribuir", jerarquia:"organigrama árbol dependencias router dispositivos",
+ grupos:"equipos categorías agrupación", mensajes:"secuencia protocolo petición respuesta",
+ estados:"tabla matriz comparación cambio antes después", carga:"comparar columnas categoría",
+ mejora:"comparar barras antes después cambio diferencias", tasas:"tasas porcentajes comparar fracciones",
+ conjunto:"porcentaje total comparar porcentajes promedio suma ponderado", tendencia:"líneas evolución tiempo histórico sin datos",
+ rango:"acercamiento escala zoom ventana de tiempo", trayectoria:"recorrido desplazamiento posición movimiento tiempo"
+};
+const searchable=records.map(r=>clean([r.title,r.description,r.kind,r.group,r.id,hints[r.id]||"",
+ r.width===r.height?"cuadrado":r.width>r.height?"horizontal":"vertical"].join(" ")));
+for (const category of categories) {
+ const button=document.createElement("button");
+ button.textContent=category;button.onclick=()=>{group=category;filter()};
+ el("filters").append(button);
+}
+function paint(){
+ if(!selected)return;
+ const duration=selected.frames/selected.fps;
+ const t=Math.min(duration,video.currentTime||0);
+ range.value=Math.min(selected.frames-1,Math.floor(t*selected.fps));
+ el("time").textContent=clock(t)+" / "+clock(duration);
+ range.setAttribute("aria-valuetext",clock(t)+", fotograma "+(Number(range.value)+1));
+}
+function transport(){
+ const active=!video.paused&&!video.ended;
+ el("play").setAttribute("aria-pressed",String(active));
+ el("play").setAttribute("aria-label",active?"Pausar":"Reproducir");
+ cancelAnimationFrame(raf);
+ const step=()=>{paint();if(!video.paused&&!video.ended)raf=requestAnimationFrame(step)};
+ step();
+}
+function toggle(){
+ if(video.paused||video.ended)video.play().catch(e=>{if(e.name!=="AbortError")report()});
+ else video.pause();
+}
+function report(){
+ el("error").hidden=false;
+ el("error").textContent="El reproductor no pudo abrir el video. Descarga el MP4 para verlo en otro reproductor.";
+}
+function seek(f){
+ video.pause();
+ const n=Math.max(0,Math.min(selected.frames-1,f));
+ video.currentTime=(n+.25)/selected.fps;
+ paint();
+}
+function loadMovie(record){
+ const raw=atob(record.payload), bytes=new Uint8Array(raw.length);
+ for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+ const link=URL.createObjectURL(new Blob([bytes],{type:"video/mp4"}));
+ if(movieURL)URL.revokeObjectURL(movieURL);
+ movieURL=link;
+ el("movie").href=link;
+ el("movie").download=record.id+".mp4";
+ const size=record.size<1e6?Math.ceil(record.size/1000)+" kB":(record.size/1e6).toLocaleString("es",{maximumFractionDigits:1})+" MB";
+ el("movie").title="Descargar "+record.title+" · "+size;
+ video.src=link;
+ video.loop=record.id==="mar";
+ video.setAttribute("aria-label",record.title);
+ el("player").classList.toggle("tall",record.width<=record.height);
+ range.max=record.frames-1;range.value=0;
+ el("error").hidden=true;
+ if(!matchMedia("(prefers-reduced-motion: reduce)").matches)video.play().catch(()=>{});
+}
+function show(record,scroll=false){
+ const index=shown.indexOf(record);
+ if(index<0)return;
+ if(selected!==record){
+  video.pause();selected=record;loadMovie(record);
+  el("headline").textContent=record.title;
+  el("description").textContent=record.description;
+  el("prompt").textContent=record.request;
+  el("promptFeedback").textContent="";
+  const seconds=(record.frames/record.fps).toLocaleString("es",{maximumFractionDigits:2});
+  el("meta").textContent=record.width+" × "+record.height+"  ·  "+record.fps+" fps  ·  "+seconds+" s"+(record.synthetic?"  ·  Datos ficticios":"");
+  paint();
+ }
+ for(const [i,button] of [...items.children].entries())button.setAttribute("aria-current",String(i===index));
+ el("position").textContent=pad(index+1)+" / "+pad(shown.length);
+ el("prev").disabled=index===0;el("next").disabled=index===shown.length-1;
+ const b=items.children[index],y=b.getBoundingClientRect(),box=items.getBoundingClientRect();
+ if(y.top<box.top)items.scrollTop-=box.top-y.top;
+ else if(y.bottom>box.bottom)items.scrollTop+=y.bottom-box.bottom;
+ if(scroll&&matchMedia("(max-width:780px)").matches)el("player").scrollIntoView({block:"nearest"});
+}
+function filter(){
+ for(const button of el("filters").children)button.setAttribute("aria-pressed",String(button.textContent===group));
+ const words=clean(query.value).split(/\s+/).filter(w=>w&&!/^(un|una|el|la|los|las|de|con|del|para|en|y|video)$/.test(w));
+ shown=records.filter((r,i)=>(group==="Todos"||r.group===group)&&words.every(w=>searchable[i].includes(w)));
+ el("workspace").hidden=!shown.length;el("empty").hidden=!!shown.length;
+ el("count").textContent=shown.length+(shown.length===1?" video":" videos");
+ items.replaceChildren();
+ for(const record of shown){
+  const b=document.createElement("button"), n=document.createElement("span"), label=document.createElement("span");
+  n.textContent=pad(records.indexOf(record)+1);n.className="num";
+  const title=document.createElement("strong"), detail=document.createElement("small");
+  title.textContent=record.title;
+  detail.textContent=record.kind+"  ·  "+(record.frames/record.fps).toLocaleString("es",{maximumFractionDigits:2})+" s";
+  label.append(title,detail);b.append(n,label);b.className="choice";b.dataset.id=record.id;
+  b.onclick=()=>show(record,true);items.append(b);
+ }
+ if(shown.length)show(shown.includes(selected)?selected:shown[0]);
+ else video.pause();
+}
+el("prev").onclick=()=>show(shown[shown.indexOf(selected)-1]);
+el("next").onclick=()=>show(shown[shown.indexOf(selected)+1]);
+el("replay").onclick=()=>seek(0);
+el("expand").onclick=async()=>{
+ try{
+  if(document.fullscreenElement)await document.exitFullscreen();
+  else if(el("player").requestFullscreen)await el("player").requestFullscreen();
+  else if(video.webkitEnterFullscreen)video.webkitEnterFullscreen();
+ }catch{video.controls=true}
+};
+el("open").onclick=()=>{
+ video.pause();
+ el("name").textContent=selected.title;
+ el("instructions").textContent=selected.synthetic?"Estos datos son ficticios. Sustituye las filas, etiquetas y unidades antes de usarlas en tu video.":selected.id==="tinta"?"Las cifras miden estas tres animaciones. Vuelve a calcularlas si cambias la imagen, la cuadrícula o la duración.":"Ajusta la densidad, el horizonte o la duración del ciclo.";
+ el("code").textContent=selected.source;
+ if(sourceURL)URL.revokeObjectURL(sourceURL);
+ sourceURL=URL.createObjectURL(new Blob([selected.source],{type:"application/json"}));
+ el("source").href=sourceURL;el("source").download=selected.id+".json";
+ el("feedback").textContent="";el("dialog").showModal();
+};
+el("close").onclick=()=>el("dialog").close();
+async function copyText(id,status){
+ const copy=el(id).textContent;
+ try{
+  await navigator.clipboard.writeText(copy);
+  if(el(id).textContent===copy)el(status).textContent="Copiado";
+ }
+ catch{
+  if(el(id).textContent!==copy)return;
+  const selection=window.getSelection(), area=document.createRange();
+  area.selectNodeContents(el(id));selection.removeAllRanges();selection.addRange(area);
+  el(status).textContent="Texto seleccionado. Usa la opción Copiar.";
+ }
+}
+el("copy").onclick=()=>copyText("code","feedback");
+el("copyPrompt").onclick=()=>copyText("prompt","promptFeedback");
+el("play").onclick=video.onclick=toggle;
+video.onplay=video.onpause=video.onended=transport;
+video.onloadedmetadata=video.onseeked=paint;
+video.onerror=report;
+range.oninput=()=>seek(Number(range.value));
+query.oninput=filter;
+el("clear").onclick=()=>{group="Todos";query.value="";filter();query.focus()};
+document.addEventListener("visibilitychange",()=>{if(document.hidden)video.pause()});
+document.addEventListener("keydown",e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||el("dialog").open||!shown.length||e.target.closest("input,button,a,summary"))return;
+ if(e.key===" "){e.preventDefault();toggle()}
+ if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();seek(Number(range.value)+(e.key==="ArrowLeft"?-1:1))}
+});
+filter();
+</script>
+</body>
+</html>

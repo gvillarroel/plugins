@@ -162,10 +162,11 @@ class MarketFrames(unittest.TestCase):
     def setUpClass(cls):
         cls.runtime=sync_playwright().start()
         cls.addClassCleanup(cls.runtime.stop)
+        executable=os.environ.get("LINE_WORLD_BROWSER") or None
         try:
-            cls.browser=cls.runtime.chromium.launch()
+            cls.browser=cls.runtime.chromium.launch(executable_path=executable)
         except BrowserError as error:
-            if os.name!="nt" or "Executable doesn't exist" not in str(error):
+            if executable or os.name!="nt" or "Executable doesn't exist" not in str(error):
                 raise
             cls.browser=cls.runtime.chromium.launch(channel="msedge")
         cls.addClassCleanup(cls.browser.close)
@@ -428,6 +429,19 @@ class MarketFrames(unittest.TestCase):
             page,shots=self.load(fixture(),viewport)
             self.assertIn("0 pb",[r["s"] for r in self.frame(page,shots[-1]["start"],viewport)["drawn"]])
             page.close()
+
+    def test_ranked_closes_keep_their_own_units_on_mobile(self):
+        data=fixture()
+        data["series"]["btc"]["unidad"]="USD por BTC"
+        for key,expected in (("btc","USD por BTC"),("oro","USD por onza"),("nasdaq","Puntos")):
+            for metric in ("rank","change"):
+                with self.subTest(series=key,metric=metric):
+                    visual=recipe()
+                    visual[3].update(series=key,metric=metric)
+                    page,shots=self.load(data,(390,844),visual)
+                    pose=self.frame(page,shots[3]["end"]-1,(390,844))
+                    self.assertEqual([r["s"] for r in pose["drawn"] if r["y"]==218],[expected])
+                    page.close()
 
     def test_custom_fund_name_and_unit_do_not_claim_tlt(self):
         data=fixture()

@@ -1,4 +1,4 @@
 interface:
   display_name: "Line World Video"
-  short_description: "Clean explanatory videos with real photos and diagrams"
-  default_prompt: "Use $line-world-video to create a balanced explanatory video with borderless solid gray/red items, complete frame partitions, a guiding dot and editable timing. Use real photographs for documented physical objects and diagrams for mechanisms. For a paper, use actual PDF pages, source-region focus and linked table charts. Add visible titles only when requested."
+  short_description: "Editable films, diagrams and one-bit animated backgrounds"
+  default_prompt: "Use $line-world-video to create an explanatory video. Choose a ready diagram or infographic when it fits the user's evidence. Keep entity identities and units stable. For one pixel style, use the bundled one-ink renderer only on the requested layer or shot. Preview the result locally and reuse verified shots on revision. Use real photographs for documented objects and source pages for papers. Show titles only when requested. Review the exported MP4."

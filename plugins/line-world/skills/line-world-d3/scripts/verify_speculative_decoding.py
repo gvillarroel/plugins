@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
@@ -75,9 +76,10 @@ def main() -> int:
         checks["accessibleSvg"] = all(root.find("s:" + tag, namespace) is not None and (root.find("s:" + tag, namespace).text or "").strip() for tag in ("title", "desc"))
         with sync_playwright() as pw:
             browser = None
-            for channel in ([args.browser_channel] if args.browser_channel else [None, "msedge", "chrome"]):
+            executable = None if args.browser_channel else os.environ.get("LINE_WORLD_BROWSER")
+            for channel in ([args.browser_channel] if args.browser_channel or executable else [None, "msedge", "chrome"]):
                 try:
-                    browser = pw.chromium.launch(headless=True, **({"channel": channel} if channel else {}))
+                    browser = pw.chromium.launch(headless=True, executable_path=executable, channel=channel)
                     break
                 except Error:
                     continue

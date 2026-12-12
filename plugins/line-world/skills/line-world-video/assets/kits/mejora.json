@@ -1,0 +1,14 @@
+{
+  "brief": "¿Dónde cambió el tiempo por pedido tras ordenar los estantes?",
+  "intent": "paired-change",
+  "title": "Tiempo por pedido tras ordenar los estantes",
+  "unit": "min",
+  "focus": "Búsqueda",
+  "duration": 7,
+  "rows": [
+    {"item": "Registro", "before": 1, "after": 1},
+    {"item": "Búsqueda", "before": 8, "after": 3},
+    {"item": "Embalaje", "before": 3, "after": 3},
+    {"item": "Despacho", "before": 2, "after": 2}
+  ]
+}

@@ -15,6 +15,7 @@ import re
 import sys
 
 from playwright.sync_api import sync_playwright
+from colorset_adapter import COLORSET_CHOICES, active_colorset, category_palette
 
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,12 +43,19 @@ def script_json(value: object) -> str:
 
 
 def build_document(data: object, *, title: str = "Category catalogue", description: str = "Ordered categories shown as equal-size directly labeled tiles.",
-                   colorset: str = "colorset1", canvas: str = "#ffffff", width: int = 960, columns: int = 5,
+                   colorset: str = "auto", canvas: str = "#ffffff", width: int = 960, columns: int = 5,
                    svg_id: str = "category-grid", pattern_id: str = "d3-category-grid", tile_class: str = "category-tile") -> str:
     records = checked_data(data)
     palettes = json.loads((SKILL_ROOT / "assets/palettes/video-colors.json").read_text(encoding="utf-8"))["colorsets"]
-    if colorset not in palettes or canvas not in palettes[colorset]["allowed"]:
+    if not any(canvas in p["allowed"] for p in palettes.values()):
         raise ValueError("Canvas must be an exact lowercase token in the chosen bundled colorset")
+    if colorset == "auto" and canvas not in palettes["colorset1"]["allowed"]:
+        colorset = "colorset2"
+    decision, contract = category_palette(colorset, palettes, len(records), canvas)
+    colorset = decision["selected"]
+    if canvas not in contract["allowed"]:
+        raise ValueError("Canvas must belong to the selected colorset")
+    palettes[colorset] = contract
     if not title.strip() or not description.strip():
         raise ValueError("Title and description must be non-empty")
     if not 320 <= width <= 4096 or not 1 <= columns <= 12:
@@ -55,7 +63,7 @@ def build_document(data: object, *, title: str = "Category catalogue", descripti
     for name,value in [("SVG ID",svg_id),("pattern ID",pattern_id),("tile class",tile_class)]:
         if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*",value):
             raise ValueError(f"{name} must be one simple identifier")
-    config = dict(data=records,title=title,description=description,colorset=colorset,canvas=canvas,width=width,columns=columns,
+    config = dict(data=records,title=title,description=description,colorset=colorset,paletteDecision=decision,canvas=canvas,width=width,columns=columns,
                   svgId=svg_id,patternId=pattern_id,tileClass=tile_class,text=palettes[colorset]["textOnFill"][canvas])
     template = (SKILL_ROOT / "assets/templates/category-grid.html").read_text(encoding="utf-8")
     replacements = {"__TITLE__":escape(title),"__DESC__":escape(description),"__SVG_ID__":svg_id,"__PATTERN_ID__":pattern_id,
@@ -92,7 +100,7 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--screenshot",type=Path,help="Optional desktop SVG inspection PNG")
     parser.add_argument("--title",default="Category catalogue")
     parser.add_argument("--description",default="Ordered categories shown as equal-size directly labeled tiles.")
-    parser.add_argument("--colorset",choices=("colorset1","colorset2"),default="colorset1")
+    parser.add_argument("--colorset",choices=COLORSET_CHOICES,default="auto")
     parser.add_argument("--canvas",default="#ffffff")
     parser.add_argument("--width",type=int,default=960,help="Maximum page width; narrower layouts recompute columns")
     parser.add_argument("--columns",type=int,default=5,help="Maximum columns; mobile uses fewer columns with complete tile bounds")
@@ -134,7 +142,8 @@ def main() -> int:
                 browser.close()
     except (OSError,ValueError) as error:
         parser.exit(1,f"[ERROR] {error}\n")
-    print(json.dumps({"output":str(args.output),"svg":str(args.svg_output) if args.svg_output else None,"allocation":str(args.allocation_output) if args.allocation_output else None,"colorset":args.colorset}))
+    selected = active_colorset(document)
+    print(json.dumps({"output":str(args.output),"svg":str(args.svg_output) if args.svg_output else None,"allocation":str(args.allocation_output) if args.allocation_output else None,"colorset":selected}))
     return 0
 
 

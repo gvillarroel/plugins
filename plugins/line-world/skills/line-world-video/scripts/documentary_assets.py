@@ -6,7 +6,6 @@
 """Cache reviewed documentary photographs and bake restrained visual treatments."""
 import argparse
 import base64
-import functools
 import html
 import io
 import inspect
@@ -15,9 +14,7 @@ import os
 import re
 import subprocess
 import sys
-import threading
 from pathlib import Path
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 from media_assets import digest, fetch, save
 
@@ -209,15 +206,15 @@ def audit(story, manifest, output, html_path=None, screenshot=None):
     observed = []
     if html_path:
         from playwright.sync_api import sync_playwright
-        class Quiet(SimpleHTTPRequestHandler):
-            def log_message(self, *args): pass
-        server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(html_path.parent.resolve())))
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            with sync_playwright() as pw:
-                cache = Path(os.environ.get('LOCALAPPDATA', '')) / 'ms-playwright'; paths = sorted(cache.glob('chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe'), reverse=True)
-                browser = pw.chromium.launch(executable_path=str(paths[0]) if paths else None, headless=True)
-                page = browser.new_page(viewport={'width': 1920, 'height': 1080}); page.goto(f'http://127.0.0.1:{server.server_port}/{html_path.name}'); page.evaluate('async()=>{await document.fonts.ready;if(window.ready)await window.ready;}')
+        from local_scene import open_local_scene
+        with sync_playwright() as pw:
+            cache = Path(os.environ.get('LOCALAPPDATA', '')) / 'ms-playwright'; paths = sorted(cache.glob('chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe'), reverse=True)
+            browser = pw.chromium.launch(executable_path=os.environ.get("LINE_WORLD_BROWSER") or (str(paths[0]) if paths else None), headless=True)
+            try:
+                page = browser.new_page(viewport={'width': 1920, 'height': 1080})
+                page.on('pageerror', lambda e: issues.append(str(e)))
+                open_local_scene(page, html_path, issues)
+                page.evaluate('async()=>{await document.fonts.ready;if(window.ready)await window.ready;}')
                 for binding in bindings:
                     actual = page.evaluate('''b=>{const scene=document.getElementById('scene-'+b.scene)||document;const object=[...scene.querySelectorAll('[data-object-id]')].find(e=>e.dataset.objectId===b.object);const image=object?.querySelector('[data-documentary-id]');return{asset:image?.dataset.documentaryId,href:image?.getAttribute('href')||image?.getAttribute('src'),box:object?(()=>{const x=typeof object.getBBox==='function'?object.getBBox():object.getBoundingClientRect();return{x:x.x,y:x.y,width:x.width,height:x.height};})():null};}''', binding)
                     if actual['asset'] != binding['asset'] or not (actual.get('href') or '').endswith(binding['file']) or not actual.get('box') or min(actual['box']['width'], actual['box']['height']) <= 0:
@@ -226,8 +223,8 @@ def audit(story, manifest, output, html_path=None, screenshot=None):
                 if screenshot:
                     screenshot.parent.mkdir(parents=True, exist_ok=True)
                     page.screenshot(path=str(screenshot))
+            finally:
                 browser.close()
-        finally: server.shutdown()
     report = {'ok': not issues, 'sourceAssetsVerified': len(assets) if not issues else None, 'oneBitPalettesVerified': one_bit, 'photoBindings': len(bindings), 'renderedVerification': 'observed' if html_path else 'pending', 'bindings': observed or bindings, 'issues': issues}
     if screenshot: report['screenshot'] = str(screenshot)
     save(output, report); return report

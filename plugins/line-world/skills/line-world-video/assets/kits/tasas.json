@@ -1,0 +1,11 @@
+{
+  "brief": "¿Qué ruta entregó a tiempo una mayor proporción de pedidos?",
+  "intent": "compare-categories",
+  "title": "Entregas a tiempo por ruta",
+  "focus": "Sur",
+  "duration": 6,
+  "rows": [
+    {"category": "Norte", "numerator": 48, "denominator": 60},
+    {"category": "Sur", "numerator": 36, "denominator": 40}
+  ]
+}

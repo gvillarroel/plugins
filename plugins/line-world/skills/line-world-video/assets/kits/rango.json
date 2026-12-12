@@ -1,0 +1,12 @@
+{
+  "brief": "¿Cómo se acota la ventana de entrega tras cada aviso?",
+  "intent": "interval-refinement",
+  "title": "Plazo de entrega desde la compra",
+  "unit": "min",
+  "duration": 5,
+  "rows": [
+    {"order": 1, "step": "Compra", "low": 10, "high": 60},
+    {"order": 2, "step": "Despacho", "low": 20, "high": 40},
+    {"order": 3, "step": "Aviso final", "low": 25, "high": 30}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "brief": "¿Qué componentes cambiaron de estado durante el turno?",
+  "fields": {"item": "Servicio", "before": "Al inicio", "after": "Al cierre"},
+  "duration": 5,
+  "rows": [
+    {"Servicio": "Pagos", "Al inicio": "En revisión", "Al cierre": "Activo"},
+    {"Servicio": "Búsqueda", "Al inicio": "Activo", "Al cierre": "Activo"},
+    {"Servicio": "Correo", "Al inicio": "Inactivo", "Al cierre": "En revisión"}
+  ]
+}

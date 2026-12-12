@@ -1,0 +1,12 @@
+{
+  "brief": "¿Cambiaron igual los recuentos desde que abrió cada puerta?",
+  "unit": "visitantes",
+  "rows": [
+    {"series": "Puerta A", "origin": "08:10", "clock": "08:10", "value": 3},
+    {"series": "Puerta A", "origin": "08:10", "clock": "08:15", "value": 5},
+    {"series": "Puerta A", "origin": "08:10", "clock": "08:25", "value": 9},
+    {"series": "Puerta B", "origin": "09:20", "clock": "09:20", "value": 3},
+    {"series": "Puerta B", "origin": "09:20", "clock": "09:25", "value": null},
+    {"series": "Puerta B", "origin": "09:20", "clock": "09:35", "value": 9}
+  ]
+}

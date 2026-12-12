@@ -70,6 +70,38 @@ class ReviewTests(unittest.TestCase):
         path=self.document('source-safe',False);before=path.read_bytes();result=self.invoke(self.root,path)
         self.assertEqual(result.returncode,2);self.assertIn('separate review directory',result.stderr);self.assertEqual(path.read_bytes(),before)
 
+    def test_source_cache_distinguishes_entry_points_and_module_edits(self):
+        first = self.document('safe-pose', False)
+        second = self.document('collision-pose', True)
+        module = self.root / 'poses.mjs'
+        module.write_text('export const initialX = 10')
+        def fingerprint(document):
+            return review.source_fingerprint(document, [], 'global', 30, 640, 360,
+                                             self.root / 'audit', [], '#guide')
+        original = fingerprint(first)
+        self.assertEqual(original, fingerprint(first))
+        self.assertNotEqual(original, fingerprint(second))
+        module.write_text('export const initialX = 250')
+        self.assertNotEqual(original, fingerprint(first))
+
+    def test_offline_review_loads_relative_modules_and_tracks_missing_assets(self):
+        from playwright.sync_api import sync_playwright
+
+        path = self.root / "sección #1.html"
+        (self.root / "value.mjs").write_text("export const value = 7;", encoding="utf-8")
+        path.write_text('<script type="module">import {value} from "./value.mjs?v=3";'
+                        'window.loaded = value;</script>', encoding="utf-8")
+        errors = []
+        with sync_playwright() as runtime:
+            browser = runtime.chromium.launch(executable_path=review.browser_path())
+            page = browser.new_page()
+            review.open_local_scene(page, path, errors)
+            self.assertEqual(page.evaluate("window.loaded"), 7)
+            self.assertEqual(errors, [])
+            self.assertEqual(page.evaluate("fetch('missing.json').then(r=>r.status)"), 404)
+            self.assertIn("missing.json", errors[0])
+            browser.close()
+
     def test_unsafe_or_duplicate_scene_identifiers_are_rejected(self):
         for scenes in [[{'id':'../escape','clipSeconds':11}],[{'id':'same','clipSeconds':5.5},{'id':'same','clipSeconds':5.5}]]:
             with self.subTest(scenes=scenes),self.assertRaisesRegex(ValueError,'scene IDs'):

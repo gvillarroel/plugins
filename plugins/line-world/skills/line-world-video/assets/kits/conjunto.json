@@ -1,0 +1,10 @@
+{
+  "brief": "¿Qué porcentaje de pedidos llegó a tiempo entre las dos rutas?",
+  "intent": "pooled-rate",
+  "title": "Entregas a tiempo en ambas rutas",
+  "duration": 8,
+  "rows": [
+    {"category": "Norte", "numerator": 48, "denominator": 60},
+    {"category": "Sur", "numerator": 36, "denominator": 40}
+  ]
+}

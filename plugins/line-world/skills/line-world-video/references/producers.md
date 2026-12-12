@@ -13,6 +13,10 @@ video contract to each, and records source/profile hashes. Its Mermaid copy
 also replaces the generic CS1 solid finish with the bundled native video finish.
 Read [plugin profiles](plugin-profiles.md) when maintaining or testing the plugin.
 
+- [Three.js](../../line-world-threejs/SKILL.md) provides a native 3D shot or
+  straight-alpha overlay. Use the exported MP4 for a cut and MOV for a timed
+  insert. For linked views, call `renderAt` after readiness and map returned
+  focus ports to the parent clock. The model IDs stay fixed as the camera moves.
 - **D3:** own data joins, scales, chart geometry and seeded layouts. The starter
   is a custom linked multi-view composition using genuine bundled D3 7.9.0.
   Standalone documents outside the plugin follow the general builder workflow. Pass
