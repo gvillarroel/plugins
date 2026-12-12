@@ -157,6 +157,30 @@ class PairedTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cmp.validation_schedule(schedule, rows, private)
 
+    def test_published_examples_match_frozen_teaching_cases(self):
+        from pypdf import PdfReader
+        from component_report import write_reports
+
+        samples = Path(__file__).resolve().parents[3] / "docs" / "examples"
+        if not samples.exists():
+            self.skipTest("Standalone skill without plugin documentation")
+        for kind, filename in (("plugin", "plugin-off-vs-on"), ("harness", "codex-vs-pi")):
+            plan = cmp.read_json((cmp.EXAMPLES / f"{kind}.json").read_bytes())
+            schedule = cmp.make_schedule(plan)
+            summary = cmp.compare(schedule, list(cmp.demo_rows(schedule)))
+            with tempfile.TemporaryDirectory() as temp:
+                write_reports(summary, Path(temp))
+                self.assertEqual((Path(temp) / "report.md").read_text(encoding="utf-8"),
+                                 (samples / f"{filename}.md").read_text(encoding="utf-8"))
+                for pdf in (samples / f"{filename}.pdf", Path(temp) / "report.pdf"):
+                    pages = PdfReader(pdf, strict=True).pages
+                    self.assertEqual(len(pages), 1)
+                    content = " ".join(pages[0].extract_text().split())
+                    for fact in ("DATOS SINTÉTICOS", summary["decision"], summary["digest"][:12],
+                                 summary["baseline"]["label"], summary["candidate"]["label"],
+                                 "0,0167 USD", "0,0186 USD", "+50,0 pp" if kind == "plugin" else "+8,3 pp"):
+                        self.assertIn(fact, content)
+
     def test_cli_roundtrip_and_refusal_to_overwrite(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

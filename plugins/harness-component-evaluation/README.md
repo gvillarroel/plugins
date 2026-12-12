@@ -17,6 +17,13 @@ python skills/compare-harness-components/scripts/compare_components.py demo plug
 
 Each example writes `report.md`, `report.pdf`, `summary.json` and reproducible synthetic inputs. These examples demonstrate the decision rule. They measure no live product performance.
 
+### Synthetic sample reports
+
+| Comparison | Markdown | One-page PDF |
+| --- | --- | --- |
+| Codex vs Pi | [Read](docs/examples/codex-vs-pi.md) | [View](docs/examples/codex-vs-pi.pdf) |
+| Plugin disabled vs enabled | [Read](docs/examples/plugin-off-vs-on.md) | [View](docs/examples/plugin-off-vs-on.pdf) |
+
 ## Migration from Harbor
 
 Install `harness-component-evaluation@gvillarroel-plugins` in place of `harbor@gvillarroel-plugins`, or point Pi to `./plugins/harness-component-evaluation`. Update old package-qualified invocations and local paths. Existing `harbor-*` skills, job formats, the Harbor CLI and the Python package retain their names. Keep historical studies and their evidence intact.
