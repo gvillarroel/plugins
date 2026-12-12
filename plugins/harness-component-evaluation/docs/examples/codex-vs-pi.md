@@ -8,12 +8,13 @@ Pi passed more tasks consistently but failed a required regression test.
 
 ## Tasks passed on every attempt
 
-| Configuration | Tasks | Success rate |
-| --- | ---: | ---: |
-| Codex | 7 of 12 | 58.3% |
-| Pi | 8 of 12 | 66.7% |
+![Codex, 7 of 12, 58.3% ± 14.2 pp. Pi, 8 of 12, 66.7% ± 13.6 pp](codex-vs-pi.svg)
 
-**+8.3 percentage points**. 2 improved, 1 regressed, and 9 stayed the same.
+The ±1 SD ranges overlap from 53.1% to 72.6%.
+
+**+8.3 percentage points**. The 95% confidence interval spans -24.4 to +39.7 pp.
+
+2 improved, 1 regressed, and 9 stayed the same.
 
 ## Performance breakdown
 
@@ -34,7 +35,7 @@ pp = percentage points. Changes use unrounded values.
 
 Development set of 12 tasks across 12 families, with 3 attempts per task per configuration. Both used demo-model-v1.
 
-Exact McNemar test, p = 1.000 (threshold 0.05).
+Whiskers show one bootstrap standard deviation of each rate. The paired score interval is approximate. Exact McNemar test, p = 1.000 (threshold 0.05).
 
 The candidate failed 1 required regression test. No previously reliable task may regress.
 

@@ -15,7 +15,7 @@ python skills/compare-harness-components/scripts/compare_components.py demo harn
 python skills/compare-harness-components/scripts/compare_components.py demo plugin --out demo-plugin
 ~~~
 
-Each example writes `report.md`, `report.pdf`, `summary.json` and reproducible synthetic inputs. These examples demonstrate the decision rule. They measure no live product performance.
+Each example writes `report.md` with `reliability.svg`, a self-contained `report.pdf`, `summary.json` and reproducible synthetic inputs. The chart shows ±1 bootstrap SD of each rate. The paired confidence interval uses the plan’s confidence level (95% in the examples). These examples demonstrate the decision rule. They measure no live product performance.
 
 ### Synthetic sample reports
 

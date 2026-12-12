@@ -188,6 +188,58 @@ def mcnemar(wins, losses):
     return 2 * total / (1 << n)
 
 
+def paired_score_interval(wins, losses, n, alpha):
+    """Invert Tango's two-sided paired score test. Return candidate minus baseline in pp."""
+    delta = (wins - losses) / n
+    discordance = (wins + losses) / n
+    # Use the lower tail to retain precision at high confidence levels.
+    if alpha / 2 == 0:
+        return [-100.0, 100.0]
+    z2 = statistics.NormalDist().inv_cdf(alpha / 2) ** 2
+
+    def endpoint(bound):
+        inside, outside = delta, bound
+        for _ in range(60):
+            trial = (inside + outside) / 2
+            # Constrained MLE of the discordant fraction for this hypothesized difference.
+            linear = discordance + delta * trial
+            constant = delta * trial - (1 - discordance) * trial**2
+            root = (linear + math.sqrt(max(0, linear**2 - 4 * constant))) / 2
+            q = min(1, max(abs(trial), root))
+            if n * (delta - trial)**2 <= z2 * (q - trial**2):
+                inside = trial
+            else:
+                outside = trial
+        return 100 * inside
+
+    return [endpoint(-1), endpoint(1)]
+
+
+def uncertainty(base, candidate, wins, losses, n, families, alpha):
+    """Keep each pair together. Repeats determine reliability, not the sample size."""
+    reason = None
+    if n != families:
+        reason = "Several tasks share a family."
+    elif n < 2:
+        reason = "Only one task pair was observed."
+    result = {"confidence_level": 1 - alpha, "method": "Tango paired score",
+              "delta_ci_pp": None, "sd_overlap_pct": None, "unavailable_reason": reason}
+    intervals = []
+    for arm in (base, candidate):
+        rate = arm["reliable"]
+        # Exact SD of the empirical task-bootstrap distribution of this rate.
+        sd = None if reason else math.sqrt(rate * (1 - rate) / n)
+        arm["rate_bootstrap_sd"] = sd
+        if sd is not None:
+            intervals.append((max(0, rate - sd), min(1, rate + sd)))
+    if not reason:
+        low = max(a for a, _ in intervals)
+        high = min(b for _, b in intervals)
+        result["sd_overlap_pct"] = [100 * low, 100 * high] if low <= high else []
+        result["delta_ci_pp"] = paired_score_interval(wins, losses, n, alpha)
+    return result
+
+
 def aggregate(plan, indexed, arm):
     groups = [[indexed[arm, case["id"], repeat] for repeat in range(1, plan["repeats"] + 1)]
               for case in plan["cases"]]
@@ -313,6 +365,7 @@ def compare(schedule, rows):
         digest=schedule["digest"], evidence_digest=digest([indexed[k] for k in sorted(indexed)]),
         cases=n, families=families, baseline=base, candidate=candidate,
         wins=wins, losses=losses, ties=n - wins - losses, delta_pp=(wins - losses) * 100 / n,
+        uncertainty=uncertainty(base, candidate, wins, losses, n, families, plan["gates"]["alpha"]),
         p_value=mcnemar(wins, losses) if n == families else None,
         regression_failures=sum(not passed and c["suite"] == "regression" for c, passed in zip(plan["cases"], b)),
         checks=[{**c, "baseline": rates_a[c["id"]], "candidate": rates_b[c["id"]]} for c in plan["checks"]],
@@ -379,7 +432,7 @@ def report(schedule, rows, output):
 
     summary = compare(schedule, rows)
     output.mkdir(parents=True, exist_ok=True)
-    require(not any((output / name).exists() for name in ("summary.json", "report.md", "report.pdf")),
+    require(not any((output / name).exists() for name in ("summary.json", "report.md", "report.pdf", "reliability.svg")),
             "Choose a fresh report directory")
     write_reports(summary, output)
     write_new(output / "summary.json", summary)

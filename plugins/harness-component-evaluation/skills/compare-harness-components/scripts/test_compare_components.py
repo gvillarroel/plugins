@@ -57,12 +57,49 @@ class PairedTests(unittest.TestCase):
         self.assertNotIn(self.plan["cases"][0]["checksum"], json.dumps(s))
         self.assertEqual(s, cmp.compare(self.schedule, self.rows))
 
+    def test_task_bootstrap_and_paired_interval(self):
+        for kind, expected_sd, bounds, overlap in (
+                ("plugin", (14.23, 7.98), (13.625899, 74.621840), []),
+                ("harness", (14.23, 13.61), (-24.410196, 39.745681), [53.1, 72.6])):
+            plan = cmp.read_json((cmp.EXAMPLES / f"{kind}.json").read_bytes())
+            for k in (2, 3, 6):
+                schedule = cmp.make_schedule(dict(plan, repeats=k))
+                data = cmp.compare(schedule, list(cmp.demo_rows(schedule)))
+                u = data["uncertainty"]
+                self.assertEqual(u["confidence_level"], 0.95)
+                for arm, sd in zip(cmp.ARMS, expected_sd):
+                    self.assertAlmostEqual(data[arm]["rate_bootstrap_sd"] * 100, sd, places=2)
+                for limit, expected in zip(u["delta_ci_pp"], bounds):
+                    self.assertAlmostEqual(limit, expected, places=5)
+                self.assertEqual([round(x, 1) for x in u["sd_overlap_pct"]], overlap)
+
+    def test_score_boundaries_confidence_and_symmetry(self):
+        for wins, losses in [(0, 0), (12, 0), (0, 12), (2, 1), (4, 0), (5, 7)]:
+            lo, hi = cmp.paired_score_interval(wins, losses, 12, 0.05)
+            other = cmp.paired_score_interval(losses, wins, 12, 0.05)
+            self.assertAlmostEqual(lo, -other[1])
+            self.assertAlmostEqual(hi, -other[0])
+            self.assertTrue(-100 <= lo <= 100 * (wins - losses) / 12 <= hi <= 100)
+            wider = cmp.paired_score_interval(wins, losses, 12, 0.01)
+            self.assertTrue(wider[0] <= lo < hi <= wider[1])
+        self.assertAlmostEqual(cmp.paired_score_interval(0, 0, 12, 0.05)[1], 24.2494007)
+
+    def test_one_pair_is_descriptive(self):
+        schedule = cmp.make_schedule(dict(self.plan, cases=self.plan["cases"][:1]))
+        data = cmp.compare(schedule, list(cmp.demo_rows(schedule)))
+        self.assertIsNone(data["uncertainty"]["delta_ci_pp"])
+        self.assertIsNone(data["uncertainty"]["sd_overlap_pct"])
+        self.assertIsNone(data["baseline"]["rate_bootstrap_sd"])
+
     def test_no_inference_for_correlated_cases(self):
         self.plan["cases"][0]["family"] = self.plan["cases"][1]["family"]
         schedule = cmp.make_schedule(self.plan)
         s = cmp.compare(schedule, list(cmp.demo_rows(schedule)))
         self.assertEqual(11, s["families"])
         self.assertIsNone(s["p_value"])
+        self.assertIsNone(s["uncertainty"]["delta_ci_pp"])
+        self.assertIsNone(s["uncertainty"]["sd_overlap_pct"])
+        self.assertIsNone(s["candidate"]["rate_bootstrap_sd"])
         self.assertIn("Insufficient", s["decision"])
 
     def test_schedule_drift_and_wrong_observations(self):
@@ -170,13 +207,18 @@ class PairedTests(unittest.TestCase):
             summary = cmp.compare(schedule, list(cmp.demo_rows(schedule)))
             with tempfile.TemporaryDirectory() as temp:
                 write_reports(summary, Path(temp))
-                self.assertEqual((Path(temp) / "report.md").read_text(encoding="utf-8"),
+                md = (Path(temp) / "report.md").read_text(encoding="utf-8")
+                self.assertEqual(md.replace("](reliability.svg)", f"]({filename}.svg)"),
                                  (samples / f"{filename}.md").read_text(encoding="utf-8"))
+                self.assertEqual((Path(temp) / "reliability.svg").read_text(encoding="utf-8"),
+                                 (samples / f"{filename}.svg").read_text(encoding="utf-8"))
                 for pdf in (samples / f"{filename}.pdf", Path(temp) / "report.pdf"):
                     pages = PdfReader(pdf, strict=True).pages
                     self.assertEqual(len(pages), 1)
                     content = " ".join(pages[0].extract_text().split())
                     for fact in ("Synthetic example", summary["decision"], "Evaluation details",
+                                 "95% confidence interval", "±14.2 pp",
+                                 "+13.6 to +74.6 pp" if kind == "plugin" else "-24.4 to +39.7 pp",
                                  summary["baseline"]["label"], summary["candidate"]["label"],
                                  "0.01665", "0.01865", "+50.0 percentage points" if kind == "plugin"
                                  else "+8.3 percentage points"):
@@ -195,8 +237,14 @@ class PairedTests(unittest.TestCase):
             self.assertEqual(run("plan", cmp.EXAMPLES / "plugin.json", "--out", "schedule.json").returncode, 0)
             result = run("report", "schedule.json", "sample/results.jsonl", "--out", "new")
             self.assertEqual(result.returncode, 0, result.stderr)
-            for name in ("report.md", "report.pdf", "summary.json"):
+            for name in ("report.md", "report.pdf", "summary.json", "reliability.svg"):
                 self.assertEqual((root / "sample" / name).read_bytes(), (root / "new" / name).read_bytes())
+            (root / "existing").mkdir()
+            chart = root / "existing" / "reliability.svg"
+            chart.write_text("keep", encoding="utf-8")
+            self.assertNotEqual(run("report", "schedule.json", "sample/results.jsonl",
+                                    "--out", "existing").returncode, 0)
+            self.assertEqual(chart.read_text(encoding="utf-8"), "keep")
             cmp.write_new(root / "change.json", self.change)
             again = run("iterate", "schedule.json", "sample/results.jsonl", "change.json", "--out", "next.json")
             self.assertEqual(again.returncode, 0, again.stderr)

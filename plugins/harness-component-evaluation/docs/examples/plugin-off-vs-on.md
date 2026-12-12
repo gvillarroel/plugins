@@ -8,12 +8,13 @@ Reliability improved with no previously reliable tasks lost.
 
 ## Tasks passed on every attempt
 
-| Configuration | Tasks | Success rate |
-| --- | ---: | ---: |
-| Plugin off | 5 of 12 | 41.7% |
-| Plugin on | 11 of 12 | 91.7% |
+![Plugin off, 5 of 12, 41.7% ± 14.2 pp. Plugin on, 11 of 12, 91.7% ± 8.0 pp](plugin-off-vs-on.svg)
 
-**+50.0 percentage points**. 6 improved, 0 regressed, and 6 stayed the same.
+The ±1 SD ranges do not overlap.
+
+**+50.0 percentage points**. The 95% confidence interval spans +13.6 to +74.6 pp.
+
+6 improved, 0 regressed, and 6 stayed the same.
 
 ## Performance breakdown
 
@@ -34,6 +35,6 @@ pp = percentage points. Changes use unrounded values.
 
 Development set of 12 tasks across 12 families, with 3 attempts per task per configuration. Both used demo-model-v1.
 
-Exact McNemar test, p = 0.031 (threshold 0.05).
+Whiskers show one bootstrap standard deviation of each rate. The paired score interval is approximate. Exact McNemar test, p = 0.031 (threshold 0.05).
 
 **Next step**  Run both configurations on real tasks before making a decision.

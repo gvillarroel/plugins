@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="93" viewBox="0 0 512 62" font-family="Helvetica, Arial, sans-serif">
+<title>Tasks passed on every attempt</title>
+<desc>Codex, 7 of 12, 58.3% ± 14.2 pp. Pi, 8 of 12, 66.7% ± 13.6 pp</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="0" y="19.07" text-anchor="start" font-size="10.5" font-weight="700" fill="#333e48">Codex</text>
+<rect x="118" y="10.5" width="216.000000" height="10" fill="#e7e7e7"/>
+<rect x="118" y="10.5" width="126.000000" height="10" fill="#333e48"/>
+<line x1="213.259148" x2="274.740852" y1="15.5" y2="15.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="213.259148" x2="213.259148" y1="21.5" y2="9.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="274.740852" x2="274.740852" y1="21.5" y2="9.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="213.259148" x2="274.740852" y1="15.5" y2="15.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<line x1="213.259148" x2="213.259148" y1="21.5" y2="9.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<line x1="274.740852" x2="274.740852" y1="21.5" y2="9.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<text x="400" y="18.9" text-anchor="end" font-size="10" font-weight="400" fill="#333e48">7 of 12</text>
+<text x="453" y="19.07" text-anchor="end" font-size="10.5" font-weight="700" fill="#333e48">58.3%</text>
+<text x="509" y="18.9" text-anchor="end" font-size="10" font-weight="400" fill="#333e48">±14.2 pp</text>
+<text x="0" y="50.07" text-anchor="start" font-size="10.5" font-weight="700" fill="#333e48">Pi</text>
+<rect x="118" y="41.5" width="216.000000" height="10" fill="#e7e7e7"/>
+<rect x="118" y="41.5" width="144.000000" height="10" fill="#9e1b32"/>
+<line x1="232.606123" x2="291.393877" y1="46.5" y2="46.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="232.606123" x2="232.606123" y1="52.5" y2="40.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="291.393877" x2="291.393877" y1="52.5" y2="40.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="232.606123" x2="291.393877" y1="46.5" y2="46.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<line x1="232.606123" x2="232.606123" y1="52.5" y2="40.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<line x1="291.393877" x2="291.393877" y1="52.5" y2="40.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<text x="400" y="49.9" text-anchor="end" font-size="10" font-weight="400" fill="#333e48">8 of 12</text>
+<text x="453" y="50.07" text-anchor="end" font-size="10.5" font-weight="700" fill="#333e48">66.7%</text>
+<text x="509" y="49.9" text-anchor="end" font-size="10" font-weight="400" fill="#333e48">±13.6 pp</text>
+</svg>

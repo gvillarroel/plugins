@@ -48,9 +48,9 @@ For each entry in `schedule.runs` copy its six identity fields unchanged into on
 uv run scripts/compare_components.py report schedule.json results.jsonl --out round-01
 ~~~
 
-Both English briefs start with the comparison, recommendation and a one-sentence reason. Label simulated data once at the top. Show the overall result first, then the quality and resource breakdown, then the setup, uncertainty, limits and next step. Use colorset1 as a restrained accent. Keep study IDs, digests and the complete list of gate findings in `summary.json` for audit.
+Both English briefs start with the comparison, recommendation and a one-sentence reason. Label simulated data once at the top. Show the primary rates and uncertainty first, then the quality and resource breakdown, then the setup, statistical method, limits and next step. Use colorset1 as a restrained accent. Keep study IDs, digests and the complete list of gate findings in `summary.json` for audit.
 
-The output directory contains `report.md`, `report.pdf` and `summary.json`. Use fresh paths. A changed schedule, incomplete pair, duplicate, extra row or invalid measurement aborts scoring. If preexisting data lack proof of matching treatment, cases and repetitions, document the missing evidence. Do not invent pairings or claim retrospective preregistration.
+Keep `report.md` and its `reliability.svg` together. The PDF embeds the same vector chart. The Markdown image description retains counts, rates and standard deviations for readers without images. The output also includes `summary.json`. Use fresh paths. A changed schedule, incomplete pair, duplicate, extra row or invalid measurement aborts scoring. If preexisting data lack proof of matching treatment, cases and repetitions, document the missing evidence. Do not invent pairings or claim retrospective preregistration.
 
 ## Interpret the decision
 
@@ -58,6 +58,13 @@ The output directory contains `report.md`, `report.pdf` and `summary.json`. Use 
 - Also report the observed fraction with **any success** (`pass@k` when exactly k trials were run), success per attempt, per-check rates and resources. If any value is missing for a resource in an arm, the arm's metric is unavailable. An unmeasured required candidate limit blocks a favorable result.
 - Use an exact two-sided McNemar test on discordant case pairs. Four wins with no losses give p = 0.125 even with many attempts per case. If families repeat, the report is descriptive and withholds the test. Use a separately preregistered family-level analysis or independent cases. Interpret p alongside effect size, power and losses. Insufficient evidence never establishes equivalence.
 - This automated rule targets **reliability gains**. Require a positive gain meeting the minimum, p at or below alpha, zero critical failures in B, every required regression case passing all attempts, and all other declared limits. Any violation retains A. Missing evidence defers the recommendation. A qualifying development result only advances to independent validation. For an efficiency-only study use a separately justified noninferiority design and decision rule.
+
+### Read the first chart
+
+- Bars show the fraction of tasks that passed every attempt. Each capped line spans **±1 bootstrap standard deviation (SD) of the rate**. The SD estimates how the rate varies when resampling the same number of task pairs with replacement. It is the standard error of the rate under the empirical distribution. For a binary outcome this is exactly `sqrt(p * (1 - p) / n)` with observed rate `p` and `n` task pairs. Repeats belong to their task. Neither individual attempts nor the spread of individual pass/fail flags is the unit of this chart.
+- The caption shows the intersection of the two ranges on the 0–100% scale. Overlap is descriptive. It gives neither the probability that one system wins nor a test of equivalence. Zero observed SD can occur when every task has the same outcome.
+- The **confidence interval** estimates the paired change in percentage points (B minus A). Its nominal level is `1 - gates.alpha`, for example 95% at 0.05. The [Tango paired score interval](https://search.r-project.org/CRAN/refmans/PropCIs/html/scoreci.mp.html) uses wins, losses and the full pair count. It is approximate and can differ from the exact McNemar test in small samples. The exact test and the frozen guardrails control the decision.
+- With fewer than two task pairs or shared families, omit the whiskers and interval and state why. For grouped data, prespecify a separate family-level analysis. In JSON, `rate_bootstrap_sd` is a fraction, `uncertainty.sd_overlap_pct` contains percent endpoints (empty for no overlap), and `uncertainty.delta_ci_pp` contains percentage-point endpoints. Unavailable values are `null`.
 
 ## Iterate from development
 
