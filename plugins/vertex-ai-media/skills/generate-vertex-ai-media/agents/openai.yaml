@@ -1,0 +1,4 @@
+interface:
+  display_name: "Generate Vertex AI Media"
+  short_description: "Create images and spoken audio with Vertex AI"
+  default_prompt: "Use $generate-vertex-ai-media to generate an image or narrate my script with Vertex AI and save the result locally."

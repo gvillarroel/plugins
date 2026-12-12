@@ -1,0 +1,4 @@
+interface:
+  display_name: "Generate OpenAI Media"
+  short_description: "Create images and spoken audio with OpenAI"
+  default_prompt: "Use $generate-openai-media to generate an image or narrate my script with OpenAI and save the result locally."

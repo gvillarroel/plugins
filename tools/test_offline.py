@@ -22,10 +22,12 @@ SUITES = {
     "knowledge-tools/skills/openwiki-knowledge": ["test_client"],
     "knowledge-tools/skills/television": ["test_generate_bundle"],
     "knowledge-tools/skills/xerj": ["test_xerj_api.OfflineTests"],
+    "openai-media/skills/generate-openai-media": ["test_openai_media"],
     "plugin-authoring/skills/desktop-plugin-ui": ["test_check_mcp_view", "test_check_skill_surface", "test_check_sources"],
     "reflex-xy/skills/reflex-xy": ["test_connected_spec"],
     "semantic-analysis/skills/index-knowledge-questions": ["test_question_index"],
     "store-studio/skills/create-printify-product": ["test_printify"],
+    "vertex-ai-media/skills/generate-vertex-ai-media": ["test_vertex_media"],
     "workflow-engineering/skills/jev-batch-decisions": ["test_jev_batch"],
     "workflow-engineering/skills/pi-durable-evolution": ["test_verify_cited_answers"],
 }
@@ -50,6 +52,7 @@ def main():
 
     for skill, tests in SUITES.items():
         run(skill, PLUGINS / skill / "scripts", [sys.executable, "-m", "unittest", *tests])
+    run("Media commands", PLUGINS.parent / "tools", [sys.executable, "-m", "unittest", "test_media_cli"])
     run("Node tests", PLUGINS, ["node", "--test", *NODE_TESTS])
     run("Packaged touch card", PLUGINS / "ui-touch-test", [
         sys.executable, str(PLUGINS / "plugin-authoring/skills/desktop-plugin-ui/scripts/check_mcp_view.py"),

@@ -387,6 +387,21 @@ Build Material UI components and themes.
 
 - [mui](../plugins/material-ui/skills/mui/SKILL.md)
 
+## openai-media
+
+Generate images and spoken narration through the OpenAI API. Choose image size, quality and background, or direct a voice and save the audio locally.
+
+| Client | Install command |
+| --- | --- |
+| Codex | `codex plugin add openai-media@gvillarroel-plugins` |
+| Claude Code | `claude plugin install openai-media@gvillarroel-plugins` |
+| GitHub Copilot CLI | `copilot plugin install openai-media@gvillarroel-plugins` |
+| Pi (skills) | `pi install ./plugins/openai-media` |
+
+**Skills**
+
+- [generate-openai-media](../plugins/openai-media/skills/generate-openai-media/SKILL.md)
+
 ## plugin-authoring
 
 Build, package and verify assistant plugins and MCP Apps using official provider references for desktop, web, IDE and terminal clients.
@@ -597,6 +612,21 @@ Abre una tarjeta interactiva para probar los toques en ChatGPT.
 **Skills**
 
 - [prueba-tactil](../plugins/ui-touch-test/skills/prueba-tactil/SKILL.md)
+
+## vertex-ai-media
+
+Generate images and spoken narration with Gemini on Google Cloud Vertex AI. Choose the project, location, aspect ratio or voice and save the media locally.
+
+| Client | Install command |
+| --- | --- |
+| Codex | `codex plugin add vertex-ai-media@gvillarroel-plugins` |
+| Claude Code | `claude plugin install vertex-ai-media@gvillarroel-plugins` |
+| GitHub Copilot CLI | `copilot plugin install vertex-ai-media@gvillarroel-plugins` |
+| Pi (skills) | `pi install ./plugins/vertex-ai-media` |
+
+**Skills**
+
+- [generate-vertex-ai-media](../plugins/vertex-ai-media/skills/generate-vertex-ai-media/SKILL.md)
 
 ## video-production
 

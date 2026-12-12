@@ -122,6 +122,12 @@
       "version": "1.0.2"
     },
     {
+      "name": "openai-media",
+      "source": "./plugins/openai-media",
+      "description": "Generate images and spoken narration through the OpenAI API. Choose image size, quality and background, or direct a voice and save the audio locally.",
+      "version": "1.0.0"
+    },
+    {
       "name": "plugin-authoring",
       "source": "./plugins/plugin-authoring",
       "description": "Build, package and verify assistant plugins and MCP Apps using official provider references for desktop, web, IDE and terminal clients.",
@@ -174,6 +180,12 @@
       "source": "./plugins/store-studio",
       "description": "Prepare, critique and market print-on-demand products with artwork, photoshoots and Printify workflows.",
       "version": "1.0.2"
+    },
+    {
+      "name": "vertex-ai-media",
+      "source": "./plugins/vertex-ai-media",
+      "description": "Generate images and spoken narration with Gemini on Google Cloud Vertex AI. Choose the project, location, aspect ratio or voice and save the media locally.",
+      "version": "1.0.0"
     },
     {
       "name": "video-production",

@@ -1,0 +1,16 @@
+{
+  "name": "openai-media",
+  "version": "1.0.0",
+  "description": "Generate images and spoken narration through the OpenAI API. Choose image size, quality and background, or direct a voice and save the audio locally.",
+  "author": {
+    "name": "Gerardo Villarroel"
+  },
+  "repository": "https://github.com/gvillarroel/plugins",
+  "keywords": [
+    "openai",
+    "gpt-image",
+    "gpt-audio",
+    "speech",
+    "narration"
+  ]
+}

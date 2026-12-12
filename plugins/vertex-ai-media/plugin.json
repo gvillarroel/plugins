@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "vertex-ai-media",
+  "version": "1.0.0",
+  "description": "Generate images and spoken narration with Gemini on Google Cloud Vertex AI. Choose the project, location, aspect ratio or voice and save the media locally.",
+  "author": {
+    "name": "Gerardo Villarroel"
+  },
+  "repository": "https://github.com/gvillarroel/plugins",
+  "keywords": ["vertex-ai", "google-cloud", "gemini", "image", "speech", "narration"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Vertex AI Media",
+        "shortDescription": "Generate images and voiceovers with Gemini on Vertex AI",
+        "developerName": "Gerardo Villarroel",
+        "category": "Creativity",
+        "capabilities": ["Read", "Write"],
+        "defaultPrompt": [
+          "Create a 16:9 cover image of a mountain lake at sunrise using Vertex AI.",
+          "Use Gemini on Vertex AI to narrate my Spanish script and save a WAV file.",
+          "Preview the Vertex AI model, location and output settings without making a request."
+        ]
+      }
+    }
+  }
+}

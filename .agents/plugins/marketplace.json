@@ -233,6 +233,18 @@
       "category": "Productivity"
     },
     {
+      "name": "openai-media",
+      "source": {
+        "source": "local",
+        "path": "./plugins/openai-media"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Creativity"
+    },
+    {
       "name": "plugin-authoring",
       "source": {
         "source": "local",
@@ -351,6 +363,18 @@
         "authentication": "ON_INSTALL"
       },
       "category": "Developer tools"
+    },
+    {
+      "name": "vertex-ai-media",
+      "source": {
+        "source": "local",
+        "path": "./plugins/vertex-ai-media"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Creativity"
     },
     {
       "name": "video-production",

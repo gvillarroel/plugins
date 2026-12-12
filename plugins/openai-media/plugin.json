@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "openai-media",
+  "version": "1.0.0",
+  "description": "Generate images and spoken narration through the OpenAI API. Choose image size, quality and background, or direct a voice and save the audio locally.",
+  "author": {
+    "name": "Gerardo Villarroel"
+  },
+  "repository": "https://github.com/gvillarroel/plugins",
+  "keywords": ["openai", "gpt-image", "gpt-audio", "speech", "narration"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "OpenAI Media",
+        "shortDescription": "Generate images and voiceovers with the OpenAI API",
+        "developerName": "Gerardo Villarroel",
+        "category": "Creativity",
+        "capabilities": ["Read", "Write"],
+        "defaultPrompt": [
+          "Generate a transparent PNG of a folded paper crane with OpenAI.",
+          "Read my script in Spanish with a warm, measured voice and save an MP3 using OpenAI.",
+          "Preview the settings for a landscape image without calling the OpenAI API."
+        ]
+      }
+    }
+  }
+}

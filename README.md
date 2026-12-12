@@ -4,6 +4,8 @@ Gerardo Villarroel's marketplace for Codex, Claude Code and GitHub Copilot CLI. 
 
 For personal utilities, `agent-utilities` includes `find-skills` and `delegate-map-reduce`. The `workstation-tools` plugin includes Playwright and the Google Workspace CLI workflow.
 
+For images and voiceovers, use [OpenAI Media](docs/catalog.md#openai-media) or [Vertex AI Media](docs/catalog.md#vertex-ai-media). Both include offline previews and examples for Spanish narration.
+
 ## Author a plugin
 
 Start with the [official provider references](plugins/plugin-authoring/skills/desktop-plugin-ui/references/providers.md)
