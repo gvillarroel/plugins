@@ -67,9 +67,10 @@ class EvolutionBrief(RateBrief):
         rows = [_transition_row("Candidate", data["candidate_counts"]),
                 _transition_row("Fixed baseline", data["baseline_counts"])]
         self.tables = [("Task transitions", ("Configuration", *columns), rows)]
+        group_table = None
         if data["groups"]:
             categories = [_transition_row(label, counts) for label, counts in data["groups"].items()]
-            self.tables.append(("Candidate transitions by task group", ("Task group", *columns), categories))
+            group_table = ("Candidate transitions by task group", ("Task group", *columns), categories)
 
         n, k = data["cases"], data["repeats"]
         diagnostics = data["diagnostics"]
@@ -83,6 +84,9 @@ class EvolutionBrief(RateBrief):
         rows.append(("Critical failures", *(str(d["critical"]) for d in diagnostics)))
         self.tables.append(("Task consistency and failures",
                             ("Measure", "Candidate R1", "Candidate R2", "Baseline R1", "Baseline R2"), rows))
+
+        if group_table:
+            self.tables.insert(1 if len(data["groups"]) <= 4 else 2, group_table)
 
         baseline = data["baseline_counts"]
         initial = baseline["retained"] + baseline["lost"]

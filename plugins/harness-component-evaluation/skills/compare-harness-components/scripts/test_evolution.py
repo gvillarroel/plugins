@@ -201,6 +201,13 @@ class EvolutionTests(unittest.TestCase):
                                 "query-plugin@", "Decision", "Next step", "Recommendation"):
                     self.assertNotIn(private, text)
 
+    def test_many_groups_follow_aggregate_failures(self):
+        data = self.compare()["aggregate"]
+        data["groups"] = {f"Group {i}": dict(retained=2, lost=0, gained=0, neither=0)
+                          for i in range(6)}
+        self.assertEqual([title for title, _, _ in EvolutionBrief(data).tables],
+                         ["Task transitions", "Task consistency and failures", "Candidate transitions by task group"])
+
     def test_shared_families_singletons_and_identical_labels(self):
         plan = copy.deepcopy(self.first["plan"])
         plan["cases"][0]["family"] = plan["cases"][1]["family"]

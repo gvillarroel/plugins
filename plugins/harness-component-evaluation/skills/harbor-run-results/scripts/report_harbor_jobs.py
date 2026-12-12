@@ -18,6 +18,8 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any, Iterable
 
+from pydantic import ValidationError
+
 from harbor.models.job.config import JobConfig
 from harbor.models.job.lock import JobLock
 from harbor.models.job.result import JobResult
@@ -103,10 +105,8 @@ def duration_ms(timing: TimingInfo | None) -> float | None:
 
 
 def agent_duration_ms(trial: TrialResult) -> float | None:
-    if trial.agent_execution is not None:
-        return duration_ms(trial.agent_execution)
     if not trial.step_results:
-        return None
+        return duration_ms(trial.agent_execution)
     timings = [step.agent_execution for step in trial.step_results]
     values = [duration_ms(timing) for timing in timings]
     if not values or any(value is None for value in values):
@@ -126,11 +126,8 @@ def exception_message(trial: TrialResult) -> str | None:
         if any(step.exception_info is not None for step in (trial.step_results or ())):
             return "Step execution error"
         return None
-    details = [
-        trial.exception_info.exception_type,
-        trial.exception_info.exception_message,
-    ]
-    return ": ".join(part for part in details if part)
+    # Exception strings can contain prompts, credentials or verifier output.
+    return "Trial execution error"
 
 
 def complete_usage(trial: TrialResult):
@@ -295,26 +292,55 @@ def load_optional_lock(
 
 
 def load_trials(
-    job_directory: Path, job_result: JobResult
+    job_directory: Path, job_result: JobResult, embedded: list[dict[str, Any]]
 ) -> list[tuple[TrialResult, Path]]:
-    paths = sorted(
-        path
-        for path in job_directory.glob("*/result.json")
-        if path.parent != job_directory
-    )
+    paths = sorted(job_directory.glob("*/result.json"))
     if paths:
-        return [
-            (TrialResult.model_validate(read_json(path)), path) for path in paths
-        ]
+        if not embedded:
+            return [(TrialResult.model_validate(read_json(path)), path) for path in paths]
+        children = [read_json(path) for path in paths]
+        # Native parsing generates random defaults even for identical inputs.
+        # Compare source records before coercion, independently of file order.
+        def snapshot(trials):
+            return sorted(json.dumps(t, sort_keys=True) for t in trials)
+
+        if snapshot(embedded) != snapshot(children):
+            raise ValueError("Embedded Harbor trials disagree with child results.")
+        return [(TrialResult.model_validate(raw), path) for raw, path in zip(children, paths)]
     return [
         (trial, job_directory / trial.trial_name / "result.json")
         for trial in job_result.trial_results
     ]
 
 
+def parse_job_result(raw: dict[str, Any]) -> JobResult:
+    """Check progress before native integer coercion, including legacy field aliases."""
+    stats = raw.get("stats")
+    if not isinstance(stats, dict):
+        raise ValueError("Missing Harbor job stats.")
+    for key, alias in (("n_completed_trials", "n_trials"), ("n_errored_trials", "n_errors")):
+        if key in stats and alias in stats and stats[key] != stats[alias]:
+            raise ValueError("Conflicting Harbor progress counts.")
+    for field in ("n_total_trials", "n_completed_trials", "n_trials", "n_errored_trials",
+                  "n_errors", "n_running_trials", "n_pending_trials", "n_cancelled_trials", "n_retries"):
+        source = raw if field == "n_total_trials" else stats
+        if field in source and (type(source[field]) is not int or source[field] < 0):
+            raise ValueError(f"Expected a nonnegative integer for {field}.")
+    result = JobResult.model_validate(raw)
+    if result.finished_at is not None:
+        try:
+            if result.finished_at < result.started_at:
+                raise ValueError("Harbor job finished before it started.")
+        except TypeError:
+            raise ValueError("Harbor job timestamps must use compatible timezones.") from None
+    return result
+
+
 def completeness_problems(job_result: JobResult, trial_count: int) -> list[str]:
     problems: list[str] = []
     stats = job_result.stats
+    if trial_count == 0:
+        problems.append("job contains no trial results")
     if job_result.finished_at is None:
         problems.append("job has no finished_at timestamp")
     if job_result.n_total_trials != trial_count:
@@ -343,8 +369,9 @@ def load_job(
     config_path = directory / "config.json"
     result_path = directory / "result.json"
     config = JobConfig.model_validate(read_json(config_path))
-    job_result = JobResult.model_validate(read_json(result_path))
-    loaded_trials = load_trials(directory, job_result)
+    raw_result = read_json(result_path)
+    job_result = parse_job_result(raw_result)
+    loaded_trials = load_trials(directory, job_result, raw_result.get("trial_results", []))
 
     # TrialResult defaults a missing ID to a new UUID on every parse.
     for trial, _ in loaded_trials:
@@ -363,6 +390,14 @@ def load_job(
         )
 
     problems = completeness_problems(job_result, len(loaded_trials))
+    # Harbor 0.18 counts top-level exceptions here. Step errors are
+    # additionally accounted for in the reporter's observed outcomes.
+    stats = job_result.stats
+    errors = [t.exception_info for t, _ in loaded_trials if t.exception_info is not None]
+    for field, observed in (("n_errored_trials", len(errors)),
+                            ("n_cancelled_trials", sum(e.exception_type == "CancelledError" for e in errors))):
+        if field in stats.model_fields_set and getattr(stats, field) != observed:
+            problems.append(f"job stats {field} disagrees with trial results")
     records = [
         trial_record(
             trial,
@@ -385,7 +420,8 @@ def load_job(
         raise ValueError(f"Incomplete Harbor job {directory}: " + "; ".join(problems))
 
     lock, raw_lock = load_optional_lock(directory)
-    label = config.job_name or directory.name
+    # JobConfig otherwise synthesizes a wall-clock label at parse time.
+    label = config.job_name if "job_name" in config.model_fields_set and config.job_name else directory.name
     skill_provenance = summarize_skill_provenance(lock, records)
     return {
         "label": label,
@@ -456,6 +492,21 @@ def fairness_signature(job: dict[str, Any]) -> Counter[tuple[str, ...]]:
     return Counter(task_runtime(trial) for trial in job["trials"])
 
 
+def comparison_gap(baseline, candidate):
+    """Use the same evidence boundary for numeric changes and matched counts."""
+    if not all(job.get("complete", True) and job["trials"] for job in (baseline, candidate)):
+        return "One or both jobs are empty or incomplete."
+    if any(not item.strip() or item.strip().casefold() == "unknown"
+           for trial in baseline["trials"] for item in task_runtime(trial)):
+        return "A task or runtime identifier is missing."
+    if baseline.get("jobId") is not None and baseline["jobId"] == candidate.get("jobId"):
+        return "The jobs share a job identity."
+    ids = {trial["id"] for trial in baseline["trials"] if "id" in trial}
+    if any(trial.get("id") in ids for trial in candidate["trials"]):
+        return "The jobs share trial identities."
+    return None
+
+
 def validate_comparison(jobs: list[dict[str, Any]]) -> dict[str, Any]:
     baseline = jobs[0]
     baseline_signature = fairness_signature(baseline)
@@ -493,18 +544,20 @@ def validate_comparison(jobs: list[dict[str, Any]]) -> dict[str, Any]:
     deltas = []
     for job in jobs[1:]:
         summary = job["summary"]
+        gap = comparison_gap(baseline, job)
         deltas.append(
             {
                 "baseline": baseline["label"],
                 "candidate": job["label"],
-                "passRateDelta": summary["passRate"] - baseline_summary["passRate"],
-                "averageRewardDelta": difference(
+                "unavailableReason": gap,
+                "passRateDelta": None if gap else summary["passRate"] - baseline_summary["passRate"],
+                "averageRewardDelta": None if gap else difference(
                     summary["reward"], baseline_summary["reward"], observed
                 ),
-                "averageTotalTokensDelta": difference(
+                "averageTotalTokensDelta": None if gap else difference(
                     summary["totalTokens"], baseline_summary["totalTokens"], observed
                 ),
-                "averageAgentLatencyMsDelta": difference(
+                "averageAgentLatencyMsDelta": None if gap else difference(
                     summary["agentLatencyMs"], baseline_summary["agentLatencyMs"], observed
                 ),
             }
@@ -565,10 +618,6 @@ def matched_tables(jobs: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
     """Count each task and runtime once. Do not invent pairings between individual attempts."""
     baseline = jobs[0]
     expected = fairness_signature(baseline)
-    if not expected or any(not job["complete"] for job in jobs):
-        return ["", "Matched task counts are unavailable for empty or incomplete jobs."], []
-    if any(not item.strip() or item.strip().lower() == "unknown" for key in expected for item in key):
-        return ["", "A task or runtime identifier is missing. Matched task counts are unavailable."], []
 
     def totals(job: dict[str, Any]) -> tuple[Counter, Counter]:
         passed = Counter(task_runtime(t) for t in job["trials"] if t["passed"])
@@ -586,16 +635,16 @@ def matched_tables(jobs: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
         "| Candidate | Both | Baseline only | Candidate only | Neither | Errors |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
     ]
-    details = []
+    details, notes = [], []
     left, left_errors = totals(baseline)
-    left_ids = {trial["id"] for trial in baseline["trials"] if "id" in trial}
     for job in jobs[1:]:
         if fairness_signature(job) != expected:
             raise ValueError("Mismatched task, runtime or attempt counts in comparison.")
         candidate = markdown_cell(job["label"])
-        if any(t.get("id") in left_ids for t in job["trials"]):
+        gap = comparison_gap(baseline, job)
+        if gap:
             overview.append(f"| {candidate} | n/a | n/a | n/a | n/a | n/a |")
-            details.extend(["", f"{candidate} and {base} share trial identities. Pair counts are unavailable."])
+            notes.extend(["", f"Comparison of {candidate} with {base}. {gap} Changes and pair counts are unavailable."])
             continue
         right, right_errors = totals(job)
         counts: Counter[str] = Counter()
@@ -642,7 +691,7 @@ def matched_tables(jobs: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
             "", "## Task differences and failures", "",
             "Counts show passes per attempt. Tasks passed on every attempt by both jobs are omitted.",
         ]
-    return overview, details
+    return overview + notes, details
 
 
 def render_markdown(report: dict[str, Any]) -> str:
@@ -665,7 +714,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         if changes:
             delta = changes.get(job["label"])
             change = "Baseline" if delta is None else (
-                f"{delta['passRateDelta'] * 100:+.1f} pp" if completed else "n/a"
+                f"{delta['passRateDelta'] * 100:+.1f} pp" if delta["passRateDelta"] is not None else "n/a"
             )
             row += f" {change} |"
         lines.append(row)
@@ -881,6 +930,8 @@ def main() -> None:
             generated_at=args.generated_at,
         )
         json_path, markdown_path = write_report(report, args.output_dir, args.overwrite)
+    except ValidationError:
+        raise SystemExit("Invalid Harbor artifact. Check the native schema and field types.") from None
     except (ValueError, OSError) as error:
         raise SystemExit(str(error)) from error
     print(

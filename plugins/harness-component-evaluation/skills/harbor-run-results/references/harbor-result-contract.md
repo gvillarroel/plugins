@@ -37,13 +37,19 @@ A completed Harbor job normally contains:
 
 The bundled reporter validates these JSON objects with Harbor 0.18.0 models.
 It uses immediate child trial result files when present and falls back to
-embedded job trial results for compatible archived jobs.
+embedded job trial results for compatible archived jobs. When both sources
+contain trials, the raw records must match regardless of list order or object
+key order. When config.json omits the job name, the directory name labels
+the job.
 
 ## Completion gate
 
 A final report requires all of the following:
 
-- finished_at exists
+- finished_at exists and does not precede started_at
+- at least one trial exists and progress counters are nonnegative integers
+- reported error and cancellation counts, when present, match native trial
+  exceptions. Harbor counts top-level exceptions in these counters
 - the number of trial artifacts equals n_total_trials
 - completed count equals the number of trial artifacts
 - pending and running counts are zero
@@ -51,7 +57,11 @@ A final report requires all of the following:
 - trial ids and names are unique
 
 An exception may still be a completed trial. It remains an error and never
-becomes a normal reward failure.
+becomes a normal reward failure. Step exceptions also count as execution
+errors in the observed report. The JSON uses generic error labels. Original
+exception types, messages and tracebacks remain in the source artifacts.
+Keep both native report files private because they contain identifiers and
+paths.
 
 ## Reward and usage semantics
 
@@ -93,7 +103,12 @@ resolved lock contract to match. It also requires identical observed:
 
 If no job has lock.json, comparison can verify only those observed fields. The
 report labels its fairness basis as trial-results and includes a limitation.
-Mixed presence of lock files is rejected.
+Mixed presence of lock files is rejected. If a baseline and a candidate
+share a job or trial ID, have unknown task or runtime identifiers, or include
+an empty or incomplete job, the report withholds their matched counts and
+numeric differences. The corresponding JSON deltas are null and
+`unavailableReason` describes the gap. Other candidates with independent
+records retain their own comparisons against the baseline.
 
 The study must also establish actual executor isolation and skill provisioning.
 Keep native discovery/loading distinct from injecting all skill text into the

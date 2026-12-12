@@ -7,6 +7,8 @@
 
 from datetime import datetime, timedelta, timezone
 import json
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -61,6 +63,11 @@ class NativeArtifactTests(unittest.TestCase):
         (self.root / "result.json").write_text(json.dumps(self.job), encoding="utf-8")
         return reporter.load_job(self.root, reward_key="reward", pass_threshold=1, allow_incomplete=False)
 
+    def test_missing_job_name_uses_stable_directory_label(self):
+        self.assertEqual(self.load()["label"], self.root.name)
+        (self.root / "config.json").write_text('{"job_name":"frozen-job"}', encoding="utf-8")
+        self.assertEqual(self.load()["label"], "frozen-job")
+
     def test_partial_step_totals_preserve_only_complete_fields(self):
         job = self.load()
         self.assertEqual(job["trials"][0]["tokens"], dict(input=14, output=5, cachedInput=None, total=19))
@@ -78,6 +85,75 @@ class NativeArtifactTests(unittest.TestCase):
         self.assertEqual(job["summary"]["erroredTrials"], 1)
         self.assertEqual(job["summary"]["passedTrials"], 0)
         self.assertNotIn("private", json.dumps(job))
+
+    def test_trial_exception_text_stays_in_original_artifact(self):
+        self.record["exception_info"] = dict(
+            exception_type="PRIVATE_TYPE", exception_message="PRIVATE_MESSAGE",
+            exception_traceback="PRIVATE_TRACE", occurred_at=self.now)
+        self.job["stats"]["n_errored_trials"] = 1
+        result = self.load()
+        self.assertEqual(result["summary"]["erroredTrials"], 1)
+        self.assertEqual(result["summary"]["passedTrials"], 0)
+        self.assertNotIn("PRIVATE_", json.dumps(result))
+        self.assertIn("PRIVATE_MESSAGE", (self.root / "trial/result.json").read_text(encoding="utf-8"))
+
+    def test_cli_schema_error_omits_native_input(self):
+        self.job["id"] = "PRIVATE_INVALID_ID"
+        (self.root / "result.json").write_text(json.dumps(self.job), encoding="utf-8")
+        result = subprocess.run([sys.executable, "-X", "utf8", reporter.__file__, self.root],
+                                cwd=self.root, capture_output=True, encoding="utf-8")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid Harbor artifact", result.stderr)
+        self.assertNotIn("PRIVATE_INVALID_ID", result.stdout + result.stderr)
+        self.assertFalse((self.root / "harbor-report").exists())
+
+    def test_job_counts_are_native_integers_and_agree_with_exceptions(self):
+        for key in ("n_total_trials", "n_completed_trials", "n_running_trials", "n_pending_trials",
+                    "n_errored_trials", "n_cancelled_trials", "n_retries"):
+            target = self.job if key == "n_total_trials" else self.job["stats"]
+            original = target.get(key, 0)
+            for value in (True, "1", 1.0, -1):
+                target[key] = value
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "integer"):
+                    self.load()
+            target[key] = original
+        self.job["stats"] = dict(n_trials=1, n_errors=0)
+        self.assertTrue(self.load()["complete"])
+        self.job["stats"]["n_completed_trials"] = 2
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            self.load()
+        self.job["stats"] = dict(n_completed_trials=1, n_errored_trials=1)
+        with self.assertRaisesRegex(ValueError, "n_errored_trials"):
+            self.load()
+        partial = reporter.load_job(self.root, reward_key="reward", pass_threshold=1, allow_incomplete=True)
+        self.assertFalse(partial["complete"])
+
+    def test_job_clock_and_empty_job(self):
+        for end in ("2026-12-12T11:59:59Z", "2026-12-12T12:01:00"):
+            with self.subTest(end=end), self.assertRaisesRegex(ValueError, "before|timezone"):
+                reporter.parse_job_result(dict(self.job, finished_at=end))
+        empty = reporter.parse_job_result(dict(self.job, n_total_trials=0, stats=dict(n_completed_trials=0)))
+        self.assertIn("job contains no trial results", reporter.completeness_problems(empty, 0))
+
+    def test_embedded_and_child_trials_must_agree_independently_of_order(self):
+        other = dict(self.record, id=str(uuid4()), trial_name="sample-2")
+        self.job.update(trial_results=[self.record, other], n_total_trials=2, stats=dict(n_completed_trials=2))
+        (self.root / "another").mkdir()
+        (self.root / "another/result.json").write_text(json.dumps(other), encoding="utf-8")
+        self.assertEqual(self.load()["summary"]["passedTrials"], 2)
+        other["verifier_result"] = dict(rewards=dict(reward=0))
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            self.load()
+
+    def test_partial_step_timing_cannot_be_filled_from_whole_trial(self):
+        timing = dict(started_at=self.now, finished_at="2026-12-12T12:00:01Z")
+        self.record["agent_execution"] = timing
+        self.record["step_results"][0]["agent_execution"] = timing
+        self.assertIsNone(self.load()["summary"]["agentLatencyMs"])
+        self.record["step_results"][1]["agent_execution"] = timing
+        self.assertEqual(self.load()["summary"]["agentLatencyMs"]["total"], 2000)
+        del self.record["step_results"]
+        self.assertEqual(self.load()["summary"]["agentLatencyMs"]["total"], 1000)
 
     def test_missing_or_unrelated_trial_identity(self):
         self.record["config"]["job_id"] = str(uuid4())
@@ -220,7 +296,8 @@ class ReporterTests(unittest.TestCase):
         self.assertEqual([row["agentVersion"] for row in jobs[0]["breakdowns"]], ["1", "2"])
         compare = reporter.validate_comparison(jobs)
         self.assertIsNone(compare["deltas"][0]["averageTotalTokensDelta"])
-        self.assertEqual(compare["deltas"][0]["averageAgentLatencyMsDelta"], 0.0)
+        self.assertIsNone(compare["deltas"][0]["averageAgentLatencyMsDelta"])
+        self.assertIsNone(compare["deltas"][0]["passRateDelta"])
         md = reporter.render_markdown(dict(
             title="Results", jobs=jobs, rewardKey="reward", passThreshold=1,
             generatedAt="2026-01-01", comparison=compare,
@@ -228,6 +305,27 @@ class ReporterTests(unittest.TestCase):
         self.assertIn("share trial identities", md)
         self.assertIn("| right | n/a | n/a | n/a | n/a | n/a |", md)
         self.assertIn("42.0 (1/2)", md)
+        self.assertNotIn("+0.0 pp", md)
+        jobs[1]["trials"][0]["id"] = "distinct"
+        valid = reporter.validate_comparison(jobs)["deltas"][0]
+        self.assertIsNone(valid["averageTotalTokensDelta"])
+        self.assertEqual(valid["averageAgentLatencyMsDelta"], 0.0)
+        self.assertEqual(valid["passRateDelta"], 0.0)
+
+    def test_unavailable_pairs_have_no_deltas_and_do_not_hide_other_candidates(self):
+        base = dict(job("base", trial(id="a", passed=True, error=None)), complete=True, jobId="first")
+        partial = dict(job("partial", trial(id="b", passed=False, error=None)), complete=False, jobId="second")
+        reused = dict(job("reused", trial(id="c", passed=True, error=None)), complete=True, jobId="first")
+        fresh = dict(job("fresh", trial(id="d", passed=True, error=None)), complete=True, jobId="third")
+        jobs = [base, partial, reused, fresh]
+        deltas = reporter.validate_comparison(jobs)["deltas"]
+        for delta in deltas[:2]:
+            self.assertTrue(delta["unavailableReason"])
+            self.assertIsNone(delta["passRateDelta"])
+        self.assertEqual(deltas[2]["passRateDelta"], 0)
+        overview, _ = reporter.matched_tables(jobs)
+        self.assertIn("| fresh | 1 | 0 | 0 | 0 | 0 |", overview)
+        self.assertIn("share a job identity", " ".join(overview))
 
     def test_exact_pairs_robust_to_order_and_treatment(self):
         result = reporter.validate_comparison([

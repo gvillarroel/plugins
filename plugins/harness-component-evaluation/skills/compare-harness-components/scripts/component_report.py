@@ -162,7 +162,8 @@ class _Brief(RateBrief):
         if any("N/A" in row for row in self.rows):
             self.note += " N/A means data were unavailable."
         self.suite = ""
-        if groups and details["categories"] and all(r["total"] >= 2 for r in details["suites"]):
+        if (groups and details["categories"] and details.get("show_regression_note") is True
+                and all(r["total"] >= 2 for r in details["suites"])):
             regression = next((r for r in details["suites"] if r["label"] == "Regression"), None)
             if regression:
                 na = regression["both"] + regression["baseline_only"]
@@ -191,10 +192,13 @@ class _Brief(RateBrief):
                 self.test += " Zero SD reflects identical outcomes on these tasks alone."
             if (ci[0] <= 0 <= ci[1]) != (p > alpha):
                 self.test += " The interval and the exact test differ at this confidence level."
+        separate_groups = len(groups) > 4
         self.tables = [
-            ("Task outcomes", self.task_columns, self.tasks),
+            ("Task outcomes", self.task_columns, self.tasks[:1] if separate_groups else self.tasks),
             (self.fail_title, self.fail_columns, self.failures),
         ]
+        if separate_groups:
+            self.tables.append(("Outcomes by task group", self.task_columns, self.tasks[1:]))
         if self.rows:
             title = "Consistency and resource use" if s["repeats"] > 1 else "Resource use"
             self.tables.append((title, self.columns, self.rows))

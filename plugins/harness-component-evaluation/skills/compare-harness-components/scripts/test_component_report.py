@@ -128,6 +128,19 @@ class ComponentReportTests(unittest.TestCase):
                 self.assertEqual("Missing filters" in text, field == "suite")
                 self.assertIn("All tasks", text)
 
+    def test_regression_note_cannot_expose_one_task_by_subtracting_groups(self):
+        for regression, visible in ((3, False), (4, False), (5, False), (6, True), (7, False), (9, False)):
+            plan = cmp.read_json((cmp.EXAMPLES / "plugin.json").read_bytes())
+            for i, case in enumerate(plan["cases"]):
+                case.update(category=f"Group {i // 4}", suite="regression" if i < regression else "capability")
+            schedule = cmp.make_schedule(plan)
+            data = cmp.compare(schedule, list(cmp.demo_rows(schedule)))
+            for text in self.render(data):
+                self.assertIn("Group 0", text)
+                self.assertEqual("On the regression suite" in text, visible)
+        for text in self.render(example("harness")):
+            self.assertNotIn("On the regression suite", text)
+
     def test_whiskers_match_rates_and_predeclared_confidence(self):
         data = example("harness", alpha=0.1)
         md, pdf = self.render(data)
@@ -206,7 +219,11 @@ class ComponentReportTests(unittest.TestCase):
             for i in range(65)]
         data["baseline"]["label"] = "A" * 32
         data["candidate"]["label"] = "B" * 32
-        _, pdf = self.render(data, pages=None)
+        md, pdf = self.render(data, pages=None)
+        for text in (md, pdf):
+            self.assertLess(text.index("All tasks"), text.index("Task completion"))
+            self.assertLess(text.index("Critical failure"), text.index("Category 000"))
+            self.assertLess(text.index("Category 064"), text.index("Evaluation details"))
         for token in ("Category 000", "Category 064", "p < 0.001", "Evaluation details"):
             self.assertIn(token, pdf)
         self.assertNotIn(data["digest"][:12], pdf)

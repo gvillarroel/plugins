@@ -43,8 +43,6 @@ The ±1 SD ranges overlap from 53.1% to 72.6%.
 
 Development set of 12 tasks across 12 families, with 3 attempts per task per configuration. Both used demo-model-v1.
 
-On the regression suite, Codex passed 3 of 3 tasks on every attempt and Pi passed 2 of 3.
-
 Whiskers show one bootstrap standard deviation of each rate. The paired score interval is approximate. Exact McNemar test, p = 1.000 (threshold 0.05).
 
 pp = percentage points. Differences use unrounded values.
