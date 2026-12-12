@@ -27,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_INPUT_BYTES = 32 * 1024 * 1024
 MAX_RUNS = 24
 OUTPUT_FILES = (
@@ -37,11 +37,21 @@ OUTPUT_FILES = (
     "resource-comparison.svg",
     "efficiency-frontier.svg",
 )
-PALETTE = tuple(
-    color for color in json.loads(
-        (Path(__file__).resolve().parent.parent / "assets/palettes/colorsets.json").read_text(encoding="utf-8")
-    )["colorsets"]["colorset2"]["solidSequence"] if color != "#f7f7f7"
-)
+COLORSETS = json.loads(
+    (Path(__file__).resolve().parent.parent / "assets/palettes/colorsets.json").read_text(encoding="utf-8")
+)["colorsets"]
+# Reserve surface and track colors so that solid marks remain visible.
+RUN_COLORS = {
+    key: [color for color in COLORSETS[key]["solidSequence"]
+          if color not in {"#ffffff", "#f7f7f7", "#e7e7e7"}]
+    for key in ("colorset1", "colorset2")
+}
+
+
+def run_colorset(runs: list[dict[str, Any]]) -> str:
+    return "colorset1" if len(runs) <= len(RUN_COLORS["colorset1"]) else "colorset2"
+
+
 ID_PATTERN = re.compile(r"[^a-zA-Z0-9._-]+")
 
 
@@ -530,21 +540,14 @@ def numeric_delta(current: float | None, baseline: float | None) -> dict[str, fl
 
 
 def build_deltas(runs: list[dict[str, Any]], baseline: dict[str, Any]) -> list[dict[str, Any]]:
-    fields = {
-        "passRate": "higher-is-better",
-        "averageReward": "higher-is-better",
-        "tokensPerTrial": "lower-is-better",
-        "costPerTrialUsd": "lower-is-better",
-        "agentSecondsPerTrial": "lower-is-better",
-        "wallTimeSeconds": "lower-is-better",
-        "tasksPerMinute": "higher-is-better",
-    }
+    fields = ("passRate", "averageReward", "tokensPerTrial", "costPerTrialUsd",
+              "agentSecondsPerTrial", "wallTimeSeconds", "tasksPerMinute")
     rows = []
     for run in runs:
         if run is baseline:
             continue
         metrics = {}
-        for field, direction in fields.items():
+        for field in fields:
             change = numeric_delta(run.get(field), baseline.get(field))
             if field == "averageReward" and not (
                 run["rewardCoverageComplete"] and baseline["rewardCoverageComplete"]
@@ -552,14 +555,7 @@ def build_deltas(runs: list[dict[str, Any]], baseline: dict[str, Any]) -> list[d
                 change = {"absolute": None, "percent": None}
             if field == "passRate" and not (run["completedTrials"] and baseline["completedTrials"]):
                 change = {"absolute": None, "percent": None}
-            improvement = change["absolute"]
-            if improvement is not None and direction == "lower-is-better":
-                improvement = -improvement
-            metrics[field] = {
-                **change,
-                "direction": direction,
-                "signedImprovement": improvement,
-            }
+            metrics[field] = change
         rows.append(
             {
                 "baselineRunId": baseline["runId"],
@@ -971,16 +967,12 @@ def nice_max(value: float, floor: float = 1.0) -> float:
     return nice_fraction * 10**exponent
 
 
-def svg_document(title: str, description: str, width: int, height: int, body: str) -> str:
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" data-colorset="colorset2" aria-labelledby="chart-title chart-desc">
+def svg_document(title: str, description: str, width: int, height: int, body: str,
+                 colorset: str = "colorset1") -> str:
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" data-colorset="{colorset}" aria-labelledby="chart-title chart-desc">
   <title id="chart-title">{esc(title)}</title>
   <desc id="chart-desc">{esc(description)}</desc>
   <defs>
-    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f7f7f7"/>
-      <stop offset="0.55" stop-color="#f7f7f7"/>
-      <stop offset="1" stop-color="#f7f7f7"/>
-    </linearGradient>
     <style>
       text {{ font-family: Inter, Segoe UI, Arial, sans-serif; fill: #000000; }}
       .title {{ font-size: 34px; font-weight: 750; }}
@@ -994,7 +986,7 @@ def svg_document(title: str, description: str, width: int, height: int, body: st
       .panel {{ fill: #ffffff; stroke: none; }}
     </style>
   </defs>
-  <rect width="{width}" height="{height}" rx="24" fill="url(#background)"/>
+  <rect width="{width}" height="{height}" fill="#f7f7f7"/>
 {body}
 </svg>
 '''
@@ -1013,6 +1005,8 @@ def svg_header(report: dict[str, Any], width: int, subtitle: str) -> str:
 
 def render_quality_svg(report: dict[str, Any]) -> str:
     runs = report["runs"]
+    colorset = run_colorset(runs)
+    palette = RUN_COLORS[colorset]
     width = 1480
     row_height = 54
     panel_y = 196
@@ -1044,7 +1038,7 @@ def render_quality_svg(report: dict[str, Any]) -> str:
             body.append(f'<line x1="{x:.1f}" y1="{panel_y + 60}" x2="{x:.1f}" y2="{panel_y + panel_h - 30}" class="grid"/>')
             body.append(f'<text x="{x:.1f}" y="{panel_y + panel_h - 12}" text-anchor="middle" class="small">{esc(label)}</text>')
     for index, run in enumerate(runs):
-        color = PALETTE[index]
+        color = palette[index]
         y = panel_y + 78 + index * row_height
         is_baseline = run["runId"] == report["baselineRunId"]
         baseline_mark = "● " if is_baseline else ""
@@ -1080,7 +1074,7 @@ def render_quality_svg(report: dict[str, Any]) -> str:
         "Horizontal bars compare pass rate and mean reward for each Harbor execution.",
         width,
         height,
-        "\n".join(body),
+        "\n".join(body), colorset,
     )
 
 
@@ -1124,10 +1118,10 @@ def render_resource_svg(report: dict[str, Any]) -> str:
     legend_y = panel_y + panel_h - 42
     body.extend(
         [
-            f'<rect x="{token_x}" y="{legend_y - 10}" width="12" height="12" rx="3" fill="#007298"/><text x="{token_x + 18}" y="{legend_y}" class="small">fresh input</text>',
-            f'<rect x="{token_x + 112}" y="{legend_y - 10}" width="12" height="12" rx="3" fill="#652f6c"/><text x="{token_x + 130}" y="{legend_y}" class="small">cached input</text>',
-            f'<rect x="{token_x + 238}" y="{legend_y - 10}" width="12" height="12" rx="3" fill="#45842a"/><text x="{token_x + 256}" y="{legend_y}" class="small">output</text>',
-            f'<rect x="{time_x}" y="{legend_y - 10}" width="12" height="12" rx="3" fill="#98700c"/><text x="{time_x + 18}" y="{legend_y}" class="small">agent</text>',
+            f'<rect x="{token_x}" y="{legend_y - 10}" width="12" height="12" rx="3" fill="#9e1b32"/><text x="{token_x + 18}" y="{legend_y}" class="small">fresh input</text>',
+            f'<rect x="{token_x + 112}" y="{legend_y - 10}" width="12" height="12" rx="3" fill="#333e48"/><text x="{token_x + 130}" y="{legend_y}" class="small">cached input</text>',
+            f'<rect x="{token_x + 238}" y="{legend_y - 10}" width="12" height="12" rx="3" fill="#9c9c9c"/><text x="{token_x + 256}" y="{legend_y}" class="small">output</text>',
+            f'<rect x="{time_x}" y="{legend_y - 10}" width="12" height="12" rx="3" fill="#4f4f4f"/><text x="{time_x + 18}" y="{legend_y}" class="small">agent</text>',
             f'<rect x="{time_x + 86}" y="{legend_y - 10}" width="12" height="12" rx="3" fill="#9e1b32"/><text x="{time_x + 104}" y="{legend_y}" class="small">wall</text>',
         ]
     )
@@ -1148,7 +1142,7 @@ def render_resource_svg(report: dict[str, Any]) -> str:
             cache = min(cache_tokens or 0, input_tokens)
             fresh = max(0, input_tokens - cache)
             cursor = token_x
-            for value, color in ((fresh, "#007298"), (cache, "#652f6c"), (output_tokens, "#45842a")):
+            for value, color in ((fresh, "#9e1b32"), (cache, "#333e48"), (output_tokens, "#9c9c9c")):
                 segment = token_w * value / token_max
                 if segment > 0:
                     body.append(f'<rect x="{cursor:.1f}" y="{y}" width="{segment:.1f}" height="26" rx="5" fill="{color}"/>')
@@ -1167,7 +1161,7 @@ def render_resource_svg(report: dict[str, Any]) -> str:
         body.append(f'<rect x="{cost_x}" y="{y}" width="{cost_w}" height="18" rx="9" fill="#e7e7e7"/>')
         if run["costUsd"] is not None:
             cost_width = cost_w * run["costUsd"] / cost_max
-            body.append(f'<rect x="{cost_x}" y="{y}" width="{cost_width:.1f}" height="18" rx="9" fill="#004d66"/>')
+            body.append(f'<rect x="{cost_x}" y="{y}" width="{cost_width:.1f}" height="18" rx="9" fill="#333e48"/>')
         cost_label = summary_coverage(
             run["costUsd"],
             run["costObservedTrials"],
@@ -1176,7 +1170,7 @@ def render_resource_svg(report: dict[str, Any]) -> str:
         )
         body.append(f'<text x="{cost_x}" y="{y + 43}" class="value">{esc(cost_label)}</text>')
         for offset, value, color, prefix in (
-            (0, run["agentTimeSeconds"], "#98700c", "A"),
+            (0, run["agentTimeSeconds"], "#4f4f4f", "A"),
             (24, run["wallTimeSeconds"], "#9e1b32", "W"),
         ):
             body.append(f'<text x="{time_x - 20}" y="{y + offset + 13}" text-anchor="end" class="small">{prefix}</text>')
@@ -1219,13 +1213,17 @@ def pareto_runs(points: list[tuple[dict[str, Any], float, float]]) -> set[str]:
 
 def render_efficiency_svg(report: dict[str, Any]) -> str:
     runs = report["runs"]
+    colorset = run_colorset(runs)
+    palette = RUN_COLORS[colorset]
     width = 1540
     height = max(860, 360 + len(runs) * 52)
     chart_x, chart_y, chart_w, chart_h = 104, 250, 910, 490
     points = [
         (run, run["costPerTrialUsd"], run["passRate"])
         for run in runs
-        if run["costPerTrialUsd"] is not None
+        if run["complete"] and all(run[key] is not None for key in (
+            "costPerTrialUsd", "tokensPerTrial", "agentSecondsPerTrial"
+        ))
     ]
     cost_max = nice_max(max([point[1] for point in points] or [1]), floor=0.001)
     frontier = pareto_runs(points)
@@ -1233,7 +1231,7 @@ def render_efficiency_svg(report: dict[str, Any]) -> str:
         svg_header(
             report,
             width,
-            "Points show runs with complete cost data. Bubble size reflects reported tokens per trial.",
+            "Points show completed runs with full cost, token and agent time coverage. Size shows tokens per trial.",
         ),
         '<rect x="48" y="190" width="1000" height="600" rx="20" class="panel"/>',
         f'<rect x="1076" y="190" width="416" height="{max(600, 110 + len(runs) * 52)}" rx="20" class="panel"/>',
@@ -1258,11 +1256,11 @@ def render_efficiency_svg(report: dict[str, Any]) -> str:
             + f" {chart_x + chart_w * cost / cost_max:.1f} {chart_y + chart_h * (1 - quality):.1f}"
             for index, (_, cost, quality) in enumerate(frontier_points)
         )
-        body.append(f'<path d="{path_data}" fill="none" stroke="#98700c" stroke-width="2" stroke-dasharray="7 7" opacity="0.8"/>')
+        body.append(f'<path d="{path_data}" fill="none" stroke="#4f4f4f" stroke-width="2" stroke-dasharray="7 7" opacity="0.8"/>')
     token_values = [run["tokensPerTrial"] for run, _, _ in points if run["tokensPerTrial"] is not None]
     token_max = max(token_values or [1])
     for index, (run, cost, quality) in enumerate(points):
-        color = PALETTE[runs.index(run)]
+        color = palette[runs.index(run)]
         x = chart_x + chart_w * cost / cost_max
         y = chart_y + chart_h * (1 - quality)
         token_value = run["tokensPerTrial"] or 0
@@ -1277,10 +1275,10 @@ def render_efficiency_svg(report: dict[str, Any]) -> str:
         label = truncate(run["label"], 22) + (" · " + ", ".join(qualifiers) if qualifiers else "")
         body.append(f'<text x="{x:.1f}" y="{label_y:.1f}" text-anchor="middle" class="label">{esc(label)}</text>')
     if not points:
-        body.append(f'<text x="{chart_x + chart_w / 2}" y="{chart_y + chart_h / 2}" text-anchor="middle" class="subtitle">No complete cost metric is available for a frontier.</text>')
+        body.append(f'<text x="{chart_x + chart_w / 2}" y="{chart_y + chart_h / 2}" text-anchor="middle" class="subtitle">No completed run has full cost, token and agent time coverage.</text>')
     for index, run in enumerate(runs):
         y = 274 + index * 52
-        color = PALETTE[index]
+        color = palette[index]
         body.append(f'<circle cx="1108" cy="{y - 5}" r="7" fill="{color}"/>')
         body.append(f'<text x="1126" y="{y}" class="label">{esc(truncate(run["label"], 28))}</text>')
         elapsed = compact(run["agentSecondsPerTrial"]) + "s" if run["agentSecondsPerTrial"] is not None else "n/a"
@@ -1292,7 +1290,7 @@ def render_efficiency_svg(report: dict[str, Any]) -> str:
         "A scatter plot compares pass rate with cost per completed trial. Bubble size represents total tokens per trial.",
         width,
         height,
-        "\n".join(body),
+        "\n".join(body), colorset,
     )
 
 

@@ -5,7 +5,7 @@ description: "Authors and audits leakage-resistant native Harbor task datasets b
 
 # Harbor Author Evaluation Datasets
 
-The aggregate report renderer uses colorset2 for distinct token, cost, timing and run categories, with borderless neutral panels and black labels. Keep every authored SVG fill, stroke and gradient stop in this exact palette: neutrals `#000000`, `#1c1c1c`, `#333e48`, `#363636`, `#4f4f4f`, `#696969`, `#828282`, `#9c9c9c`, `#b5b5b5`, `#cfcfcf`, `#e7e7e7`, `#f7f7f7`, `#ffffff`; red `#6d1222`, `#9e1b32`, `#e8002a`, `#ffccd5`; extended chart roles `#004d66`, `#007298`, `#00ace6`, `#cdf3ff`, `#294d19`, `#45842a`, `#36b300`, `#dbffcc`, `#431f47`, `#652f6c`, `#9e00b3`, `#f9ccff`, `#994a00`, `#e77204`, `#ff9633`, `#ffe5cc`, `#98700c`, `#f1c319`, `#ffd332`, `#fff4cc`. Reuse labels and ordering when categories outnumber paints; do not invent additional hues. JSON/Markdown data and sealed evidence do not receive paint changes.
+Use colorset1 for the standard report. Keep its primary red, ordered neutral fills and direct labels. The per-run charts use colorset2 only when the distinct colorset1 marks are exhausted. The resource chart always uses colorset1. See [aggregate report input](references/aggregate-report-input.md) for coverage and palette rules.
 
 Create native Harbor task roots whose split membership, response contracts, and
 verifiers support a credible skill-evolution claim. This bundle owns dataset
@@ -182,6 +182,12 @@ make a different representation an explicit task requirement.
 ├── resource-comparison.svg
 └── efficiency-frontier.svg
 ~~~
+
+Lead with observed outcomes. Separate shared passes, exclusive passes, shared misses
+and execution errors when the evidence supports matching. Use English throughout.
+Keep verdicts, rankings, action items and task identifiers out of aggregate reports.
+The consolidated JSON uses schema version 2. Read absolute and percent differences
+as candidate minus baseline. The native input format is unchanged.
 
 The report compares pass rate, mean reward, verifier and execution failures,
 input, cached-input, output, optional reasoning, and total tokens, reported USD

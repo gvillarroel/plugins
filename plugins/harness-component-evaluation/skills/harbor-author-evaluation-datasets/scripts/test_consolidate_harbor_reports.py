@@ -215,6 +215,29 @@ class ConsolidatorTests(unittest.TestCase):
             self.assertIsNone(metrics["averageReward"]["absolute"])
             self.assertEqual(metrics["tokensPerTrial"]["absolute"], 0.0)
 
+    def test_standard_pair_uses_colorset1_and_neutral_differences(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = report()
+            data["jobs"].append(report("candidate")["jobs"][0])
+            path = root / "final-report.json"
+            write_json(path, data)
+            output = root / "comparison"
+            run = self.run_cli([path], output)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            result = json.loads((output / "comparison-report.json").read_bytes())
+            self.assertEqual(result["schemaVersion"], 2)
+            for metric in result["deltas"][0]["metrics"].values():
+                self.assertEqual(set(metric), {"absolute", "percent"})
+            palette = Path(__file__).resolve().parents[1] / "assets/palettes/colorsets.json"
+            allowed = set(json.loads(palette.read_bytes())["colorsets"]["colorset1"]["allowed"])
+            import re
+            for chart in output.glob("*.svg"):
+                self.assertEqual(ET.parse(chart).getroot().get("data-colorset"), "colorset1")
+                colors = set(re.findall(r"#[0-9a-f]{6}", chart.read_text(encoding="utf-8")))
+                self.assertTrue(colors)
+                self.assertFalse(colors - allowed)
+
     def test_markdown_opens_with_outcomes_and_defers_charts_and_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -262,6 +285,7 @@ class ConsolidatorTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             svg = ET.fromstring((output / "efficiency-frontier.svg").read_text(encoding="utf-8"))
             circles = list(svg.iter("{http://www.w3.org/2000/svg}circle"))
+            self.assertEqual(svg.get("data-colorset"), "colorset2")
             self.assertEqual(len({node.get("fill") for node in circles}), 24)
             for node in circles:
                 self.assertNotEqual(node.get("fill"), "none")
@@ -559,7 +583,7 @@ class ConsolidatorTests(unittest.TestCase):
             token_row_fills = {element.get("fill") for element in token_row_rects}
             self.assertIn("#e7e7e7", token_row_fills)
             self.assertIn("#828282", token_row_fills)
-            for component_color in ("#007298", "#652f6c", "#45842a"):
+            for component_color in ("#9e1b32", "#333e48", "#9c9c9c"):
                 self.assertNotIn(component_color, token_row_fills)
             gray_bars = [
                 element
@@ -573,6 +597,20 @@ class ConsolidatorTests(unittest.TestCase):
             self.assertGreater(gray_width, 0.0)
             self.assertLessEqual(gray_width, 610.0)
             self.assertLessEqual(gray_x + gray_width, 928.0)
+
+    def test_partial_timing_cannot_produce_an_efficiency_point(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = report()
+            data["jobs"][0]["summary"]["agentLatencyMs"] = metric(1, 1_000.0)
+            path = root / "final-report.json"
+            write_json(path, data)
+            output = root / "comparison"
+            result = self.run_cli([path], output)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            chart = (output / "efficiency-frontier.svg").read_text(encoding="utf-8")
+            self.assertIn("No completed run has full cost", chart)
+            self.assertEqual(len(ET.fromstring(chart).findall(".//{*}circle")), 1)  # Legend only.
 
     def test_existing_outputs_require_explicit_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
