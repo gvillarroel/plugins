@@ -31,6 +31,21 @@ Discover plugins, coordinate multi-source research and refactor complex methods.
 - [find-skills](../plugins/agent-utilities/skills/find-skills/SKILL.md)
 - [refactor-method-complexity-reduce](../plugins/agent-utilities/skills/refactor-method-complexity-reduce/SKILL.md)
 
+## astro-bucket
+
+Create and maintain Astro sites with scheduled GitHub Actions builds, GitHub or BigQuery data, private Cloud Storage releases and a read-only Cloud Run viewer.
+
+| Client | Install command |
+| --- | --- |
+| Codex | `codex plugin add astro-bucket@gvillarroel-plugins` |
+| Claude Code | `claude plugin install astro-bucket@gvillarroel-plugins` |
+| GitHub Copilot CLI | `copilot plugin install astro-bucket@gvillarroel-plugins` |
+| Pi (skills) | `pi install ./plugins/astro-bucket` |
+
+**Skills**
+
+- [maintain-astro-site](../plugins/astro-bucket/skills/maintain-astro-site/SKILL.md)
+
 ## cloud-operations
 
 Work with GCS user access, Google Cloud SKU pricing and evaluation datasets for GCP Radar.

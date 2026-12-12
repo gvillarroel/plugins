@@ -1,0 +1,14 @@
+{
+  "name": "astro-bucket",
+  "version": "1.0.0",
+  "description": "Create and maintain Astro sites with scheduled GitHub Actions builds, GitHub or BigQuery data, private Cloud Storage releases and a read-only Cloud Run viewer.",
+  "author": {
+    "name": "Gerardo Villarroel"
+  },
+  "interface": {
+    "displayName": "Astro Bucket",
+    "shortDescription": "Build, configure, publish and restore data-driven Astro sites on Google Cloud.",
+    "category": "Developer tools"
+  },
+  "skills": "./skills/"
+}

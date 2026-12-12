@@ -20,6 +20,12 @@
       "version": "1.0.5"
     },
     {
+      "name": "astro-bucket",
+      "source": "./plugins/astro-bucket",
+      "description": "Create and maintain Astro sites with scheduled GitHub Actions builds, GitHub or BigQuery data, private Cloud Storage releases and a read-only Cloud Run viewer.",
+      "version": "1.0.0"
+    },
+    {
       "name": "cloud-operations",
       "source": "./plugins/cloud-operations",
       "description": "Work with GCS user access, Google Cloud SKU pricing and evaluation datasets for GCP Radar.",

@@ -17,6 +17,18 @@
       "category": "Productivity"
     },
     {
+      "name": "astro-bucket",
+      "source": {
+        "source": "local",
+        "path": "./plugins/astro-bucket"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer tools"
+    },
+    {
       "name": "cloud-operations",
       "source": {
         "source": "local",

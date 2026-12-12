@@ -12,6 +12,7 @@ PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
 # Each installed skill owns its import path. Some ship unrelated modules with
 # identical names, so never collect all tests into a single Python process.
 SUITES = {
+    "astro-bucket/skills/maintain-astro-site": ["test_site"],
     "cloud-operations/skills/google-cloud-sku-pricing": ["test_sku_pricing"],
     "confluence-publishing/skills/roundtrip-confluence-pages": ["test_confluence_roundtrip"],
     "data-simulation/skills/simulation-data-lab": ["test_analyze_simulation_hypotheses"],
