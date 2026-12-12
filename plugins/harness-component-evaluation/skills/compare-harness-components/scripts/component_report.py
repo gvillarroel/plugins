@@ -97,10 +97,17 @@ class RateBrief:
             self.interval = f"{self.level} confidence interval from {bounds} pp."
             if not overlap:
                 self.caption = "The ±1 SD ranges do not overlap."
-            elif _number(overlap[0]) == _number(overlap[1]):
+            elif overlap[0] == overlap[1]:
                 self.caption = f"The ±1 SD ranges meet at {_number(overlap[0])}%."
             else:
-                self.caption = f"The ±1 SD ranges overlap from {_number(overlap[0])}% to {_number(overlap[1])}%."
+                # Do not turn a narrow intersection into a single point by rounding.
+                for digits in range(1, 9):
+                    low, high = (_number(value, digits) for value in overlap)
+                    if low != high:
+                        break
+                else:
+                    low, high = map(str, overlap)
+                self.caption = f"The ±1 SD ranges overlap from {low}% to {high}%."
 
 
 class _Brief(RateBrief):
@@ -387,6 +394,11 @@ def write_brief(brief, output_dir: Path) -> None:
     svg = _svg(chart, brief)
     pdf = _pdf(brief, palette, chart)
     output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "report.md").write_text(markdown, encoding="utf-8", newline="\n")
-    (output_dir / "reliability.svg").write_text(svg, encoding="utf-8", newline="\n")
-    (output_dir / "report.pdf").write_bytes(pdf)
+    files = {"report.md": markdown.encode("utf-8"), "reliability.svg": svg.encode("utf-8"), "report.pdf": pdf}
+    for name in files:
+        path = output_dir / name
+        if path.exists() or path.is_symlink():
+            raise FileExistsError("Choose a fresh report directory")
+    for name, content in files.items():
+        with (output_dir / name).open("xb") as stream:
+            stream.write(content)

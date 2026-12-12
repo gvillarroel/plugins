@@ -55,19 +55,21 @@ For each entry in `schedule.runs` copy its six identity fields unchanged into on
 `passed` records task outcome. A critical violation independently vetoes adoption even if the task was completed. Use all and only the planned check IDs. Report comparable agent latency in seconds and total input plus output tokens, counting cached input once. Use JSON `null` for unmeasured usage. Record semantic failures and timeouts caused by the component under the agreed rubric. Keep external exceptions separate and use `harbor-resume-external-failures` for eligible recovery. Never replace a valid failure with a later success.
 
 ~~~sh
-uv run scripts/compare_components.py report schedule.json results.jsonl --out round-01
+uv run scripts/compare_components.py report schedule.json results.jsonl --out round-01 --report-dir brief-01
 ~~~
 
 The [coverage audit](coverage.md) can inspect partial evidence privately. A changed schedule, incomplete pair, duplicate, extra row or invalid measurement aborts scoring. Preserve original observations and document missing evidence. Never infer pairing from file order or retroactively claim preregistration.
 
 ### Output files
 
+With `--report-dir brief-01`, the new folder contains only Markdown, SVG and PDF. The JSON records stay in `round-01`. Keep the directories separate, with neither inside the other. Omitting `--report-dir` places all files together under `--out`. Keep that combined directory private. Before sharing a brief, review the arm labels, check labels, development categories and fixed model identifier. The brief includes `controls.model` when the model is held fixed.
+
 | File | Audience and content |
 | --- | --- |
 | `report.md` with `reliability.svg` | English brief with the two rates, uncertainty, task outcomes, matched failures, resource use and study scope. Keep both files together. |
 | `report.pdf` | The same data and vector chart in a self-contained document. Long tables may continue onto another page. |
 | `summary.json` | Private study record, including hashes, diagnostic rates, usage, paired counts, gate comparisons and `meets_gates`. |
-| `development-cases.json` | Private development records only. Each case lists the outcome, pass counts and failed, critical or missed-check repeat numbers. Use the two digests to match the evidence set. |
+| `development-cases.json` | Private development records only. Each case lists the outcome, pass counts and failed, critical or missed-check repeat numbers. The [check and task counts](method.md#4-locate-differences-without-assigning-a-cause) include successful attempts as well as failures. Use the two digests to match the evidence set. |
 
 ## Read the comparison
 

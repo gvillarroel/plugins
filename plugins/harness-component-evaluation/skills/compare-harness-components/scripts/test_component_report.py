@@ -160,6 +160,25 @@ class ComponentReportTests(unittest.TestCase):
                                        float(track.get("width")), expected)
         self.assertNotIn(data["trace"], ElementTree.tostring(self.chart, encoding="unicode"))
 
+    def test_narrow_sd_overlap_does_not_collapse_to_one_point(self):
+        plan = cmp.read_json((cmp.EXAMPLES / "plugin.json").read_bytes())
+        plan.update(repeats=1, cases=[dict(id=f"t{i}", family=f"f{i}", checksum=f"{i:064x}", suite="capability")
+                                      for i in range(34)])
+        schedule = cmp.make_schedule(plan)
+        rows = [dict(r, passed=int(r["case"][1:]) < (3 if r["arm"] == "baseline" else 7))
+                for r in cmp.demo_rows(schedule)]
+        for text in self.render(cmp.compare(schedule, rows)):
+            self.assertIn("ranges overlap from 13.65% to 13.69%", text)
+
+    def test_render_refuses_an_existing_file_before_writing_other_formats(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "report.pdf").write_bytes(b"preserve")
+            with self.assertRaises(FileExistsError):
+                write_reports(example(), folder)
+            self.assertEqual((folder / "report.pdf").read_bytes(), b"preserve")
+            self.assertFalse((folder / "report.md").exists())
+
     def test_no_variation_still_has_uncertainty(self):
         plan = cmp.read_json((cmp.EXAMPLES / "plugin.json").read_bytes())
         schedule = cmp.make_schedule(plan)

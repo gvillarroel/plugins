@@ -17,7 +17,7 @@ import statistics
 import sys
 from pathlib import Path
 
-from paired_details import breakdown, development_cases
+from paired_details import breakdown, check_outcomes, development_cases
 
 ARMS = ("baseline", "candidate")
 LIMITS = {"cost_usd": "max_cost_usd", "p95_s": "max_p95_s", "tokens": "max_tokens"}
@@ -40,6 +40,14 @@ def read_json(raw):
     value = json.loads(raw, object_pairs_hook=unique)
     require(isinstance(value, dict), "Expected a JSON object")
     return value
+
+
+def read_rows(path):
+    """Open evidence on first iteration, skipping blank lines as in the audit."""
+    with path.open(encoding="utf-8-sig") as stream:
+        for line in stream:
+            if line.strip():
+                yield read_json(line)
 
 
 def canonical(obj):
@@ -155,7 +163,12 @@ def make_schedule(plan):
 
 
 def verify_schedule(schedule):
-    require(canonical(schedule) == canonical(make_schedule(schedule["plan"])),
+    plan = schedule["plan"]
+    # Reject impossible coverage before expanding a corrupted repeat count.
+    require(type(plan["repeats"]) is int and isinstance(schedule["runs"], list)
+            and len(schedule["runs"]) == len(ARMS) * len(plan["cases"]) * plan["repeats"],
+            "Schedule drift. Run count differs from the plan")
+    require(canonical(schedule) == canonical(make_schedule(plan)),
             "Schedule drift. Restore the original plan, control values and run order")
 
 
@@ -180,6 +193,10 @@ def index_results(schedule, rows):
         indexed[key] = row
     require(not expected, f"Incomplete comparison, {len(expected)} measurements missing")
     return indexed
+
+
+def evidence_digest(indexed):
+    return digest([indexed[key] for key in sorted(indexed)])
 
 
 def mcnemar(wins, losses):
@@ -315,7 +332,7 @@ def _compare_indexed(schedule, indexed):
     summary = {key: plan[key] for key in ("study", "kind", "split", "synthetic", "hypothesis", "repeats", "gates")}
     summary.update(
         model=plan["controls"].get("model", "Varies by configuration"),
-        digest=schedule["digest"], evidence_digest=digest([indexed[k] for k in sorted(indexed)]),
+        digest=schedule["digest"], evidence_digest=evidence_digest(indexed),
         cases=n, families=families, baseline=base, candidate=candidate, breakdown=matched,
         wins=wins, losses=losses, ties=n - wins - losses, delta_pp=(wins - losses) * 100 / n,
         uncertainty=uncertainty(base, candidate, wins, losses, n, families, plan["gates"]["alpha"]),
@@ -329,10 +346,14 @@ def _compare_indexed(schedule, indexed):
 
 def next_round(schedule, rows, change):
     """Create a new development round, leaving past artifacts and frozen controls untouched."""
+    return prepare_iteration(schedule, rows, change)[0]
+
+
+def prepare_iteration(schedule, rows, change):
+    """Return the linked schedule, validated observations and their digest for replay."""
     require(schedule["plan"]["split"] == "development", "Private evaluation cannot drive another iteration")
     verify_schedule(schedule)
     indexed = index_results(schedule, rows)
-    summary = _compare_indexed(schedule, indexed)
     require(change.keys() == {"study", "hypothesis", "candidate", "failure", "preserve"},
             "Declare the study, hypothesis, candidate, failure and preserve case IDs")
     plan = schedule["plan"]
@@ -342,8 +363,10 @@ def next_round(schedule, rows, change):
         sample = [row for (arm, case, _), row in indexed.items() if case == change[name] and arm == "candidate"]
         require(sample and all(row["passed"] and not row["critical"] and all(row["checks"].values())
                                for row in sample) == passed, f"Missing development evidence for {name}")
-    parent = digest({"protocol": schedule["digest"], "results": summary["evidence_digest"], "change": change})
-    return make_schedule({**plan, **{k: change[k] for k in ("study", "candidate", "hypothesis")}, "parent": parent})
+    proof = evidence_digest(indexed)
+    parent = digest({"protocol": schedule["digest"], "results": proof, "change": change})
+    revision = {k: change[k] for k in ("study", "candidate", "hypothesis")}
+    return make_schedule({**plan, **revision, "parent": parent}), indexed, proof
 
 
 def validation_schedule(schedule, rows, private_bytes):
@@ -385,22 +408,36 @@ def demo_rows(schedule):
                "latency_s": 5 + i / 3 + run["repeat"] / 2 - int(b), "tokens": 1250 + i * 10 + 80 * b}
 
 
-def report(schedule, rows, output):
+def separate_report_dir(private, public):
+    """Check physical paths before creating any public or private outputs."""
+    source, target = private.resolve(), public.resolve()
+    require(not source.is_relative_to(target) and not target.is_relative_to(source),
+            "Keep private evidence outside the report directory")
+    require(not public.exists() and not public.is_symlink(), "Choose a fresh report directory")
+
+
+def report(schedule, rows, output, report_dir=None):
     from component_report import write_reports
 
     verify_schedule(schedule)
     indexed = index_results(schedule, rows)
     summary = _compare_indexed(schedule, indexed)
+    if report_dir is not None:
+        separate_report_dir(output, report_dir)
     output.mkdir(parents=True, exist_ok=True)
     outputs = ("summary.json", "report.md", "report.pdf", "reliability.svg", "development-cases.json")
-    require(not any((output / name).exists() for name in outputs), "Choose a fresh report directory")
-    write_reports(summary, output)
+    require(not any(path.exists() or path.is_symlink() for path in (output / name for name in outputs)),
+            "Choose a fresh report directory")
+    if report_dir is not None:
+        report_dir.mkdir(parents=True, exist_ok=False)
+    write_reports(summary, report_dir if report_dir is not None else output)
     write_new(output / "summary.json", summary)
     if summary["split"] == "development":
         write_new(output / "development-cases.json", {
             "digest": summary["digest"], "evidence_digest": summary["evidence_digest"],
             "synthetic": summary["synthetic"], "repeats": summary["repeats"],
             "cases": development_cases(schedule["plan"], indexed),
+            "check_outcomes": check_outcomes(schedule["plan"], indexed),
         })
     prefix = "Synthetic example. " if summary["synthetic"] else ""
     print(f"{prefix}Paired tasks: {summary['cases']}. Difference: {summary['delta_pp']:+.1f} pp.")
@@ -415,6 +452,8 @@ def main():
         sub = commands.add_parser(name)
         for key in files:
             sub.add_argument(key, type=Path)
+        if name == "report":
+            sub.add_argument("--report-dir", type=Path, help="New, separate directory for Markdown, SVG and PDF")
         if name == "demo":
             sub.add_argument("example", choices=("plugin", "harness"))
         sub.add_argument("--out", type=Path, required=True)
@@ -435,14 +474,13 @@ def main():
         if args.cmd in ("iterate", "validate"):
             require(schedule["plan"]["split"] == "development", "Expected a development schedule")
             verify_schedule(schedule)
-        with args.results.open(encoding="utf-8-sig") as f:
-            rows = [read_json(line) for line in f if line.strip()]
+        rows = read_rows(args.results)
         if args.cmd == "iterate":
             write_new(args.out, next_round(schedule, rows, read_json(args.change.read_bytes())))
         elif args.cmd == "validate":
             write_new(args.out, validation_schedule(schedule, rows, args.private_cases))
         else:
-            report(schedule, rows, args.out)
+            report(schedule, rows, args.out, args.report_dir)
 
 
 if __name__ == "__main__":

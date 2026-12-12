@@ -121,6 +121,14 @@ class PairedTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cmp.compare(self.schedule, self.rows)
 
+    def test_schedule_size_drift_precedes_expansion_and_evidence(self):
+        from unittest.mock import patch
+
+        self.plan["repeats"] = 1000000000
+        with patch.object(cmp, "make_schedule", side_effect=AssertionError("Unexpected expansion")):
+            with self.assertRaisesRegex(ValueError, "Run count"):
+                cmp.compare(self.schedule, cmp.read_rows(Path("missing.jsonl")))
+
     def test_reject_invalid_design(self):
         for update in [{"repeats": 0}, {"repeats": True}, {"gates": dict(self.plan["gates"], alpha=2)},
                        {"candidate": dict(self.plan["candidate"], model="second-change")},
@@ -285,6 +293,46 @@ class PairedTests(unittest.TestCase):
                                  "0.01665", "0.01865", "+50.0 percentage points" if kind == "plugin"
                                  else "+8.3 percentage points"):
                         self.assertIn(fact, content)
+
+    def test_cli_separate_brief_contains_only_reviewable_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cmp.write_new(root / "schedule.json", self.schedule)
+            (root / "rows").write_text("\n".join(map(cmp.canonical, self.rows)), encoding="utf-8-sig")
+
+            def render(private, public):
+                return subprocess.run([sys.executable, "-X", "utf8", cmp.__file__, "report",
+                                       "schedule.json", "rows", "--out", private, "--report-dir", public],
+                                      cwd=root, capture_output=True, encoding="utf-8")
+
+            for private, public in (("x", "x"), ("x/sub", "x"), ("x", "x/sub")):
+                self.assertNotEqual(render(private, public).returncode, 0)
+                self.assertFalse((root / "x").exists())
+            result = render("private", "brief")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual({p.name for p in (root / "brief").iterdir()},
+                             {"report.pdf", "report.md", "reliability.svg"})
+            self.assertEqual({p.name for p in (root / "private").iterdir()},
+                             {"summary.json", "development-cases.json"})
+            data = cmp.read_json((root / "private/development-cases.json").read_bytes())
+            self.assertEqual(data["check_outcomes"]["candidate"]["tool"]["task_fail_check_miss"], 2)
+            for path in (root / "brief").iterdir():
+                for field in (self.schedule["digest"], self.plan["hypothesis"], "check_outcomes"):
+                    self.assertNotIn(field.encode(), path.read_bytes())
+            self.assertNotEqual(render("another", "brief").returncode, 0)
+            self.assertFalse((root / "another").exists())
+
+    def test_dangling_file_link_does_not_redirect_a_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            try:
+                (root / "report.pdf").symlink_to(root / "outside")
+            except OSError:
+                self.skipTest("Creating symlinks is unavailable")
+            with self.assertRaisesRegex(ValueError, "fresh report"):
+                cmp.report(self.schedule, self.rows, root)
+            self.assertFalse((root / "outside").exists())
+            self.assertFalse((root / "report.md").exists())
 
     def test_cli_roundtrip_and_refusal_to_overwrite(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import compare_components as cmp
 from evolution_report import EvolutionBrief, aggregate
-from paired_details import development_cases
+from paired_details import check_outcomes, development_cases
 
 
 def _development(first, second):
@@ -21,8 +21,7 @@ def _development(first, second):
                 "Evolution accepts development schedules only")
 
 
-def _measure(schedule, rows):
-    indexed = cmp.index_results(schedule, rows)
+def _measure(schedule, indexed, evidence_digest):
     plan = schedule["plan"]
     counts = {arm: {} for arm in cmp.ARMS}
     paired = {"both": [], "baseline_only": [], "candidate_only": [], "neither": []}
@@ -40,8 +39,8 @@ def _measure(schedule, rows):
                                  for c in plan["checks"]},
             }
     proof = {"schedule_digest": schedule["digest"],
-             "evidence_digest": cmp.digest([indexed[k] for k in sorted(indexed)])}
-    return counts, paired, proof
+             "evidence_digest": evidence_digest}
+    return counts, paired, proof, check_outcomes(plan, indexed)
 
 
 def _partition(before, after, repeats):
@@ -60,12 +59,13 @@ def _partition(before, after, repeats):
 def compare_rounds(first, first_rows, change, second, second_rows):
     """Return descriptive transitions, with case identifiers, for private diagnosis only."""
     _development(first, second)
-    first_rows = list(first_rows)
-    expected = cmp.next_round(first, first_rows, change)
+    expected, original, proof = cmp.prepare_iteration(first, first_rows, change)
     cmp.require(cmp.canonical(expected) == cmp.canonical(second),
                 "Second schedule does not match the previous schedule, evidence and change")
-    before, first_pairs, first_proof = _measure(first, first_rows)
-    after, second_pairs, second_proof = _measure(second, second_rows)
+    before, first_pairs, first_proof, first_checks = _measure(first, original, proof)
+    del original
+    rerun = cmp.index_results(second, second_rows)
+    after, second_pairs, second_proof, second_checks = _measure(second, rerun, cmp.evidence_digest(rerun))
     plan = first["plan"]
     n, k = len(plan["cases"]), plan["repeats"]
     cases = {case["id"]: case for case in plan["cases"]}
@@ -90,6 +90,7 @@ def compare_rounds(first, first_rows, change, second, second_rows):
         "cases": n, "attempts_per_case": k,
         "transitions": transitions,
         "paired": {"before": first_pairs, "after": second_pairs},
+        "check_outcomes": {"before": first_checks, "after": second_checks},
         "focus": {field: trace(change[field]) for field in ("failure", "preserve")},
         "lineage": {"before": first_proof, "change_digest": cmp.digest(change), "after": second_proof},
         "aggregate": aggregate(plan, change["candidate"], before, after, transitions),
@@ -100,17 +101,11 @@ def _save(data, out, report_dir):
     if report_dir is not None:
         from component_report import write_brief
 
-        private, public = out.resolve(), report_dir.resolve()
-        cmp.require(not private.is_relative_to(public) and not public.is_relative_to(private),
-                    "Keep the private JSON outside the report directory")
-        cmp.require(not out.exists() and not report_dir.exists(), "Choose fresh output paths")
+        cmp.separate_report_dir(out, report_dir)
+        cmp.require(not out.exists() and not out.is_symlink(), "Choose a fresh output path")
+        report_dir.mkdir(parents=True, exist_ok=False)
         write_brief(EvolutionBrief(data["aggregate"]), report_dir)
     cmp.write_new(out, data)
-
-
-def _read_rows(path):
-    with path.open(encoding="utf-8-sig") as stream:
-        return [cmp.read_json(line) for line in stream]
 
 
 def _demo(out):
@@ -158,8 +153,8 @@ def main():
     second = cmp.read_json(args.second_schedule.read_bytes())
     # Decline private splits before opening any measurements.
     _development(first, second)
-    data = compare_rounds(first, _read_rows(args.first_results), cmp.read_json(args.change.read_bytes()),
-                          second, _read_rows(args.second_results))
+    data = compare_rounds(first, cmp.read_rows(args.first_results), cmp.read_json(args.change.read_bytes()),
+                          second, cmp.read_rows(args.second_results))
     _save(data, args.out, args.report_dir)
 
 

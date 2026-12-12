@@ -4,7 +4,7 @@ import json
 import unittest
 
 import compare_components as cmp
-from paired_details import breakdown, development_cases
+from paired_details import breakdown, check_outcomes, development_cases
 
 
 def sample():
@@ -84,6 +84,8 @@ class PairedDetailsTests(unittest.TestCase):
             self.assertCounts(data["overall"], 1, 1, 1, 2)
             with self.assertRaises(ValueError):
                 development_cases(plan, indexed)
+            with self.assertRaises(ValueError):
+                check_outcomes(plan, indexed)
 
     def test_single_attempt_no_checks_or_categories_with_shuffled_observations(self):
         plan = cmp.read_json((cmp.EXAMPLES / "plugin.json").read_bytes())

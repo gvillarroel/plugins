@@ -38,7 +38,7 @@ Review the template against the launch record and actual locks. Confirm the repo
 
 ~~~sh
 python scripts/import_harbor.py schedule.json base/final-report.json test/final-report.json mapping.json --output results.jsonl
-python scripts/compare_components.py report schedule.json results.jsonl --out comparison
+python scripts/compare_components.py report schedule.json results.jsonl --out comparison --report-dir brief
 ~~~
 
 Use the resulting file as the observations input to the component report. Each row preserves the scheduled identifiers, pass flag, review labels, cost in USD, agent latency in seconds and total tokens (input already includes cached input). Missing usage stays null. Match the two job versions and use a common reporter version for both exports. The adapter checks version agreement, job timestamps, pass rates, metric coverage, totals, averages, standard deviations and extrema against the trial data, plus the reviewed file digests. For multi-step runs, regenerate exports from the original results with the bundled reporter so incomplete usage stays null. A report alone cannot reveal missing step data that an older exporter already summed. It cannot authenticate the original jobs or independently validate an evaluator's attestation. It refuses existing output files.

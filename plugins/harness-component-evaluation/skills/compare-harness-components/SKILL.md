@@ -20,7 +20,7 @@ Identify the task population, an observable definition of success, regressions t
 1. Use the [evaluation method](references/method.md) to define the behavior, rubric and task population. Sample real development failures and nearby successes. Hold out entire scenario families before tuning. Calibrate the grader against independent labels.
 2. Choose a [harness](assets/examples/harness.json) or [plugin](assets/examples/plugin.json) plan. Replace examples, freeze controls and document one changed factor using the [protocol](references/protocol.md). Group tasks by predeclared, public-safe English category. Keep the same rubric and budget in both configurations. For governed Harbor studies, use `harbor-organize-evaluations` to seal the design.
 3. Verify the loaded version or the plugin's actual absence on each run. Interleave paired attempts in clean sessions. Read the [Harbor import guide](references/harbor-import.md) for native jobs, or use the JSONL protocol for another executor. For incomplete evidence, [audit coverage](references/coverage.md) before scoring. Keep valid failures. Never pair rows by file order.
-4. Produce `report.md`, `reliability.svg` and `report.pdf` from one verified set of pairs. Review both formats. Report missing evidence if the comparison cannot be computed. Never substitute a demo for observed results.
+4. Produce `report.md`, `reliability.svg` and `report.pdf` from one verified set of pairs. Use `report --report-dir` with a separate new directory for the three brief files and `--out` for private records. Review both formats. Report missing evidence if the comparison cannot be computed. Never substitute a demo for observed results.
 
 ## Present the evidence
 

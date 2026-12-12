@@ -49,6 +49,17 @@ Read the two tables at their own level of detail. In the first table each task c
 | Stable total with case changes | Equal counts conceal different sets of passed tasks | Track entries and exits together with drift in the unchanged baseline. |
 | Missing or invalid observation | Pairing is incomplete | Use the [coverage audit](coverage.md). Keep execution faults separate from completed failures. |
 
+For each arm and check ID, `development-cases.json` includes `check_outcomes` from the same attempts. Each row below represents one possible joint outcome. The four counts for a single check sum to tasks times repeats in that arm.
+
+| Private count | Task | Check | Evidence to inspect |
+| --- | --- | --- | --- |
+| `task_fail_check_miss` | Failed | Missed | First observable deviation, then the downstream effect |
+| `task_fail_check_pass` | Failed | Passed | Failure outside the check or an undetected deviation |
+| `task_pass_check_miss` | Passed | Missed | Alternate solution, recovery or an overly narrow check |
+| `task_pass_check_pass` | Passed | Passed | Nearby success under the same constraints |
+
+To locate one attempt, match its case, arm and repeat to the private launch record for the schedule digest. Intersect `failed_attempts` with the repeat list in `failed_checks[check_id]` for joint failures. A missing check ID in that list means zero misses after validation. Keep the verifier evidence separate from any proposed explanation. Co-occurrence alone cannot establish a cause. A critical incident may occur in any cell.
+
 For example, if A alone passes a multiline task while B alone passes three whitespace tasks, report both effects. A net gain of two says nothing about line preservation. Group by the category assigned before execution. Record any pattern discovered after opening the data as exploratory and test it on new tasks. Keep proposed explanations and fixes in development records.
 
 ## 5. Improve one mechanism at a time

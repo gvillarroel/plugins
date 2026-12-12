@@ -106,3 +106,21 @@ def development_cases(plan, indexed):
         row["outcome"] = _OUTCOMES[not row["baseline"]["failed_attempts"], not row["candidate"]["failed_attempts"]]
         rows.append(row)
     return rows
+
+
+def check_outcomes(plan, indexed):
+    """Cross-tabulate each check and task outcome on the same development attempt."""
+    if plan.get("split") != "development":
+        raise ValueError("Check and task cross-tabs are available only for development")
+    cells = {
+        (True, True): "task_pass_check_pass",
+        (True, False): "task_pass_check_miss",
+        (False, True): "task_fail_check_pass",
+        (False, False): "task_fail_check_miss",
+    }
+    counts = {arm: {check["id"]: dict.fromkeys(cells.values(), 0) for check in plan["checks"]}
+              for arm in ("baseline", "candidate")}
+    for (arm, _, _), trial in indexed.items():
+        for check, passed in trial["checks"].items():
+            counts[arm][check][cells[trial["passed"], passed]] += 1
+    return counts

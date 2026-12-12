@@ -91,6 +91,15 @@ class EvolutionTests(unittest.TestCase):
         focus = data["focus"]["failure"]
         before, after = focus["before"], focus["after"]
         self.assertEqual(before["check_misses"], after["check_misses"])
+        counts = data["check_outcomes"]
+        self.assertEqual(counts["before"]["candidate"]["tool"], {
+            "task_pass_check_pass": 34, "task_pass_check_miss": 0,
+            "task_fail_check_pass": 0, "task_fail_check_miss": 2})
+        self.assertEqual(counts["after"]["candidate"]["tool"], {
+            "task_pass_check_pass": 33, "task_pass_check_miss": 1,
+            "task_fail_check_pass": 1, "task_fail_check_miss": 1})
+        self.assertEqual(counts["before"]["baseline"], counts["after"]["baseline"])
+        self.assertNotIn("check_outcomes", data["aggregate"])
         self.assertEqual(before["failed_attempts"], [2, 3])
         self.assertEqual(before["failed_checks"]["tool"], [2, 3])
         self.assertEqual(after["failed_checks"]["tool"], [1, 3])
@@ -143,6 +152,25 @@ class EvolutionTests(unittest.TestCase):
     def run_cli(folder, *args):
         return subprocess.run([sys.executable, "-X", "utf8", evolution.__file__, *args], cwd=folder,
                               capture_output=True, encoding="utf-8")
+
+    def test_blank_lines_replay_and_lineage_precedes_second_evidence_read(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "demo"
+            evolution._demo(folder)
+            for name in ("first", "second"):
+                path = folder / name / "results.jsonl"
+                path.write_bytes(b"\xef\xbb\xbf\r\n" + path.read_bytes() + b" \t\n")
+            args = ("compare", "first/schedule.json", "first/results.jsonl", "change.json", "second/schedule.json")
+            result = self.run_cli(folder, *args, "second/results.jsonl", "--out", "again.json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((folder / "again.json").read_bytes(), (folder / "evolution.json").read_bytes())
+            path = folder / "change.json"
+            path.write_text(cmp.canonical(dict(self.change, hypothesis="Changed.")), encoding="utf-8")
+            rejected = self.run_cli(folder, *args, "unavailable.jsonl", "--out", "wrong.json")
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("Second schedule does not match", rejected.stderr)
+            self.assertNotIn("unavailable.jsonl", rejected.stderr)
+            self.assertFalse((folder / "wrong.json").exists())
 
     def test_demo_replays_with_offsetting_changes_without_overwrite(self):
         with tempfile.TemporaryDirectory() as temp:

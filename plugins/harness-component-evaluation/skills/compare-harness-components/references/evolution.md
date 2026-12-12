@@ -35,7 +35,7 @@ After collecting `second/results.jsonl`, compare the two rounds.
 python scripts/evolution.py compare first/schedule.json first/results.jsonl change.json second/schedule.json second/results.jsonl --out evolution.json --report-dir report
 ~~~
 
-The command rebuilds the expected second schedule from the first schedule, original evidence and exact change. It checks the frozen baseline, controls, cases, repetition policy, gates and schedule identity. Both rounds must contain one observation for every planned attempt. Keep execution logs and loaded component digests separately to verify what actually ran.
+The command rebuilds the expected second schedule from the first schedule, original evidence and exact change. It checks the frozen baseline, controls, cases, repetition policy, gates and schedule identity. The second observation file is opened only after the expected schedule matches. Both rounds must contain one observation for every planned attempt. Both commands accept a UTF-8 byte order mark and skip blank lines. Keep execution logs and loaded component digests separately to verify what actually ran.
 
 ## Read the aggregate report
 
@@ -50,6 +50,7 @@ Bar whiskers and the paired interval follow the [measurement protocol](protocol.
 - `transitions.candidate` and `transitions.baseline` each show the rate change in percentage points, counts and case IDs. A retained task passed every attempt in both rounds. A gained task did so only in the second round. A lost task did so only in the first. Neither includes partial and complete failures in both rounds.
 - `paired.before` and `paired.after` separate cases passed by both arms, only the baseline, only the candidate, or neither in each round. Check for shifts in the pinned baseline alongside changes in the candidate.
 - `focus.failure` and `focus.preserve` compare task passes, critical events and misses per check. `changed_measurements` includes cases where counts stay fixed but the affected repeats change. Each side lists `failed_attempts`, `critical_attempts` and `failed_checks` keyed by check ID for missed checks. These lists can overlap. Usage remains in the original observations.
+- `check_outcomes.before` and `check_outcomes.after` cross each diagnostic with task completion separately for the candidate and fixed baseline. [The four counts](method.md#4-locate-differences-without-assigning-a-cause) use matched observations within a round. They stay out of the public report.
 - `lineage` binds both schedules and evidence sets to the change digest. Reordering complete observations leaves the comparison unchanged.
 
 For example, a task fails repeats 2 and 3 in both rounds. A tool check misses repeats 2 and 3 in the first round, then 1 and 3 in the second. Both totals stay at two. In the second round the task passes despite a miss on repeat 1 and fails despite a passing check on repeat 2. Locate each trace by schedule digest, arm, case and repeat in the private launch ledger. Compare the first observable mismatch with the verifier evidence and a nearby success. Repeat numbers identify scheduled slots, not identical random draws across rounds.
