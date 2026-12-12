@@ -11,9 +11,14 @@ Each run creates one new file through the Vertex AI `generateContent` API.
 
 ## Choose the output
 
+For the newest image model, select `--model gemini-nano-banana-3` when
+`global` is allowed. Use `gemini-3.1-flash-image` for `us` or `eu`. For current
+models, locations or API changes, check the [dated API reference](references/api.md)
+and recheck its official sources.
+
 | Request | Defaults | Controls |
 | --- | --- | --- |
-| `image` from a description | `gemini-3.1-flash-image`, square, 1K | `--aspect-ratio`, `--image-size` (1K, 2K, 4K). Save PNG or JPEG. |
+| `image` from a description | `gemini-3.1-flash-image`, square, 1K | `--aspect-ratio`, `--image-size` (1K, 2K, 4K), `--background` (Nano Banana 3 only). Save PNG or JPEG. |
 | `speech` from a script | `gemini-3.8-flash-lite-tts`, voice `Kore` | `--voice`, `--instructions`, `--sample-rate` (24000 or 48000). Save mono 16-bit WAV. |
 
 Describe subject, lighting and framing for images. Choose 16:9 for a slide or
@@ -28,6 +33,7 @@ Choose an existing destination directory. The extension sets the file format.
 
 ```sh
 python scripts/generate.py image --prompt "Mountain lake at sunrise, watercolor, no lettering" --aspect-ratio 16:9 --image-size 2K --output lake.png --dry-run
+python scripts/generate.py image --model gemini-nano-banana-3 --location global --prompt "A folded paper crane, isolated" --background transparent --output crane.png --dry-run
 python scripts/generate.py speech --text "Hoy viajamos al sur de Chile." --voice Kore --instructions "Warm Chilean Spanish, measured pace" --sample-rate 48000 --output tour.wav --dry-run
 ```
 
@@ -54,6 +60,4 @@ needs no credentials or dependencies and writes no media.
    report any checks still needed. For a preview report only the settings.
 
 On a timeout, check project usage before retrying. Keep the selected provider
-and location. See Google's [image generation](https://docs.cloud.google.com/gemini/platform/models/capabilities/image-generation)
-and [Gemini TTS](https://docs.cloud.google.com/gemini/platform/models/text-to-speech)
-guides for model limits, voice names and availability.
+and location. A dry run cannot confirm project access or service availability.

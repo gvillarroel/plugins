@@ -11,6 +11,7 @@ IMAGE_MODELS = (
     "gpt-image-2.5-flare", "gpt-image-2.5-sunburst",
     "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
 )
+SPEECH_MODELS = ("gpt-audio-1.5",)
 VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer")
 EXTENSIONS = {
     "image": {".png": "png", ".webp": "webp", ".jpg": "jpeg", ".jpeg": "jpeg"},
@@ -20,11 +21,15 @@ MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 
 
 def add_arguments(image, speech):
-    image.add_argument("--model", choices=IMAGE_MODELS, default=IMAGE_MODELS[0])
+    image.add_argument("--model", choices=IMAGE_MODELS, default="gpt-image-2.5-flare",
+                       help="Default %(default)s. Choose GPT Image 2.6 for complexity control.")
     image.add_argument("--size", default="1024x1024", help="WIDTHxHEIGHT in pixels or auto")
-    image.add_argument("--quality", choices=("auto", "low", "medium", "high"), default="medium")
+    image.add_argument("--quality", choices=("auto", "low", "medium", "high", "xhigh", "max"),
+                       default="medium", help="Rendering quality (default %(default)s)")
+    image.add_argument("--complexity", choices=("low", "medium", "high"),
+                       help="Planning effort on GPT Image 2.6 (service default high)")
     image.add_argument("--background", choices=("auto", "opaque", "transparent"), default="auto")
-    speech.add_argument("--model", choices=("gpt-audio-1.5",), default="gpt-audio-1.5")
+    speech.add_argument("--model", choices=SPEECH_MODELS, default=SPEECH_MODELS[0])
     speech.add_argument("--voice", choices=VOICES, default="marin")
     speech.add_argument("--instructions", help="Direct the narrator's tone, accent or pace.")
 
@@ -45,6 +50,10 @@ def _image_request(args, fmt):
                 "1:3 to 3:1 and 655,360 to 8,294,400 total pixels."
             )
     settings = {"size": args.size, "quality": args.quality, "background": args.background}
+    if args.complexity:
+        if not args.model.startswith("gpt-image-2.6-"):
+            raise ValueError("Use --model gpt-image-2.6-flare or gpt-image-2.6-sunburst for --complexity.")
+        settings["complexity"] = args.complexity
     payload = {"model": args.model, "prompt": args.prompt, "output_format": fmt, **settings}
     return "/v1/images/generations", payload, settings
 

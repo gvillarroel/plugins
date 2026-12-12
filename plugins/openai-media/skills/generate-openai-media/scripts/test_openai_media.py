@@ -68,6 +68,7 @@ class OpenAIMediaTests(unittest.TestCase):
     def test_preflight_errors(self):
         for args in (
             self.args("image", "poster.jpg", "--background", "transparent"),
+            self.args("image", "poster.png", "--model", "gpt-image-2.5-flare", "--complexity", "low"),
             self.args("image", "poster.gif"),
             self.args("speech", "wrong.png"),
             *(self.args("image", "poster.png", "--size", size) for size in
@@ -94,6 +95,26 @@ class OpenAIMediaTests(unittest.TestCase):
         self.assertEqual(path, "/v1/images/generations")
         self.assertEqual(payload, {"model": args.model, "prompt": args.prompt, "output_format": "png",
                                    "size": "1536x864", "quality": "high", "background": "transparent"})
+
+    def test_complexity_is_independent_of_render_quality(self):
+        for model, quality, complexity in (
+            ("gpt-image-2.6-flare", "xhigh", "low"),
+            ("gpt-image-2.6-sunburst", "max", "medium"),
+            ("gpt-image-2.5-sunburst", "xhigh", None),
+        ):
+            options = ["--model", model, "--quality", quality]
+            if complexity:
+                options.extend(["--complexity", complexity])
+            args = self.args("image", "lake.png", *options)
+            _, payload, settings = media._image_request(args, "png")
+            with self.subTest(model=model):
+                self.assertEqual(payload["quality"], quality)
+                self.assertEqual(settings["quality"], quality)
+                if complexity:
+                    self.assertEqual(payload["complexity"], complexity)
+                    self.assertEqual(settings["complexity"], complexity)
+                else:
+                    self.assertNotIn("complexity", payload)
 
     def test_speech_separates_script_from_direction(self):
         buffer = io.BytesIO()

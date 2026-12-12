@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shlex
 import sys
 import tempfile
 import unittest
@@ -26,6 +27,31 @@ class MediaCommands(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, {}, clear=True))
         self.commands = {name: load_command(name) for name in ("openai-media", "vertex-ai-media")}
+
+    def test_published_model_references_and_examples(self):
+        for name, command in self.commands.items():
+            provider = command["provider"]
+            folder = Path(provider.__file__).parents[1]
+            guide = (folder / "SKILL.md").read_text(encoding="utf-8")
+            reference = (folder / "references/api.md").read_text(encoding="utf-8")
+            self.assertIn("(references/api.md)", guide)
+            for model in (*provider.IMAGE_MODELS, *provider.SPEECH_MODELS):
+                self.assertIn(f"`{model}`", reference)
+            seen = set()
+            with patch.object(provider, "_post") as post:
+                for line in guide.splitlines():
+                    if not line.startswith("python scripts/generate.py "):
+                        continue
+                    with self.subTest(name=name, example=line):
+                        args = command["parse_args"](shlex.split(line)[2:])
+                        self.assertTrue(args.dry_run)
+                        args.output = self.root / args.output.name
+                        result = command["run"](args)
+                        self.assertEqual(result["model"], args.model)
+                        seen.add(result["kind"])
+                        self.assertFalse(args.output.exists())
+                self.assertEqual(seen, {"image", "speech"})
+                post.assert_not_called()
 
     def test_utf8_preview_is_private_and_creates_no_files(self):
         source = self.root / "script.txt"

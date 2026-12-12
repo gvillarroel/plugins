@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "vertex-ai-media",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Generate images and spoken narration with Gemini on Google Cloud Vertex AI. Choose the project, location, aspect ratio or voice and save the media locally.",
   "author": {
     "name": "Gerardo Villarroel"

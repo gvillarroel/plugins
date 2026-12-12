@@ -11,9 +11,14 @@ working directory in the user's project. Each run creates one new file.
 
 ## Choose the output
 
+For the newest image model, select `--model gpt-image-2.6-flare` for iteration
+or `--model gpt-image-2.6-sunburst` for detailed scenes. The default stays on
+2.5 for existing commands. For current models, limits or API changes, check the
+[dated API reference](references/api.md) and recheck its official sources.
+
 | Request | Defaults | Controls |
 | --- | --- | --- |
-| `image` from a description | `gpt-image-2.5-flare`, 1024×1024, medium quality | `--model`, `--size`, `--quality`, `--background`. Save PNG, WebP or JPEG. Use PNG or WebP for transparency. |
+| `image` from a description | `gpt-image-2.5-flare`, 1024×1024, medium quality | `--model`, `--size`, `--quality`, `--complexity` (2.6 only), `--background`. Save PNG, WebP or JPEG. Use PNG or WebP for transparency. |
 | `speech` from a script | `gpt-audio-1.5`, voice `marin` | `--voice`, `--instructions`. Save MP3, WAV or FLAC. Keep delivery instructions separate from the spoken words. |
 
 Use the requested language. For images include the subject, framing, lighting,
@@ -31,7 +36,7 @@ Run these examples from the skill directory or use an absolute script path.
 Choose an existing destination directory. The extension sets the file format.
 
 ```sh
-python scripts/generate.py image --prompt "A folded paper crane, soft side light, isolated" --background transparent --output crane.png --dry-run
+python scripts/generate.py image --model gpt-image-2.6-flare --prompt "A folded paper crane, soft side light, isolated" --complexity low --background transparent --output crane.png --dry-run
 python scripts/generate.py speech --text "Hoy viajamos al sur de Chile." --voice marin --instructions "Warm Chilean Spanish, measured pace" --output tour.mp3 --dry-run
 ```
 
@@ -50,7 +55,4 @@ python scripts/generate.py speech --text "Hoy viajamos al sur de Chile." --voice
    Return the path and any checks still needed. A preview produces no file.
 
 On a timeout check usage before repeating a request. Keep the selected
-provider. See the [image guide](https://developers.openai.com/api/docs/guides/image-generation),
-[image parameters](https://developers.openai.com/api/reference/resources/images/methods/generate)
-and [audio guide](https://developers.openai.com/api/docs/guides/audio-chat-completions)
-for model access, request fields and output limits.
+provider. A dry run cannot confirm model access or service availability.

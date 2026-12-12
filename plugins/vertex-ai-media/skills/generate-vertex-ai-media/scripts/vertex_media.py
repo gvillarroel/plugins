@@ -13,7 +13,7 @@ HOSTS = {
     "us": "aiplatform.us.rep.googleapis.com",
     "eu": "aiplatform.eu.rep.googleapis.com",
 }
-IMAGE_MODELS = ("gemini-3.1-flash-image", "gemini-nano-banana-2.1")
+IMAGE_MODELS = ("gemini-3.1-flash-image", "gemini-nano-banana-2.1", "gemini-nano-banana-3")
 SPEECH_MODELS = ("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
 MAX_RESPONSE_BYTES = 96 * 1024 * 1024
 RATIOS = "1:1 3:2 2:3 3:4 4:3 4:5 5:4 9:16 16:9 21:9 1:4 4:1 1:8 8:1".split()
@@ -33,6 +33,8 @@ def add_arguments(image, speech):
         parser.add_argument("--model", choices=models, default=models[0], help="Default %(default)s")
     image.add_argument("--aspect-ratio", choices=RATIOS, default="1:1", help="Default %(default)s")
     image.add_argument("--image-size", choices=("1K", "2K", "4K"), default="1K", help="Default %(default)s")
+    image.add_argument("--background", choices=("auto", "opaque", "transparent"),
+                       help="Nano Banana 3 only. Transparency requires a PNG output.")
     speech.add_argument("--voice", choices=VOICES, default="Kore", help="Prebuilt voice (default %(default)s)")
     speech.add_argument("--instructions", help="Delivery style, accent and pacing, separate from the transcript")
     speech.add_argument("--sample-rate", type=int, choices=(24000, 48000), default=24000,
@@ -49,8 +51,8 @@ def _build_request(args):
     # argparse skips choices validation for environment-derived defaults.
     if args.location not in HOSTS:
         raise ValueError("Use --location global, us or eu for these Gemini models.")
-    if args.model == "gemini-nano-banana-2.1" and args.location != "global":
-        raise ValueError("Nano Banana 2.1 requires --location global. For us or eu use gemini-3.1-flash-image.")
+    if args.model.startswith("gemini-nano-banana-") and args.location != "global":
+        raise ValueError(f"{args.model} requires --location global. For us or eu use gemini-3.1-flash-image.")
 
     meta = {"project": args.project, "location": args.location, "model": args.model}
     part = {"text": args.prompt}
@@ -59,6 +61,10 @@ def _build_request(args):
         image_format = {".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg"}.get(suffix)
         if not image_format:
             raise ValueError("Choose a .png, .jpg or .jpeg image output.")
+        if args.background and args.model != "gemini-nano-banana-3":
+            raise ValueError("Use --model gemini-nano-banana-3 for --background.")
+        if args.background == "transparent" and image_format != "png":
+            raise ValueError("For transparency, choose a .png output.")
         meta.update(format=image_format, aspect_ratio=args.aspect_ratio, image_size=args.image_size)
         config = {
             "responseModalities": ["TEXT", "IMAGE"],
@@ -68,6 +74,9 @@ def _build_request(args):
                 "imageOutputOptions": {"mimeType": f"image/{image_format}"},
             },
         }
+        if args.background:
+            config["imageConfig"]["background"] = args.background.upper()
+            meta["background"] = args.background
     else:
         if suffix != ".wav":
             raise ValueError("Choose a .wav speech output.")
@@ -154,6 +163,9 @@ def _media(response, meta):
     elif meta["format"] == "png":
         valid = (mime == "image/png" and data.startswith(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
                  and data.endswith(b"\0\0\0\0IEND\xaeB\x60\x82"))
+        # Nano Banana 3 promises an RGBA PNG (IHDR color type 6) for TRANSPARENT.
+        if valid and meta.get("background") == "transparent" and data[25] != 6:
+            raise RuntimeError("Vertex AI returned a PNG without the requested RGBA channels.")
     else:
         valid = (mime == "image/jpeg" and len(data) > 12
                  and data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9"))

@@ -123,7 +123,7 @@
       "name": "openai-media",
       "source": "./plugins/openai-media",
       "description": "Generate images and spoken narration through the OpenAI API. Choose image size, quality and background, or direct a voice and save the audio locally.",
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "name": "plugin-authoring",
@@ -183,7 +183,7 @@
       "name": "vertex-ai-media",
       "source": "./plugins/vertex-ai-media",
       "description": "Generate images and spoken narration with Gemini on Google Cloud Vertex AI. Choose the project, location, aspect ratio or voice and save the media locally.",
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "name": "video-production",

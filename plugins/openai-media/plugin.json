@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "openai-media",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Generate images and spoken narration through the OpenAI API. Choose image size, quality and background, or direct a voice and save the audio locally.",
   "author": {
     "name": "Gerardo Villarroel"

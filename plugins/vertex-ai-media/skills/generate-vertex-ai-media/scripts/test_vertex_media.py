@@ -69,6 +69,9 @@ class VertexMediaTests(unittest.TestCase):
             args("speech", "speech.mp3"),
             args("speech", "clip.wav", "--project", "../other"),
             args("image", "photo.jpg", "--model", "gemini-nano-banana-2.1", "--location", "us"),
+            args("image", "photo.png", "--model", "gemini-nano-banana-3", "--location", "eu"),
+            args("image", "photo.png", "--background", "transparent"),
+            args("image", "photo.jpg", "--model", "gemini-nano-banana-3", "--background", "transparent"),
         ]
         os.environ["GOOGLE_CLOUD_LOCATION"] = "us.example.net"
         invalid.append(args("image", "photo.jpg"))
@@ -76,6 +79,26 @@ class VertexMediaTests(unittest.TestCase):
             with self.subTest(request=request), self.assertRaises(ValueError):
                 vertex.generate(request)
         self.post.assert_not_called()
+
+    def test_nano_banana_3_transparency(self):
+        rgba = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg=="
+        )
+        request = args("image", "crane.png", "--model", "gemini-nano-banana-3",
+                       "--background", "transparent", "--image-size", "2K")
+        self.post.return_value = result("image/png", rgba)
+        data, meta = vertex.generate(request)
+        self.assertEqual(data, rgba)
+        self.assertEqual(meta["background"], "transparent")
+        url, payload = self.post.call_args.args
+        self.assertTrue(url.endswith("/locations/global/publishers/google/models/gemini-nano-banana-3:generateContent"))
+        self.assertEqual(payload["generationConfig"]["imageConfig"], {
+            "imageSize": "2K", "aspectRatio": "1:1", "background": "TRANSPARENT",
+            "imageOutputOptions": {"mimeType": "image/png"},
+        })
+        self.post.return_value = result("image/png", PNG)
+        with self.assertRaisesRegex(RuntimeError, "RGBA"):
+            vertex.generate(request)
 
     def test_native_png_with_mixed_text_and_thoughts(self):
         self.post.return_value = result("image/png", PNG)
