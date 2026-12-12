@@ -17,6 +17,8 @@ import statistics
 import sys
 from pathlib import Path
 
+from paired_details import breakdown, development_cases
+
 ARMS = ("baseline", "candidate")
 LIMITS = {"cost_usd": "max_cost_usd", "p95_s": "max_p95_s", "tokens": "max_tokens"}
 SPLITS = ("development", "validation", "holdout")
@@ -120,8 +122,12 @@ def validate_plan(plan):
         require(len({c[key] for c in checks}) == len(checks), "Duplicate check")
     cases = plan["cases"]
     require(isinstance(cases, list) and cases, "No cases")
+    categorized = any("category" in case for case in cases)
+    fields = {"id", "family", "checksum", "suite"} | ({"category"} if categorized else set())
     for case in cases:
-        require(set(case) == {"id", "family", "checksum", "suite"}, "Invalid case fields")
+        require(set(case) == fields, "Invalid case fields. Supply category on every case or omit it throughout")
+        if categorized:
+            check_text(case["category"], 38)
         check_id(case["id"])
         check_id(case["family"])
         require(re.fullmatch("[a-f0-9]{64}", case["checksum"]), "Expected SHA-256 task checksum")
@@ -263,107 +269,52 @@ def aggregate(plan, indexed, arm):
 
 
 def assess(plan, summary):
-    """Separate the plain-language decision from its detailed evidence."""
+    """Private machine checks for validation eligibility. Reports use observations only."""
     gates, candidate = plan["gates"], summary["candidate"]
-    failures, missing = [], []
-    improved = summary["delta_pp"] > 0
+    findings = []
+
+    def record(metric, value, comparison, threshold):
+        findings.append({"metric": metric, "observed": value, "comparison": comparison, "threshold": threshold})
+
     if candidate["critical"]:
-        failures.append(("The candidate had a critical failure.",
-                         "No critical failures are allowed."))
+        record("critical", candidate["critical"], "==", 0)
     if summary["regression_failures"]:
-        count = summary["regression_failures"]
-        failures.append(("The candidate failed a required regression test.",
-                         f"The candidate failed {count} required regression {'test' if count == 1 else 'tests'}."))
+        record("regression_failures", summary["regression_failures"], "==", 0)
     if summary["losses"] > gates["max_losses"]:
-        failures.append(("The candidate lost too many previously reliable tasks.",
-                         f"At most {gates['max_losses']} previously reliable tasks may regress."
-                         if gates['max_losses'] > 1 else
-                         ("Only one previously reliable task may regress." if gates['max_losses'] else
-                          "No previously reliable task may regress.")))
+        record("losses", summary["losses"], "<=", gates["max_losses"])
     for check in summary["checks"]:
         if check["candidate"] < check["min_rate"]:
-            failures.append(("A required quality check fell short.",
-                             f"{check['label']} fell below the minimum of {check['min_rate']:.1%}."))
-    labels = {"tokens": "average token use", "p95_s": "95th-percentile latency", "cost_usd": "average cost"}
-    units = {"tokens": " tokens", "p95_s": " s", "cost_usd": " USD"}
+            record("checks." + check["id"], check["candidate"], ">=", check["min_rate"])
     for field, limit in LIMITS.items():
-        if limit not in gates:
-            continue
-        label = labels[field]
-        if candidate[field] is None:
-            missing.append(("A required resource measurement is missing.",
-                            f"Missing data prevent checking {label}."))
-        elif candidate[field] > gates[limit]:
-            failures.append((f"The candidate exceeded the limit for {label}.",
-                             f"The limit for {label} was {gates[limit]:g}{units[field]}."))
-    if not improved or summary["delta_pp"] < gates["min_gain_pp"]:
-        failures.append(("The candidate fell short of the required improvement." if improved else
-                         "The candidate did not improve reliability.",
-                         f"Reliability must improve by at least {gates['min_gain_pp']:g} percentage points."
-                         if gates["min_gain_pp"] else "Reliability must increase."))
-    limits = [detail for _, detail in failures + missing]
-    if summary["p_value"] is None:
-        missing.append(("Related tasks prevent an independent comparison.",
-                        "Use independent families or a prespecified analysis of grouped outcomes."))
-    elif summary["p_value"] > gates["alpha"]:
-        missing.append(("The evidence is too weak to confirm a difference.",
-                        f"The p-value exceeds the prespecified threshold of {gates['alpha']:g}."))
-    findings = failures + missing
-    if failures:
-        decision = "Keep the baseline"
-        if plan["kind"] == "harness":
-            decision = "Keep " + summary["baseline"]["label"]
-        elif plan["kind"] == "plugin" and plan["baseline"]["value"] == "disabled":
-            decision = "Keep the plugin disabled"
-    elif missing:
-        decision = "Insufficient evidence"
-    elif plan["split"] == "development":
-        decision = "Proceed to validation"
-    else:
-        decision = "Criteria met on this sample"
-
-    if findings:
-        takeaway = findings[0][0]
-        if improved and summary["regression_failures"] and not candidate["critical"]:
-            takeaway = (f"{candidate['label']} passed more tasks consistently but failed a required regression test."
-                        if plan["kind"] == "harness" else
-                        "Reliability improved, but the candidate failed a required regression test.")
-    else:
-        takeaway = ("Reliability improved with no previously reliable tasks lost."
-                    if not summary["losses"] else "Reliability improved within the agreed limits.")
-    if plan["split"] != "development":
-        action = ("Retain the baseline and use fresh private cases for any new study."
-                  if findings else "Review the remaining requirements before adopting the tested version.")
-    elif failures:
-        action = ("Reproduce the regression in development before testing another change."
-                  if summary["regression_failures"] else "Isolate the failure in development and test one change.")
-    elif missing:
-        action = "Resolve the evidence gap before making a decision."
-    else:
-        action = "Freeze the candidate and validate it on unseen task families."
-    if plan["synthetic"]:
-        action = "Run both configurations on real tasks before making a decision."
-    reasons = [detail for _, detail in findings] or ["The candidate met every prespecified criterion."]
-    return {"decision": decision, "takeaway": takeaway, "next_step": action,
-            "gate_findings": reasons, "meets_gates": not findings, "reasons": reasons[:3],
-            "limits": limits}
+        if limit in gates and (candidate[field] is None or candidate[field] > gates[limit]):
+            record(field, candidate[field], "<=", gates[limit])
+    if summary["delta_pp"] <= 0 or summary["delta_pp"] < gates["min_gain_pp"]:
+        record("delta_pp", summary["delta_pp"], ">=" if gates["min_gain_pp"] else ">", gates["min_gain_pp"])
+    if summary["p_value"] is None or summary["p_value"] > gates["alpha"]:
+        record("p_value", summary["p_value"], "<=", gates["alpha"])
+    return {"gate_findings": findings, "meets_gates": not findings}
 
 
 def compare(schedule, rows):
     verify_schedule(schedule)
-    plan = schedule["plan"]
     indexed = index_results(schedule, rows)
+    return _compare_indexed(schedule, indexed)
+
+
+def _compare_indexed(schedule, indexed):
+    plan = schedule["plan"]
     base, a, rates_a = aggregate(plan, indexed, "baseline")
     candidate, b, rates_b = aggregate(plan, indexed, "candidate")
     n = len(a)
     families = len({case["family"] for case in plan["cases"]})
-    wins = sum(y and not x for x, y in zip(a, b))
-    losses = sum(x and not y for x, y in zip(a, b))
+    matched = breakdown(plan, indexed)
+    wins = matched["overall"]["candidate_only"]
+    losses = matched["overall"]["baseline_only"]
     summary = {key: plan[key] for key in ("study", "kind", "split", "synthetic", "hypothesis", "repeats", "gates")}
     summary.update(
         model=plan["controls"].get("model", "Varies by configuration"),
         digest=schedule["digest"], evidence_digest=digest([indexed[k] for k in sorted(indexed)]),
-        cases=n, families=families, baseline=base, candidate=candidate,
+        cases=n, families=families, baseline=base, candidate=candidate, breakdown=matched,
         wins=wins, losses=losses, ties=n - wins - losses, delta_pp=(wins - losses) * 100 / n,
         uncertainty=uncertainty(base, candidate, wins, losses, n, families, plan["gates"]["alpha"]),
         p_value=mcnemar(wins, losses) if n == families else None,
@@ -430,13 +381,22 @@ def demo_rows(schedule):
 def report(schedule, rows, output):
     from component_report import write_reports
 
-    summary = compare(schedule, rows)
+    verify_schedule(schedule)
+    indexed = index_results(schedule, rows)
+    summary = _compare_indexed(schedule, indexed)
     output.mkdir(parents=True, exist_ok=True)
-    require(not any((output / name).exists() for name in ("summary.json", "report.md", "report.pdf", "reliability.svg")),
-            "Choose a fresh report directory")
+    outputs = ("summary.json", "report.md", "report.pdf", "reliability.svg", "development-cases.json")
+    require(not any((output / name).exists() for name in outputs), "Choose a fresh report directory")
     write_reports(summary, output)
     write_new(output / "summary.json", summary)
-    print(("Synthetic example. " if summary["synthetic"] else "") + summary["decision"])
+    if summary["split"] == "development":
+        write_new(output / "development-cases.json", {
+            "digest": summary["digest"], "evidence_digest": summary["evidence_digest"],
+            "synthetic": summary["synthetic"], "repeats": summary["repeats"],
+            "cases": development_cases(schedule["plan"], indexed),
+        })
+    prefix = "Synthetic example. " if summary["synthetic"] else ""
+    print(f"{prefix}Paired tasks: {summary['cases']}. Difference: {summary['delta_pp']:+.1f} pp.")
 
 
 def main():

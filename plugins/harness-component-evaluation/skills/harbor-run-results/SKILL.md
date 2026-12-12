@@ -12,19 +12,18 @@ Runtime: use uv and Python 3.12 or newer. The bundled reporter pins Harbor
 0.18.0 through inline script metadata. In commands, <skill-root> means this
 installed skill directory.
 
-## Comparison decisions
+## Comparison evidence
 
 When the harness itself changes, produce a separate report per arm and use
-[Compare Harness Components](../compare-harness-components/SKILL.md) with
+`compare-harness-components` with
 the reviewed launch mapping. Keep this reporter's same-agent comparison
 strict. The component workflow also turns plugin ablations into paired
 Markdown and PDF briefs.
 
-Separate three questions: did execution finish, are the jobs comparable, and
-what outcome did the verifier measure? Answer them in that order. Report the
-paired task/attempt coverage, configured reward and pass threshold, errors,
-and available resource measures before interpreting an aggregate delta.
-A larger mean cannot compensate for a required gate owned by the study.
+Verify completion, task identity and comparable attempt coverage before computing deltas.
+Lead with observed results. Separate exclusive passes, shared successes, shared failures
+and errors. Keep setup details, run identifiers and evidence paths at the end.
+Use neutral English throughout. Exclude rankings, verdicts and recommendations.
 
 Treat repeated attempts as measurements of the same task, not new independent
 tasks. State the independent family count and uncertainty only when the

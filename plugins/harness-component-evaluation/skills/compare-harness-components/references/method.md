@@ -1,4 +1,4 @@
-# From observed failures to a release decision
+# Evaluate behavior and track component changes
 
 This workflow adapts Marina Wyss's [course](https://www.youtube.com/watch?v=yeigEJPhag0), [written guide](https://www.marinawyss.com/blog/ai-evals-course) and [exercises](https://github.com/MarinaWyss/evaluating-ai-systems). The protocol hashes, decision gates and development ledger are implementation choices in this plugin. The examples have no empirical bearing on Codex, Pi or any plugin.
 
@@ -36,11 +36,26 @@ A harness comparison estimates the difference between the two tested systems, in
 
 [Judge calibration, 40:50](https://www.youtube.com/watch?v=yeigEJPhag0&t=2450s). Prefer executable assertions, reference checks and direct state inspection. For subjective dimensions use one binary criterion per judge, with blind labels, short cited evidence and a verdict. Keep human-labeled calibration, tuning and test examples disjoint. Record TP, FP, TN and FN with the positive class defined. Measure sensitivity and specificity on untouched labels, inspect disagreement by slice and swap A/B order to detect position bias. Freeze model, prompt, threshold and rubric versions. If a class is absent or the judge misses its agreed floor, require human review before relying on its output.
 
-## 4. Improve one mechanism at a time
+## 4. Locate differences without assigning a cause
+
+Read the two tables at their own level of detail. In the first table each task contributes once. In the failure table each task contributes once per repeat for each check. Both tables use the same matched pairs.
+
+| Pattern | What the record establishes | Private follow-up during development |
+| --- | --- | --- |
+| A only or B only | One configuration passed all attempts | Inspect the first differing action. Compare the same case and repeat in the two traces. |
+| Neither | Each side failed at least once | Distinguish zero passes from intermittent success. Check whether the same attempt failed on both sides. |
+| Both | Each side passed all attempts | Preserve the behavior as a control. Inspect any critical event separately. |
+| Task passes with a failed check | End state and diagnostic disagree | Verify alternative solutions, diagnostic scope and grader errors. |
+| Stable total with case changes | Equal counts conceal different sets of passed tasks | Track entries and exits together with drift in the unchanged baseline. |
+| Missing or invalid observation | Pairing is incomplete | Use the [coverage audit](coverage.md). Keep execution faults separate from completed failures. |
+
+For example, if A alone passes a multiline task while B alone passes three whitespace tasks, report both effects. A net gain of two says nothing about line preservation. Group by the category assigned before execution. Record any pattern discovered after opening the data as exploratory and test it on new tasks. Keep proposed explanations and fixes in development records.
+
+## 5. Improve one mechanism at a time
 
 [Production and handoffs, 50:36](https://www.youtube.com/watch?v=yeigEJPhag0&t=3036s) and [improvement loop, 1:01:07](https://www.youtube.com/watch?v=yeigEJPhag0&t=3667s).
 
-1. Read paired development wins, losses and unresolved failures. Separate model mistakes, verifier defects and infrastructure failures. A broken verifier requires a new protocol and a rerun of both arms.
+1. Use the [linked rounds workflow](evolution.md) to trace newly passed, newly missed and unresolved cases. Separate model mistakes, verifier defects and infrastructure failures. A broken verifier requires a new protocol and a rerun of both arms.
 2. Record the affected family, suspected cause, smallest falsifiable change, preserved behavior and rollback artifact. Choose the component that owns the failure. A missing document suggests an index fix. A malformed argument suggests a schema or tool change. For skills, use the existing Harbor development methods when appropriate.
 3. Patch a copy, record its digest, run structural and functional tests, then schedule a fresh paired round. Keep baseline, cases, checks and budgets fixed. Keep rejected rounds. Stop on budget, when no qualifying gain remains, or when the agreed goal is reached. Ranking many proposals on development is exploratory.
 4. Freeze one candidate by digest. An independent evaluator compares it to the pinned baseline once on unseen families. Predeclare additional gates, aggregate by cohort and require every mandatory gate. Use a separate final holdout only after validation passes. Record a human decision to adopt, retain or defer. This report never authorizes deployment by itself.

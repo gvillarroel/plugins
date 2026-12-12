@@ -223,23 +223,25 @@ def aggregate_trials(records: list[dict[str, Any]], requested: int) -> dict[str,
     }
 
 
+def task_runtime(trial: dict[str, Any]) -> tuple[str, ...]:
+    return (
+        trial["taskName"], trial["taskChecksum"], trial["agent"],
+        trial["agentVersion"], trial["model"],
+    )
+
+
 def summarize_breakdowns(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    grouped: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
     for record in records:
-        key = (
-            record["taskName"],
-            record["taskChecksum"],
-            record["agent"],
-            record["model"],
-        )
-        grouped[key].append(record)
+        grouped[task_runtime(record)].append(record)
     output = []
-    for (task_name, checksum, agent, model), group in sorted(grouped.items()):
+    for (task_name, checksum, agent, agent_version, model), group in sorted(grouped.items()):
         output.append(
             {
                 "taskName": task_name,
                 "taskChecksum": checksum,
                 "agent": agent,
+                "agentVersion": agent_version,
                 "model": model,
                 **aggregate_trials(group, len(group)),
             }
@@ -408,18 +410,9 @@ def canonical_lock(raw_lock: dict[str, Any]) -> dict[str, Any]:
     return value
 
 
-def fairness_signature(job: dict[str, Any]) -> Counter[tuple[Any, ...]]:
+def fairness_signature(job: dict[str, Any]) -> Counter[tuple[str, ...]]:
     """Count each exact task and runtime pairing, independent of trial order."""
-    return Counter(
-        (
-            trial["taskName"],
-            trial["taskChecksum"],
-            trial["agent"],
-            trial["agentVersion"],
-            trial["model"],
-        )
-        for trial in job["trials"]
-    )
+    return Counter(task_runtime(trial) for trial in job["trials"])
 
 
 def validate_comparison(jobs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -455,6 +448,7 @@ def validate_comparison(jobs: list[dict[str, Any]]) -> dict[str, Any]:
         )
 
     baseline_summary = baseline["summary"]
+    observed = len(baseline["trials"])
     deltas = []
     for job in jobs[1:]:
         summary = job["summary"]
@@ -464,13 +458,13 @@ def validate_comparison(jobs: list[dict[str, Any]]) -> dict[str, Any]:
                 "candidate": job["label"],
                 "passRateDelta": summary["passRate"] - baseline_summary["passRate"],
                 "averageRewardDelta": difference(
-                    summary["reward"], baseline_summary["reward"]
+                    summary["reward"], baseline_summary["reward"], observed
                 ),
                 "averageTotalTokensDelta": difference(
-                    summary["totalTokens"], baseline_summary["totalTokens"]
+                    summary["totalTokens"], baseline_summary["totalTokens"], observed
                 ),
                 "averageAgentLatencyMsDelta": difference(
-                    summary["agentLatencyMs"], baseline_summary["agentLatencyMs"]
+                    summary["agentLatencyMs"], baseline_summary["agentLatencyMs"], observed
                 ),
             }
         )
@@ -484,9 +478,9 @@ def validate_comparison(jobs: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def difference(
-    current: dict[str, Any] | None, baseline: dict[str, Any] | None
+    current: dict[str, Any] | None, baseline: dict[str, Any] | None, observed: int
 ) -> float | None:
-    if current is None or baseline is None:
+    if current is None or baseline is None or current["count"] != observed or baseline["count"] != observed:
         return None
     return current["average"] - baseline["average"]
 
@@ -501,12 +495,19 @@ def number(value: float | int | None, digits: int = 1) -> str:
     return f"{value:,.{digits}f}"
 
 
-def average(metric: dict[str, Any] | None) -> float | None:
-    return metric["average"] if metric else None
+def measured(summary: dict[str, Any], field: str, digits: int, statistic: str = "average") -> str:
+    metric = summary[field]
+    if metric is None:
+        return "n/a"
+    value = number(metric[statistic], digits)
+    if metric["count"] < summary["completedTrials"]:
+        value += f" ({metric['count']}/{summary['completedTrials']})"
+    return value
 
 
 def markdown_cell(value: Any) -> str:
-    return str(value).replace("|", "\\|").replace("\n", " ")
+    text = str(value).replace("\r", " ").replace("\n", " ")
+    return "".join(f"\\{c}" if c in "\\`*_[]<>|" else c for c in text)
 
 
 def skill_label(job: dict[str, Any]) -> str:
@@ -517,6 +518,90 @@ def skill_label(job: dict[str, Any]) -> str:
         f"{skill['name']}@{skill['digest'][:15]}" if skill["digest"] else skill["name"]
         for skill in skills
     )
+
+
+def matched_tables(jobs: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
+    """Count each task and runtime once. Do not invent pairings between individual attempts."""
+    baseline = jobs[0]
+    expected = fairness_signature(baseline)
+    if not expected or any(not job["complete"] for job in jobs):
+        return ["", "Matched task counts are unavailable for empty or incomplete jobs."], []
+    if any(not item.strip() or item.strip().lower() == "unknown" for key in expected for item in key):
+        return ["", "A task or runtime identifier is missing. Matched task counts are unavailable."], []
+
+    def totals(job: dict[str, Any]) -> tuple[Counter, Counter]:
+        passed = Counter(task_runtime(t) for t in job["trials"] if t["passed"])
+        errors = Counter(task_runtime(t) for t in job["trials"] if t["error"] is not None)
+        return passed, errors
+
+    def score(passed: int, attempts: int, errors: int) -> str:
+        note = f" ({errors} error{'s' if errors != 1 else ''})" if errors else ""
+        return f"{passed}/{attempts}{note}"
+
+    names = Counter(task for task, _ in {key[:2] for key in expected})
+    base = markdown_cell(baseline["label"])
+    overview = [
+        "", "## Matched task outcomes", "",
+        "| Candidate | Both | Baseline only | Candidate only | Neither | Errors |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    details = []
+    left, left_errors = totals(baseline)
+    left_ids = {trial["id"] for trial in baseline["trials"] if "id" in trial}
+    for job in jobs[1:]:
+        if fairness_signature(job) != expected:
+            raise ValueError("Mismatched task, runtime or attempt counts in comparison.")
+        candidate = markdown_cell(job["label"])
+        if any(t.get("id") in left_ids for t in job["trials"]):
+            overview.append(f"| {candidate} | n/a | n/a | n/a | n/a | n/a |")
+            details.extend(["", f"{candidate} and {base} share trial identities. Pair counts are unavailable."])
+            continue
+        right, right_errors = totals(job)
+        counts: Counter[str] = Counter()
+        rows = []
+        for key, attempts in sorted(expected.items()):
+            a, b = left[key], right[key]
+            if left_errors[key] or right_errors[key]:
+                outcome = "Errors"
+            elif a == b == attempts:
+                outcome = "Both"
+            elif a == attempts:
+                outcome = "Baseline only"
+            elif b == attempts:
+                outcome = "Candidate only"
+            else:
+                outcome = "Neither"
+            counts[outcome] += 1
+            if outcome == "Both":
+                continue
+            task, checksum, agent, version, model = key
+            if names[task] > 1:
+                task += f" ({checksum[:12]})"
+            runtime = markdown_cell(f"{agent} {version} / {model}")
+            rows.append(
+                f"| {markdown_cell(task)} | {runtime} | {score(a, attempts, left_errors[key])} "
+                f"| {score(b, attempts, right_errors[key])} | {outcome} |"
+            )
+        overview.append(
+            f"| {candidate} | {counts['Both']} | {counts['Baseline only']} "
+            f"| {counts['Candidate only']} | {counts['Neither']} | {counts['Errors']} |"
+        )
+        if rows:
+            details.extend([
+                "", f"### {base} vs. {candidate}", "",
+                f"| Task | Runtime | {base} | {candidate} | Passed every attempt |",
+                "| --- | --- | ---: | ---: | --- |", *rows,
+            ])
+    overview.extend([
+        "", "Each task counts once per runtime. A pass requires every attempt. "
+        "Any execution error puts the pair in Errors.",
+    ])
+    if details:
+        details[:0] = [
+            "", "## Task differences and failures", "",
+            "Counts show passes per attempt. Tasks passed on every attempt by both jobs are omitted.",
+        ]
+    return overview, details
 
 
 def render_markdown(report: dict[str, Any]) -> str:
@@ -547,7 +632,11 @@ def render_markdown(report: dict[str, Any]) -> str:
     if changes:
         lines.extend(["", "Changes in pass rate are in percentage points (pp)."])
     if comparison["warning"]:
-        lines.extend(["", "Only observed trials could be matched. See the comparison limits below."])
+        lines.extend(["", "Only observed trials could be matched. No job locks were available."])
+    task_details = []
+    if comparison["enabled"]:
+        overview, task_details = matched_tables(jobs)
+        lines.extend(overview)
 
     lines.extend([
         "",
@@ -558,17 +647,24 @@ def render_markdown(report: dict[str, Any]) -> str:
     ])
     for job in jobs:
         summary = job["summary"]
-        cost = summary["costUsd"]
+        missing = sum(t["reward"] is None and t["error"] is None for t in job["trials"])
+        failures = str(summary["verifierFailedTrials"] - missing)
+        if missing:
+            failures += f" ({missing} unscored)"
         fields = [
             markdown_cell(job["label"]),
             f"{summary['completedTrials']} / {summary['requestedTrials']}",
-            str(summary["verifierFailedTrials"]),
-            number(average(summary["reward"]), 3),
-            number(average(summary["totalTokens"]), 1),
-            number(average(summary["agentLatencyMs"]), 1),
-            number(cost["total"] if cost else None, 4),
+            failures,
+            measured(summary, "reward", 3),
+            measured(summary, "totalTokens", 1),
+            measured(summary, "agentLatencyMs", 1),
+            measured(summary, "costUsd", 4, "total"),
         ]
         lines.append("| " + " | ".join(fields) + " |")
+
+    if any(job["summary"][field] and job["summary"][field]["count"] < job["summary"]["completedTrials"]
+           for job in jobs for field in ("reward", "totalTokens", "agentLatencyMs", "costUsd")):
+        lines.extend(["", "Fractions show metric coverage. Average changes require full coverage in both jobs."])
 
     if changes:
         lines.extend([
@@ -587,6 +683,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             ]
             lines.append("| " + " | ".join(fields) + " |")
 
+    lines.extend(task_details)
     lines.extend([
         "",
         "## Task results",
@@ -599,12 +696,12 @@ def render_markdown(report: dict[str, Any]) -> str:
             fields = [
                 markdown_cell(job["label"]),
                 markdown_cell(row["taskName"]),
-                f"{markdown_cell(row['agent'])} / {markdown_cell(row['model'])}",
+                markdown_cell(f"{row['agent']} {row.get('agentVersion', '')} / {row['model']}"),
                 f"{row['passedTrials']} / {row['completedTrials']}",
                 str(row["erroredTrials"]),
-                number(average(row["reward"]), 3),
-                number(average(row["totalTokens"]), 1),
-                number(average(row["agentLatencyMs"]), 1),
+                measured(row, "reward", 3),
+                measured(row, "totalTokens", 1),
+                measured(row, "agentLatencyMs", 1),
             ]
             lines.append("| " + " | ".join(fields) + " |")
 
@@ -613,10 +710,14 @@ def render_markdown(report: dict[str, Any]) -> str:
         for trial in job["trials"]:
             if trial["passed"]:
                 continue
-            outcome = trial["error"] or f"reward={trial['reward']}"
-            failures.append(
-                f"- `{job['label']}/{trial['trialName']}`: {markdown_cell(outcome)[:300]}"
-            )
+            if trial["error"] is not None:
+                outcome = "Execution error"
+            elif trial["reward"] is None:
+                outcome = "Missing reward"
+            else:
+                outcome = f"Verifier failure (reward {trial['reward']})"
+            name = markdown_cell(f"{job['label']}/{trial['trialName']}")
+            failures.append(f"- {name} — {outcome}")
     if failures:
         lines.extend(["", "## Failures and errors", "", *failures])
 
@@ -624,7 +725,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "## Evaluation details",
         "",
-        f"Trials pass when `{report['rewardKey']}` is at least {report['passThreshold']}.",
+        f"Trials pass when {markdown_cell(report['rewardKey'])} is at least {report['passThreshold']}.",
     ])
     if comparison["enabled"]:
         lines.append(f"The comparison used `{comparison['fairnessBasis']}`.")
@@ -634,9 +735,9 @@ def render_markdown(report: dict[str, Any]) -> str:
     for job in jobs:
         lines.append(
             f"| {markdown_cell(job['label'])} | {markdown_cell(skill_label(job))} | "
-            f"`{markdown_cell(job['jobDirectory'])}` |"
+            f"{markdown_cell(job['jobDirectory'])} |"
         )
-    lines.extend(["", f"Generated {report['generatedAt']}."])
+    lines.extend(["", f"Generated {markdown_cell(report['generatedAt'])}."])
     return "\n".join(lines) + "\n"
 
 

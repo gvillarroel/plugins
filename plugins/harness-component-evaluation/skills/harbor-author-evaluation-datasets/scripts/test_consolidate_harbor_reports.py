@@ -95,6 +95,30 @@ def report(label: str = "baseline") -> dict[str, Any]:
     }
 
 
+def native_comparison() -> dict[str, Any]:
+    source = report("left")
+    source["comparison"]["fairnessBasis"] = "lock-and-trial-results"
+    source.update(rewardKey="reward", passThreshold=1)
+    source["jobs"].append(report("right")["jobs"][0])
+    cases = [("11", "11"), ("11", "01"), ("11", "00"), ("00", "11"), ("10", "01"), ("11", "E0")]
+    for arm, job in enumerate(source["jobs"]):
+        trials = [
+            dict(id=f"SEALED-{arm}-{index}-{attempt}", taskName=f"SEALED-task-{index}",
+                 taskChecksum=f"SEALED-checksum-{index}", agent="SEALED-agent", agentVersion="v1",
+                 model="SEALED-model", passed=flag == "1", reward=int(flag == "1"),
+                 error="SEALED-error" if flag == "E" else None)
+            for index, pair in enumerate(cases) for attempt, flag in enumerate(pair[arm])
+        ]
+        job["trials"] = list(reversed(trials)) if arm else trials
+        n = len(trials)
+        passed = sum(trial["passed"] for trial in trials)
+        errors = sum(trial["error"] is not None for trial in trials)
+        job["summary"] = dict(requestedTrials=n, completedTrials=n, passedTrials=passed,
+                              verifierFailedTrials=n-passed-errors, erroredTrials=errors,
+                              passRate=passed/n, reward=metric(n, passed))
+    return source
+
+
 def write_json(path: Path, value: Any, *, allow_nan: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
@@ -104,6 +128,92 @@ def write_json(path: Path, value: Any, *, allow_nan: bool = False) -> None:
 
 class ConsolidatorTests(unittest.TestCase):
     maxDiff = None
+
+    def test_native_case_counts_recompute_against_selected_baseline_and_remain_private(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "final-report.json"
+            write_json(path, native_comparison())
+            other = native_comparison()
+            other["jobs"] = [other["jobs"][0]]
+            other["jobs"][0].update(label="unpaired", jobId="unpaired")
+            write_json(root / "other.json", other)
+            for baseline, other_label, a, b in (("left", "right", 2, 1), ("right", "left", 1, 2)):
+                output = root / baseline
+                result = self.run_cli([root / "other.json", path], output, "--baseline", baseline)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for filename in OUTPUT_FILES:
+                    self.assertNotIn(b"SEALED-", (output / filename).read_bytes())
+                    if filename.endswith((".md", ".svg")):
+                        display = (output / filename).read_text(encoding="utf-8").lower()
+                        for term in ("winner", "higher quality", "better", "worse", "recommend",
+                                     "promote", "reject", "n/as ", "correctness first"):
+                            self.assertNotIn(term, display)
+                md = (output / "comparison-report.md").read_text(encoding="utf-8")
+                overview, _ = md.split("## Reward and resource use")
+                self.assertIn("## Matched task outcomes", overview)
+                self.assertIn(f"| {other_label} | 1 | {a} | {b} | 1 | 1 |", overview)
+                self.assertIn("| unpaired | n/a | n/a | n/a | n/a | n/a |", overview)
+                data = json.loads((output / "comparison-report.json").read_bytes())
+                self.assertEqual(list(data["matchedTasks"].values()), [
+                    dict(both=1, baselineOnly=a, candidateOnly=b, neither=1, errors=1),
+                ])
+
+    def test_unmatched_or_incomplete_trials_never_produce_case_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for index, variant in enumerate(("model", "agentVersion", "taskChecksum", "unknown",
+                                             "missing", "partial", "disabled", "attempts", "threshold", "reused")):
+                source = native_comparison()
+                right = source["jobs"][1]
+                trials = right["trials"]
+                if variant == "missing":
+                    del trials[0]["error"]
+                elif variant == "partial":
+                    right["complete"] = False
+                elif variant == "disabled":
+                    source["comparison"]["enabled"] = False
+                elif variant == "threshold":
+                    del source["passThreshold"]
+                elif variant == "reused":
+                    trials[0]["id"] = source["jobs"][0]["trials"][0]["id"]
+                elif variant == "attempts":
+                    for key in ("taskName", "taskChecksum"):
+                        trials[0][key] = trials[2][key]
+                elif variant == "unknown":
+                    for job in source["jobs"]:
+                        for trial in job["trials"]:
+                            trial["model"] = "unknown"
+                else:
+                    trials[0][variant] = "different"
+                with self.subTest(variant=variant):
+                    path = root / "input.json"
+                    output = root / str(index)
+                    write_json(path, source)
+                    result = self.run_cli([path], output)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    data = json.loads((output / "comparison-report.json").read_bytes())
+                    self.assertEqual(data["matchedTasks"], {})
+                    md = (output / "comparison-report.md").read_text(encoding="utf-8")
+                    self.assertNotIn("## Matched task outcomes", md)
+                    self.assertIn("Matched counts require complete results", md)
+
+    def test_incomplete_reward_coverage_does_not_produce_reward_deltas(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "final-report.json"
+            source = report()
+            other = report("other")["jobs"][0]
+            other["summary"]["reward"] = metric(1, 1.0)
+            source["jobs"].append(other)
+            write_json(path, source)
+            output = root / "comparison"
+            result = self.run_cli([path], output)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = json.loads((output / "comparison-report.json").read_bytes())
+            metrics = data["deltas"][0]["metrics"]
+            self.assertIsNone(metrics["averageReward"]["absolute"])
+            self.assertEqual(metrics["tokensPerTrial"]["absolute"], 0.0)
 
     def test_markdown_opens_with_outcomes_and_defers_charts_and_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

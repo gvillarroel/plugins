@@ -546,6 +546,12 @@ def build_deltas(runs: list[dict[str, Any]], baseline: dict[str, Any]) -> list[d
         metrics = {}
         for field, direction in fields.items():
             change = numeric_delta(run.get(field), baseline.get(field))
+            if field == "averageReward" and not (
+                run["rewardCoverageComplete"] and baseline["rewardCoverageComplete"]
+            ):
+                change = {"absolute": None, "percent": None}
+            if field == "passRate" and not (run["completedTrials"] and baseline["completedTrials"]):
+                change = {"absolute": None, "percent": None}
             improvement = change["absolute"]
             if improvement is not None and direction == "lower-is-better":
                 improvement = -improvement
@@ -563,6 +569,70 @@ def build_deltas(runs: list[dict[str, Any]], baseline: dict[str, Any]) -> list[d
             }
         )
     return rows
+
+
+def matched_task_counts(
+    sources: list[dict[str, Any]], runs: list[dict[str, Any]], baseline: dict[str, Any]
+) -> dict[str, dict[str, int]]:
+    """Recount matched outcomes within one native comparison without exporting any case keys."""
+    source = next(source for source in sources if source["index"] == baseline["sourceIndex"])
+    if not (
+        baseline["complete"] and source["comparisonEnabled"]
+        and source["fairnessBasis"] in {"trial-results", "lock-and-trial-results"}
+        and source["passThreshold"] is not None
+    ):
+        return {}
+    same_source = [run for run in runs if run["sourceIndex"] == baseline["sourceIndex"]]
+    jobs = {run["runId"]: job for run, job in zip(same_source, source["jobs"], strict=True)}
+
+    def group(job: dict[str, Any]) -> dict[tuple[str, ...], list[int]]:
+        cells: dict[tuple[str, ...], list[int]] = {}
+        fields = ("taskName", "taskChecksum", "agent", "agentVersion", "model")
+        for trial in job.get("trials", []):
+            key = tuple(trial.get(field) for field in fields)
+            if any(not isinstance(v, str) or v.strip().lower() in {"", "unknown"} for v in key):
+                return {}
+            if "passed" not in trial or "error" not in trial or "id" not in trial:
+                return {}
+            error = trial["error"] is not None
+            if not error and trial.get("reward") is None:
+                return {}
+            counts = cells.setdefault(key, [0, 0, 0])
+            counts[0] += 1
+            counts[1] += trial["passed"]
+            counts[2] += error
+        return cells
+
+    baseline_job = jobs[baseline["runId"]]
+    left = group(baseline_job)
+    if not left:
+        return {}
+    baseline_ids = {trial["id"].strip() for trial in baseline_job["trials"]}
+    result = {}
+    for run in same_source:
+        if run is baseline or not run["complete"]:
+            continue
+        job = jobs[run["runId"]]
+        right = group(job)
+        if left.keys() != right.keys() or any(left[k][0] != right[k][0] for k in left):
+            continue
+        if any(trial["id"].strip() in baseline_ids for trial in job["trials"]):
+            continue
+        counts = dict(both=0, baselineOnly=0, candidateOnly=0, neither=0, errors=0)
+        for key, (attempts, a, errors) in left.items():
+            _, b, other_errors = right[key]
+            if errors or other_errors:
+                counts["errors"] += 1
+            elif a == b == attempts:
+                counts["both"] += 1
+            elif a == attempts:
+                counts["baselineOnly"] += 1
+            elif b == attempts:
+                counts["candidateOnly"] += 1
+            else:
+                counts["neither"] += 1
+        result[run["runId"]] = counts
+    return result
 
 
 def build_report(
@@ -621,8 +691,10 @@ def build_report(
         "sourceReports": source_records,
         "runs": runs,
         "deltas": build_deltas(runs, baseline),
+        "matchedTasks": matched_task_counts(sources, runs, baseline),
         "metricSemantics": {
             "passRate": "passedTrials divided by completedTrials",
+            "matchedTasks": "Each matching task and runtime counts once. Both, only one or neither passed all attempts. Pairs with any execution errors count separately.",
             "totalTokens": "Harbor input tokens plus output tokens; cached input is already part of input and is never added twice",
             "reasoningTokens": "shown separately when present because provider accounting may overlap output tokens",
             "agentTime": "sum of complete Harbor agent_execution timings; excludes environment setup and verifier time",
@@ -745,13 +817,34 @@ def render_markdown(report: dict[str, Any]) -> str:
     if changes:
         lines.extend(["", "Changes in pass rate are in percentage points (pp)."])
         if len(report["sourceReports"]) > 1:
-            lines.append("The input reports may use different tasks or settings. Treat these differences as descriptive.")
+            lines.append("Differences across input reports are descriptive. Tasks and settings can vary.")
+        matches = report.get("matchedTasks", {})
+        if matches:
+            lines.extend([
+                "", "## Matched task outcomes", "",
+                "| Candidate | Both | Baseline only | Candidate only | Neither | Errors |",
+                "| --- | ---: | ---: | ---: | ---: | ---: |",
+            ])
+            for delta in report["deltas"]:
+                counts = matches.get(delta["candidateRunId"])
+                values = [str(counts[key]) if counts else "n/a"
+                          for key in ("both", "baselineOnly", "candidateOnly", "neither", "errors")]
+                lines.append(f"| {md_cell(delta['candidateLabel'])} | " + " | ".join(values) + " |")
+            lines.extend([
+                "", "Each task counts once per runtime. A pass requires every attempt. "
+                "Any execution error puts the pair in Errors.",
+            ])
+        if len(matches) != len(changes):
+            lines.extend([
+                "", "Matched counts require complete results for identical tasks, runtimes and attempt counts "
+                "within a single native comparison.",
+            ])
 
     lines.extend([
         "",
         "## Reward and resource use",
         "",
-        "| Run | Mean reward | Cost (USD) | Agent time | Wall time | Tasks/min |",
+        "| Run | Mean reward | Cost (USD) | Agent time | Wall time | Trials/min |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
     ])
     for run in runs:
@@ -776,7 +869,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append("| " + " | ".join(fields) + " |")
     lines.extend([
         "",
-        "Fractions in parentheses show how many completed trials reported a metric.",
+        "Fractions in parentheses show how many completed trials reported a metric. "
+        "Per-trial changes require full metric coverage in both runs.",
         "",
         "### Token usage",
         "",
@@ -804,7 +898,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             "",
             f"### Changes from {md_cell(report['baselineLabel'])}",
             "",
-            "| Candidate | Mean reward | Tokens/trial | USD/trial | Agent s/trial | Wall time (s) | Tasks/min |",
+            "| Candidate | Mean reward | Tokens/trial | USD/trial | Agent s/trial | Wall time (s) | Trials/min |",
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
         ])
         for delta in report["deltas"]:
@@ -828,7 +922,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         "[Quality](quality-comparison.svg) · [Resources](resource-comparison.svg) · "
         "[Cost and quality](efficiency-frontier.svg)",
         "",
-        "Verify tasks, models, agents, attempts, locks and hardware before attributing a change to a component.",
+        "The aggregate report records observed differences. Hardware and external settings can also vary.",
         "",
         "| Input | Native comparison | Matching criteria | Warning |",
         "| --- | --- | --- | --- |",
@@ -887,12 +981,8 @@ def svg_document(title: str, description: str, width: int, height: int, body: st
       <stop offset="0.55" stop-color="#f7f7f7"/>
       <stop offset="1" stop-color="#f7f7f7"/>
     </linearGradient>
-    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#000000" flood-opacity="0.28"/>
-    </filter>
     <style>
       text {{ font-family: Inter, Segoe UI, Arial, sans-serif; fill: #000000; }}
-      .eyebrow {{ font-size: 14px; font-weight: 700; letter-spacing: 2px; fill: #000000; }}
       .title {{ font-size: 34px; font-weight: 750; }}
       .subtitle {{ font-size: 15px; fill: #000000; }}
       .section {{ font-size: 18px; font-weight: 700; }}
@@ -913,13 +1003,10 @@ def svg_document(title: str, description: str, width: int, height: int, body: st
 def svg_header(report: dict[str, Any], width: int, subtitle: str) -> str:
     return "\n".join(
         [
-            '<rect x="56" y="44" width="248" height="30" rx="15" fill="#e7e7e7"/>',
-            '<text x="74" y="65" class="eyebrow">HARBOR · RUN COMPARISON</text>',
-            f'<text x="56" y="119" class="title">{esc(truncate(report["title"], 66))}</text>',
-            f'<text x="56" y="151" class="subtitle">{esc(subtitle)}</text>',
-            f'<rect x="{width - 340}" y="62" width="284" height="64" rx="14" fill="#ffffff" stroke="none"/>',
-            f'<text x="{width - 320}" y="87" class="small">BASELINE</text>',
-            f'<text x="{width - 320}" y="111" class="label">{esc(truncate(report["baselineLabel"], 34))}</text>',
+            f'<text x="56" y="86" class="title">{esc(truncate(report["title"], 54))}</text>',
+            f'<text x="56" y="125" class="subtitle">{esc(subtitle)}</text>',
+            f'<text x="{width - 56}" y="73" text-anchor="end" class="small">Baseline</text>',
+            f'<text x="{width - 56}" y="98" text-anchor="end" class="label">{esc(truncate(report["baselineLabel"], 34))}</text>',
         ]
     )
 
@@ -936,7 +1023,7 @@ def render_quality_svg(report: dict[str, Any]) -> str:
         svg_header(
             report,
             width,
-            "Correctness first: pass rate and mean reward, with failures kept visible.",
+            "Pass rates cover completed trials. Reward counts show the number of observed values.",
         ),
         f'<rect x="{left_x}" y="{panel_y}" width="{panel_w}" height="{panel_h}" rx="20" class="panel"/>',
         f'<rect x="{right_x}" y="{panel_y}" width="{panel_w}" height="{panel_h}" rx="20" class="panel"/>',
@@ -966,7 +1053,8 @@ def render_quality_svg(report: dict[str, Any]) -> str:
         pass_width = (panel_w - 320) * run["passRate"]
         body.append(f'<rect x="{left_x + 190}" y="{y}" width="{panel_w - 320}" height="24" rx="12" fill="#e7e7e7"/>')
         body.append(f'<rect x="{left_x + 190}" y="{y}" width="{pass_width:.1f}" height="24" rx="12" fill="{color}"/>')
-        body.append(f'<text x="{left_x + panel_w - 24}" y="{y + 18}" text-anchor="end" class="value">{format_percent(run["passRate"])}</text>')
+        pass_label = format_percent(run["passRate"]) if run["completedTrials"] else "n/a"
+        body.append(f'<text x="{left_x + panel_w - 24}" y="{y + 18}" text-anchor="end" class="value">{pass_label}</text>')
         reward = run["averageReward"]
         body.append(f'<rect x="{right_x + 190}" y="{y}" width="{panel_w - 320}" height="24" rx="12" fill="#e7e7e7"/>')
         zero_x = right_x + 190 + (panel_w - 320) * reward_origin
@@ -986,7 +1074,7 @@ def render_quality_svg(report: dict[str, Any]) -> str:
         if run["erroredTrials"]:
             body.append(f'<circle cx="{left_x + 171}" cy="{y + 12}" r="9" fill="#9e1b32"/>')
             body.append(f'<text x="{left_x + 171}" y="{y + 16}" text-anchor="middle" font-size="10" class="on-error">{run["erroredTrials"]}</text>')
-    body.append(f'<text x="56" y="{height - 34}" class="small">A red badge is the number of execution errors. A dot marks the selected baseline. Aggregate views do not replace native fairness checks.</text>')
+    body.append(f'<text x="56" y="{height - 34}" class="small">Red counts show execution errors. A dot marks the baseline.</text>')
     return svg_document(
         f"{report['title']} — quality comparison",
         "Horizontal bars compare pass rate and mean reward for each Harbor execution.",
@@ -1007,7 +1095,7 @@ def render_resource_svg(report: dict[str, Any]) -> str:
         svg_header(
             report,
             width,
-            "Resource accounting: token composition, reported cost, agent time, and wall time.",
+            "Token usage, reported cost, agent time and wall time.",
         ),
         f'<rect x="48" y="{panel_y}" width="1544" height="{panel_h}" rx="20" class="panel"/>',
         f'<text x="72" y="{panel_y + 42}" class="section">Run</text>',
@@ -1102,8 +1190,9 @@ def render_resource_svg(report: dict[str, Any]) -> str:
             run["completedTrials"],
             lambda value: compact(value) + "s",
         )
-        body.append(f'<text x="{time_x}" y="{y + 62}" class="small">{esc(agent_label)} agent · {esc(compact(run["wallTimeSeconds"]))}s wall</text>')
-    body.append(f'<text x="56" y="{height - 32}" class="small">Token scale: {esc(compact(token_max))}. Cost scale: {esc(compact(cost_max, money=True))}. Time scale: {esc(compact(time_max))} seconds. Reasoning is supplemental and never silently added to total.</text>')
+        wall_label = compact(run["wallTimeSeconds"]) + "s" if run["wallTimeSeconds"] is not None else "n/a"
+        body.append(f'<text x="{time_x}" y="{y + 62}" class="small">{esc(agent_label)} agent · {esc(wall_label)} wall</text>')
+    body.append(f'<text x="56" y="{height - 32}" class="small">Full scales represent {esc(compact(token_max))} tokens, {esc(compact(cost_max, money=True))} and {esc(compact(time_max))} seconds. Reasoning tokens appear separately.</text>')
     return svg_document(
         f"{report['title']} — token, cost, and time comparison",
         "Stacked token bars distinguish fresh input, cached input, and output. Separate bars compare cost, agent time, and wall time.",
@@ -1144,7 +1233,7 @@ def render_efficiency_svg(report: dict[str, Any]) -> str:
         svg_header(
             report,
             width,
-            "Higher quality and lower cost define the aggregate Pareto frontier; bubble area reflects tokens per trial.",
+            "Points show runs with complete cost data. Bubble size reflects reported tokens per trial.",
         ),
         '<rect x="48" y="190" width="1000" height="600" rx="20" class="panel"/>',
         f'<rect x="1076" y="190" width="416" height="{max(600, 110 + len(runs) * 52)}" rx="20" class="panel"/>',
@@ -1194,9 +1283,10 @@ def render_efficiency_svg(report: dict[str, Any]) -> str:
         color = PALETTE[index]
         body.append(f'<circle cx="1108" cy="{y - 5}" r="7" fill="{color}"/>')
         body.append(f'<text x="1126" y="{y}" class="label">{esc(truncate(run["label"], 28))}</text>')
-        body.append(f'<text x="1126" y="{y + 19}" class="small">{esc(compact(run["tokensPerTrial"]))} tok/trial · {esc(compact(run["costPerPassUsd"], money=True))}/pass · {esc(compact(run["agentSecondsPerTrial"]))}s agent/trial</text>')
+        elapsed = compact(run["agentSecondsPerTrial"]) + "s" if run["agentSecondsPerTrial"] is not None else "n/a"
+        body.append(f'<text x="1126" y="{y + 19}" class="small">{esc(compact(run["tokensPerTrial"]))} tok/trial · {esc(compact(run["costPerPassUsd"], money=True))}/pass · {esc(elapsed)} agent/trial</text>')
     footer_y = height - 30
-    body.append(f'<text x="56" y="{footer_y}" class="small">Direct labels identify frontier points and the baseline. Missing or partial cost values are omitted from the frontier; partial resource totals never drive efficiency deltas.</text>')
+    body.append(f'<text x="56" y="{footer_y}" class="small">Direct labels identify frontier points and the baseline. Per-trial differences use complete resource data.</text>')
     return svg_document(
         f"{report['title']} — efficiency frontier",
         "A scatter plot compares pass rate with cost per completed trial. Bubble size represents total tokens per trial.",

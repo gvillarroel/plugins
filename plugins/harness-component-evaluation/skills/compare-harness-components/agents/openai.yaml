@@ -1,4 +1,4 @@
 interface:
   display_name: "Compare Harness Components"
   short_description: "Compare harnesses, plugins and component changes"
-  default_prompt: "Use $compare-harness-components to identify the baseline and candidate, freeze a paired evaluation and write concise English Markdown and PDF reports that lead with the recommendation."
+  default_prompt: "Use $compare-harness-components to identify the baseline and candidate, freeze a paired evaluation and write concise English Markdown and PDF reports showing overall rates, exclusive passes, shared failures and costs without recommendations."

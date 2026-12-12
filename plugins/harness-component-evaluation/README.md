@@ -1,6 +1,6 @@
 # Harness Component Evaluation
 
-Start with [Compare Harness Components](skills/compare-harness-components/SKILL.md) to compare two harnesses or isolate one change. The plugin asks for the missing comparison, tasks, acceptance criteria and budget. It produces concise English reports in Markdown and one-page PDF using colorset1. Each brief opens with a recommendation and its reason, then shows the overall result, the breakdown and the evaluation details. Audit records stay in JSON.
+Start with [Compare Harness Components](skills/compare-harness-components/SKILL.md) to compare two harnesses or isolate one change. The plugin asks for the missing comparison, tasks, acceptance criteria and budget. Its English Markdown and PDF reports use colorset1. Read the overall rates first, then compare tasks passed by both configurations, only one or neither. The next table counts failures on matched attempts. Resource use, sample size and statistical details follow. The reports contain no recommendations or rankings.
 
 | Request | Study |
 | --- | --- |
@@ -8,21 +8,34 @@ Start with [Compare Harness Components](skills/compare-harness-components/SKILL.
 | “What does this plugin add to Codex? Test it disabled and enabled.” | Use clean profiles and verify actual loading. Include requests where the plugin should stay idle. |
 | “Improve the router while preserving the tasks it already solves.” | Diagnose one failure, modify a copy and test a frozen candidate on unseen families. |
 
-Read the [method](skills/compare-harness-components/references/method.md), [commands and input contract](skills/compare-harness-components/references/protocol.md) and [native Harbor import](skills/compare-harness-components/references/harbor-import.md). From this plugin directory, try both examples offline with Python 3.11+ and ReportLab installed.
+Read the [method](skills/compare-harness-components/references/method.md), [commands and input contract](skills/compare-harness-components/references/protocol.md) and [native Harbor import](skills/compare-harness-components/references/harbor-import.md). From this plugin directory, run the following comparisons offline with Python 3.11+ and ReportLab installed.
 
 ~~~sh
 python skills/compare-harness-components/scripts/compare_components.py demo harness --out demo-harness
 python skills/compare-harness-components/scripts/compare_components.py demo plugin --out demo-plugin
+python skills/compare-harness-components/scripts/evolution.py demo --out demo-evolution
+python skills/compare-harness-components/scripts/example_normalizers.py --out local-test
 ~~~
 
-Each example writes `report.md` with `reliability.svg`, a self-contained `report.pdf`, `summary.json` and reproducible synthetic inputs. The chart shows ±1 bootstrap SD of each rate. The paired confidence interval uses the plan’s confidence level (95% in the examples). These examples demonstrate the decision rule. They measure no live product performance.
+Keep `report.md` beside `reliability.svg`. The PDF embeds the same chart. Whiskers show ±1 bootstrap SD of each rate. The paired confidence level follows the plan (95% in these examples). Schedules, raw observations, case details and audit JSON stay private.
 
-### Synthetic sample reports
+### Example reports
 
-| Comparison | Markdown | One-page PDF |
-| --- | --- | --- |
-| Codex vs Pi | [Read](docs/examples/codex-vs-pi.md) | [View](docs/examples/codex-vs-pi.pdf) |
-| Plugin disabled vs enabled | [Read](docs/examples/plugin-off-vs-on.md) | [View](docs/examples/plugin-off-vs-on.pdf) |
+| Comparison | Evidence | Markdown | PDF |
+| --- | --- | --- | --- |
+| Codex vs Pi | Synthetic | [Read](docs/examples/codex-vs-pi.md) | [View](docs/examples/codex-vs-pi.pdf) |
+| Plugin disabled vs enabled | Synthetic | [Read](docs/examples/plugin-off-vs-on.md) | [View](docs/examples/plugin-off-vs-on.pdf) |
+| Two plugin revisions | Synthetic | [Read](docs/examples/plugin-evolution.md) | [View](docs/examples/plugin-evolution.pdf) |
+| Two text normalizers | 20 local calls | [Read](docs/examples/normalizers.md) | [View](docs/examples/normalizers.pdf) |
+
+The [local example](skills/compare-harness-components/references/local-example.md) measures real Python functions on fixed fixtures. Its timings vary across runs. The other examples illustrate the methodology without running Codex, Pi or a live plugin.
+
+### From evidence to an iteration
+
+1. Freeze the two versions, outcome definition, task categories, comparison budget and independent validation families. Preserve the scheduled attempt identifiers.
+2. [Check coverage](skills/compare-harness-components/references/coverage.md) and resolve missing observations. A measured failure counts as evidence.
+3. Inspect the private development cases for partial success, repeated failures and missed checks. Test a single proposed change on a copy.
+4. [Compare linked rounds](skills/compare-harness-components/references/evolution.md) and record what changed on the fixed baseline as well as the candidate. The example retains 10 tasks, gains one and loses one with 11 of 12 passes in each round. Validate a frozen version on unseen families separately.
 
 ## Migration from Harbor
 

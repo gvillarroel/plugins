@@ -23,7 +23,7 @@ def example(kind="plugin", alpha=0.05, related=False):
 
 
 class ComponentReportTests(unittest.TestCase):
-    def render(self, summary):
+    def render(self, summary, pages=1):
         with TemporaryDirectory() as temp:
             folder = Path(temp) / "preview"
             write_reports(summary, folder)
@@ -31,21 +31,24 @@ class ComponentReportTests(unittest.TestCase):
             self.chart = ElementTree.parse(folder / "reliability.svg").getroot()
             self.assertIn("](reliability.svg)", markdown)
             pdf = PdfReader(folder / "report.pdf", strict=True)
-            self.assertEqual(len(pdf.pages), 1)
-            return markdown, " ".join(pdf.pages[0].extract_text().split())
+            if pages is None:
+                self.assertGreater(len(pdf.pages), 1)
+            else:
+                self.assertEqual(len(pdf.pages), pages)
+            return markdown, " ".join(" ".join(page.extract_text() for page in pdf.pages).split())
 
     def test_overview_precedes_breakdown_and_evidence(self):
         data = example()
         md, pdf = self.render(data)
         for text in (md, pdf):
             self.assertEqual(text.count("Synthetic example"), 1)
-            self.assertEqual(text.count(data["decision"]), 1)
-            order = ("Plugin off vs. Plugin on", "Proceed to validation", data["takeaway"],
+            order = ("Plugin off vs. Plugin on",
                      "Tasks passed on every attempt", "5 of 12", "41.7%", "11 of 12", "91.7%",
-                     "±1 SD ranges do not overlap", "+50.0 percentage points",
-                     "95% confidence interval", "+13.6 to +74.6 pp", "Performance breakdown", "Correct tool and arguments",
+                     "+50.0 percentage points", "95% confidence interval", "+13.6 to +74.6 pp",
+                     "±1 SD ranges do not overlap", "Task outcomes", "Direct queries",
+                     "Failures across 36 paired attempts", "Correct tool and arguments",
                      "Mean cost per attempt", "0.01665", "0.01865", "Evaluation details",
-                     "Development set", data["model"], "Exact McNemar test", "p = 0.031", "Next step")
+                     "Development set", data["model"], "Exact McNemar test", "p = 0.031")
             positions = [text.index(item) for item in order]
             self.assertEqual(positions, sorted(positions))
             opening = text.split("Tasks passed on every attempt")[0]
@@ -59,6 +62,7 @@ class ComponentReportTests(unittest.TestCase):
     def test_escaping_and_missing_usage(self):
         data = example(related=True)
         data.update(synthetic=False, checks=[])
+        data["breakdown"]["checks"] = []
         data["baseline"].update(label="A | <img> [b](url)", tokens=None)
         md, pdf = self.render(data)
         self.assertIn(r"A \| &lt;img&gt; \[b\](url)", md)
@@ -109,18 +113,51 @@ class ComponentReportTests(unittest.TestCase):
         self.assertEqual(data["p_value"], 0.125)
         self.assertFalse(data["meets_gates"])
         for text in self.render(data):
-            self.assertIn("The exact test governs the decision", text)
+            self.assertIn("The interval and the exact test differ", text)
 
-    def test_full_length_with_four_criteria(self):
+    def test_no_advice_or_hidden_fields_even_for_legacy_summaries(self):
+        for kind in ("harness", "plugin"):
+            data = example(kind)
+            data.update(next_step="ADVICE", decision="VERDICT", takeaway="OPINION",
+                        limits=["secret gate"], gate_findings=["audit marker"])
+            md, pdf = self.render(data)
+            for text in (md, pdf, ElementTree.tostring(self.chart, encoding="unicode")):
+                for phrase in ("ADVICE", "VERDICT", "OPINION", "secret gate", "audit marker", "Keep Codex",
+                               "Next step", "Proceed to validation", "recommend", "winner", "decision"):
+                    self.assertNotIn(phrase, text)
+        self.assertIn("| All tasks | 12 | 5 | 0 | 6 | 1 |", md)
+        self.assertIn("| Correct tool and arguments | 2 | 12 | 0 | 22 |", md)
+
+    def test_exclusive_successes_and_failure_direction(self):
+        md, pdf = self.render(example("harness"))
+        for row in ("| All tasks | 12 | 6 | 1 | 2 | 3 |", "| File editing | 4 | 2 | 1 | 0 | 1 |",
+                    "| Tool use | 4 | 2 | 0 | 1 | 1 |", "| Task completion | 8 | 6 | 3 | 19 |",
+                    "| Evidence-backed answer | 3 | 2 | 1 | 30 |"):
+            self.assertIn(row, md)
+            self.assertIn(" ".join(row.replace("|", " ").split()), pdf)
+
+    def test_small_latencies_keep_a_shared_readable_unit(self):
+        for a, b, expected in ((0.000002, 0.000009, "+7.0 µs"), (0.02, 0.035, "+15.0 ms"),
+                               (0.8, 1.2, "+0.4 s")):
+            data = example()
+            data["baseline"]["p95_s"] = a
+            data["candidate"]["p95_s"] = b
+            data["model"] = "none"
+            for text in self.render(data):
+                self.assertIn(expected, text)
+                self.assertIn("No model was used.", text)
+
+    def test_long_tables_wrap_and_continue_on_readable_pages(self):
         data = example()
-        data.update(study="x" * 48, model="m" * 48, limits=["R" * 110] * 3,
-                    next_step="N" * 146 + " end", hypothesis="H" * 150, p_value=0.0009,
-                    checks=[{"label": "C" * 40, "baseline": 0.9, "candidate": 0.98}] * 4)
+        data.update(study="x" * 48, model="m" * 48, hypothesis="H" * 150, p_value=0.0009)
+        data["breakdown"]["categories"] = [
+            dict(data["breakdown"]["categories"][0], label=f"Category {i:03d} with additional text")
+            for i in range(65)]
         data["baseline"]["label"] = "A" * 32
         data["candidate"]["label"] = "B" * 32
-        _, pdf = self.render(data)
-        self.assertIn("p < 0.001", pdf)
-        self.assertIn("end", pdf)
+        _, pdf = self.render(data, pages=None)
+        for token in ("Category 000", "Category 064", "p < 0.001", "Evaluation details"):
+            self.assertIn(token, pdf)
         self.assertNotIn(data["digest"][:12], pdf)
 
 

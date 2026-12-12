@@ -19,6 +19,7 @@ SUITES = {
     "harness-component-evaluation/skills/harbor-author-evaluation-datasets": ["test_consolidate_harbor_reports"],
     "harness-component-evaluation/skills/compare-harness-components": [
         "test_compare_components", "test_component_report", "test_import_harbor",
+        "test_coverage_audit", "test_paired_details", "test_evolution", "test_example_normalizers",
     ],
     "knowledge-authoring/skills/build-specialized-skill": ["test_specialized_skill"],
     "knowledge-authoring/skills/compare-harbor-knowledge-reports": ["test_knowledge_reports"],

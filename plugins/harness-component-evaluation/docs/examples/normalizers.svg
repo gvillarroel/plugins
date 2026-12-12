@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="93" viewBox="0 0 512 62" font-family="Helvetica, Arial, sans-serif">
+<title>Tasks passed on every attempt</title>
+<desc>Trim edges, 5 of 10, 50.0% ± 15.8 pp. Collapse spaces, 7 of 10, 70.0% ± 14.5 pp</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="0" y="19.07" text-anchor="start" font-size="10.5" font-weight="700" fill="#333e48">Trim edges</text>
+<rect x="118" y="10.5" width="216.000000" height="10" fill="#e7e7e7"/>
+<rect x="118" y="10.5" width="108.000000" height="10" fill="#333e48"/>
+<line x1="191.847401" x2="260.152599" y1="15.5" y2="15.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="191.847401" x2="191.847401" y1="21.5" y2="9.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="260.152599" x2="260.152599" y1="21.5" y2="9.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="191.847401" x2="260.152599" y1="15.5" y2="15.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<line x1="191.847401" x2="191.847401" y1="21.5" y2="9.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<line x1="260.152599" x2="260.152599" y1="21.5" y2="9.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<text x="400" y="18.9" text-anchor="end" font-size="10" font-weight="400" fill="#333e48">5 of 10</text>
+<text x="453" y="19.07" text-anchor="end" font-size="10.5" font-weight="700" fill="#333e48">50.0%</text>
+<text x="509" y="18.9" text-anchor="end" font-size="10" font-weight="400" fill="#333e48">±15.8 pp</text>
+<text x="0" y="50.07" text-anchor="start" font-size="10.5" font-weight="700" fill="#333e48">Collapse spaces</text>
+<rect x="118" y="41.5" width="216.000000" height="10" fill="#e7e7e7"/>
+<rect x="118" y="41.5" width="151.200000" height="10" fill="#9e1b32"/>
+<line x1="237.898626" x2="300.501374" y1="46.5" y2="46.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="237.898626" x2="237.898626" y1="52.5" y2="40.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="300.501374" x2="300.501374" y1="52.5" y2="40.5" stroke="#ffffff" stroke-width="3.3"/>
+<line x1="237.898626" x2="300.501374" y1="46.5" y2="46.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<line x1="237.898626" x2="237.898626" y1="52.5" y2="40.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<line x1="300.501374" x2="300.501374" y1="52.5" y2="40.5" stroke="#1c1c1c" stroke-width="1.35"/>
+<text x="400" y="49.9" text-anchor="end" font-size="10" font-weight="400" fill="#333e48">7 of 10</text>
+<text x="453" y="50.07" text-anchor="end" font-size="10.5" font-weight="700" fill="#333e48">70.0%</text>
+<text x="509" y="49.9" text-anchor="end" font-size="10" font-weight="400" fill="#333e48">±14.5 pp</text>
+</svg>

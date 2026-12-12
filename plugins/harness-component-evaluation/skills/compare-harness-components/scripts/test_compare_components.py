@@ -1,4 +1,4 @@
-"""Offline tests for paired decisions, accounting, provenance and iteration."""
+"""Offline tests for paired measurements, accounting, provenance and iteration."""
 
 import copy
 import hashlib
@@ -53,7 +53,9 @@ class PairedTests(unittest.TestCase):
         self.assertAlmostEqual(34 / 36, s["candidate"]["success"])
         self.assertEqual(50, s["delta_pp"])
         self.assertTrue(s["synthetic"])
-        self.assertIn("validation", s["decision"])
+        self.assertTrue(s["meets_gates"])
+        self.assertEqual([], s["gate_findings"])
+        self.assertFalse({"decision", "takeaway", "next_step", "reasons"} & s.keys())
         self.assertNotIn(self.plan["cases"][0]["checksum"], json.dumps(s))
         self.assertEqual(s, cmp.compare(self.schedule, self.rows))
 
@@ -100,7 +102,8 @@ class PairedTests(unittest.TestCase):
         self.assertIsNone(s["uncertainty"]["delta_ci_pp"])
         self.assertIsNone(s["uncertainty"]["sd_overlap_pct"])
         self.assertIsNone(s["candidate"]["rate_bootstrap_sd"])
-        self.assertIn("Insufficient", s["decision"])
+        self.assertFalse(s["meets_gates"])
+        self.assertTrue(any(f["observed"] is None for f in s["gate_findings"]))
 
     def test_schedule_drift_and_wrong_observations(self):
         for field, value in (("passed", 1), ("critical", "false"), ("checks", {"tool": True}),
@@ -133,13 +136,14 @@ class PairedTests(unittest.TestCase):
         s = cmp.compare(self.schedule, self.rows)
         for field in cmp.LIMITS:
             self.assertIsNone(s["candidate"][field])
-        self.assertIn("Insufficient", s["decision"])
+        self.assertFalse(s["meets_gates"])
+        self.assertTrue(any(f["observed"] is None for f in s["gate_findings"]))
 
     def test_candidate_must_clear_every_guardrail(self):
         for change in ({"critical": True}, {"cost_usd": 100}, {"latency_s": 100},
                        {"checks": {"tool": False, "evidence": True}}):
             rows = [dict(r, **change) if r["arm"] == "candidate" else r for r in self.rows]
-            self.assertIn("Keep", cmp.compare(self.schedule, rows)["decision"])
+            self.assertFalse(cmp.compare(self.schedule, rows)["meets_gates"])
         # One regression vetoes even a statistically significant net improvement.
         plan = copy.deepcopy(self.plan)
         plan["gates"]["max_losses"] = 1
@@ -148,7 +152,7 @@ class PairedTests(unittest.TestCase):
         result = cmp.compare(s, rows)
         self.assertLess(result["p_value"], 0.05)
         self.assertEqual(result["regression_failures"], 1)
-        self.assertIn("Keep", result["decision"])
+        self.assertFalse(result["meets_gates"])
 
     def test_next_round_retains_baseline_controls_and_cases(self):
         schedule = cmp.next_round(self.schedule, self.rows, self.change)
@@ -166,7 +170,7 @@ class PairedTests(unittest.TestCase):
         for split in ("validation", "holdout"):
             schedule = cmp.make_schedule(dict(self.plan, split=split))
             rows = list(cmp.demo_rows(schedule))
-            self.assertIn("sample", cmp.compare(schedule, rows)["decision"])
+            self.assertTrue(cmp.compare(schedule, rows)["meets_gates"])
             with self.assertRaises(ValueError):
                 cmp.next_round(schedule, rows, self.change)
 
@@ -194,6 +198,38 @@ class PairedTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cmp.validation_schedule(schedule, rows, private)
 
+    def test_categories_are_optional_and_frozen(self):
+        plan = copy.deepcopy(self.plan)
+        plan["cases"][0]["category"] = " "
+        with self.assertRaises(ValueError):
+            cmp.make_schedule(plan)
+        del plan["cases"][0]["category"]
+        with self.assertRaises(ValueError):
+            cmp.make_schedule(plan)
+        for case in plan["cases"]:
+            case.pop("category", None)
+        s = cmp.make_schedule(plan)
+        self.assertEqual(cmp.compare(s, list(cmp.demo_rows(s)))["breakdown"]["categories"], [])
+        self.schedule["plan"]["cases"][0]["category"] = "changed"
+        with self.assertRaises(ValueError):
+            cmp.compare(self.schedule, self.rows)
+
+    def test_private_splits_never_emit_a_case_file_or_subgroups(self):
+        for split in ("validation", "holdout"):
+            plan = dict(self.plan, split=split)
+            schedule = cmp.make_schedule(plan)
+            with tempfile.TemporaryDirectory() as temp:
+                folder = Path(temp)
+                cmp.report(schedule, list(cmp.demo_rows(schedule)), folder)
+                self.assertFalse((folder / "development-cases.json").exists())
+                summary = cmp.read_json((folder / "summary.json").read_bytes())
+                for key in ("suites", "categories"):
+                    self.assertEqual(summary["breakdown"][key], [])
+                for name in ("report.md", "summary.json", "reliability.svg"):
+                    content = (folder / name).read_text(encoding="utf-8")
+                    self.assertNotIn(plan["cases"][0]["category"], content)
+                    self.assertNotIn(plan["cases"][0]["checksum"], content)
+
     def test_published_examples_match_frozen_teaching_cases(self):
         from pypdf import PdfReader
         from component_report import write_reports
@@ -216,7 +252,7 @@ class PairedTests(unittest.TestCase):
                     pages = PdfReader(pdf, strict=True).pages
                     self.assertEqual(len(pages), 1)
                     content = " ".join(pages[0].extract_text().split())
-                    for fact in ("Synthetic example", summary["decision"], "Evaluation details",
+                    for fact in ("Synthetic example", "Task outcomes", "Evaluation details",
                                  "95% confidence interval", "±14.2 pp",
                                  "+13.6 to +74.6 pp" if kind == "plugin" else "-24.4 to +39.7 pp",
                                  summary["baseline"]["label"], summary["candidate"]["label"],
@@ -232,12 +268,12 @@ class PairedTests(unittest.TestCase):
                                       capture_output=True, cwd=temp, encoding="utf-8")
             first = run("demo", "plugin", "--out", "sample")
             self.assertEqual(first.returncode, 0, first.stderr)
-            self.assertEqual(first.stdout.strip(), "Synthetic example. Proceed to validation")
+            self.assertIn("Synthetic example. Paired tasks: 12.", first.stdout)
             self.assertNotEqual(run("demo", "plugin", "--out", "sample").returncode, 0)
             self.assertEqual(run("plan", cmp.EXAMPLES / "plugin.json", "--out", "schedule.json").returncode, 0)
             result = run("report", "schedule.json", "sample/results.jsonl", "--out", "new")
             self.assertEqual(result.returncode, 0, result.stderr)
-            for name in ("report.md", "report.pdf", "summary.json", "reliability.svg"):
+            for name in ("report.md", "report.pdf", "summary.json", "reliability.svg", "development-cases.json"):
                 self.assertEqual((root / "sample" / name).read_bytes(), (root / "new" / name).read_bytes())
             (root / "existing").mkdir()
             chart = root / "existing" / "reliability.svg"

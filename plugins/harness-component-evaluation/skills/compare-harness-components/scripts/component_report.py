@@ -1,4 +1,4 @@
-"""Render a decision-first English brief from reviewed aggregate data."""
+"""Render the same neutral, aggregate comparison in English Markdown and PDF."""
 
 from html import escape
 from io import BytesIO
@@ -36,15 +36,31 @@ def _row(name, a, b, unit="", digits=1):
     return (name, fmt(a), fmt(b), fmt(None if a is None or b is None else b - a, True))
 
 
-class _Brief:
-    """Keep the reading order, labels, precision and denominators identical."""
+def _latency(a, b):
+    """Use a common scale for the two arms and the difference."""
+    peak = max(a or 0, b or 0)
+    multiplier, unit = 1, " s"
+    if 0 < peak < 0.001:
+        multiplier, unit = 1_000_000, " µs"
+    elif 0 < peak < 1:
+        multiplier, unit = 1_000, " ms"
+    return _row("95th-percentile latency", None if a is None else a * multiplier,
+                None if b is None else b * multiplier, unit)
+
+
+def _counts(row):
+    return tuple(str(row[key]) for key in ("both", "baseline_only", "candidate_only", "neither"))
+
+
+class RateBrief:
+    """Shared chart and uncertainty for two rates on the same set of tasks."""
 
     def __init__(self, s):
         a, b = s["baseline"], s["candidate"]
         self.title = f'{a["label"]} vs. {b["label"]}'
+        self.chart_heading = "Tasks passed on every attempt"
         self.synthetic = s["synthetic"]
-        self.decision = s["decision"]
-        self.takeaway = s["takeaway"]
+        self.direction = f'{b["label"]} minus {a["label"]}'
         unit = "percentage point" if abs(s["delta_pp"]) == 1 else "percentage points"
         self.delta = _number(s["delta_pp"], signed=True) + " " + unit
         self.arms = [(arm["label"], arm["reliable"],
@@ -62,28 +78,65 @@ class _Brief:
             self.caption = uncertainty["unavailable_reason"]
         else:
             bounds = " to ".join(_number(x, signed=True) for x in ci)
-            self.interval = f"The {self.level} confidence interval spans {bounds} pp."
+            self.interval = f"{self.level} confidence interval from {bounds} pp."
             if not overlap:
                 self.caption = "The ±1 SD ranges do not overlap."
             elif _number(overlap[0]) == _number(overlap[1]):
                 self.caption = f"The ±1 SD ranges meet at {_number(overlap[0])}%."
             else:
                 self.caption = f"The ±1 SD ranges overlap from {_number(overlap[0])}% to {_number(overlap[1])}%."
-        self.pairs = (f'{s["wins"]} improved, {s["losses"]} regressed, '
-                      f'and {s["ties"]} stayed the same.')
-        self.columns = ("Measure", a["label"], b["label"], "Change")
+
+
+class _Brief(RateBrief):
+    """Use only approved aggregate fields in the comparison tables."""
+
+    def __init__(self, s):
+        super().__init__(s)
+        a, b = s["baseline"], s["candidate"]
+        ci = s["uncertainty"]["delta_ci_pp"]
+        details = s["breakdown"]
+        total = details["overall"]
+        exclusive = (a["label"] + " only", b["label"] + " only")
+        self.task_columns = ("Task group", "Tasks", "Both passed", *exclusive, "Neither passed")
+        groups = details["categories"] or details["suites"]
+        self.tasks = [(r["label"], str(r["total"]), *_counts(r)) for r in [total, *groups]]
+        self.fail_columns = ("Outcome or check", "Both failed", *exclusive, "Neither failed")
+        self.fail_title = f'Failures across {details["failed_attempts"]["total"]:,} paired attempts'
+        if details["failed_attempts"]["total"] == 1:
+            self.fail_title = "Failures on one paired attempt"
+        self.failures = [("Task completion", *_counts(details["failed_attempts"]))]
+        # Check rows count passes. Swap both and neither, then swap the two exclusive cells.
+        for check in details["checks"]:
+            self.failures.append((check["label"], *reversed(_counts(check))))
+        self.failures.append(("Critical failure", *_counts(details["critical_attempts"])))
+        self.columns = ("Measure", a["label"], b["label"], "Difference")
         self.rows = [
-            _row("Tasks passed at least once", a["any_pass"], b["any_pass"], "%"),
+            _row("Tasks with mixed results", total["baseline"]["partial"], total["candidate"]["partial"], digits=0),
+            _row("Tasks never passed", total["baseline"]["zero"], total["candidate"]["zero"], digits=0),
             _row("Successful attempts", a["success"], b["success"], "%"),
-            _row("Attempts with critical failures", a["critical"], b["critical"], digits=0),
-            *[_row(c["label"], c["baseline"], c["candidate"], "%") for c in s["checks"]],
             _row("Mean cost per attempt (USD)", a["cost_usd"], b["cost_usd"], digits=5),
-            _row("95th-percentile latency", a["p95_s"], b["p95_s"], " s"),
+            _latency(a["p95_s"], b["p95_s"]),
             _row("Mean tokens per attempt", a["tokens"], b["tokens"]),
         ]
-        self.note = "pp = percentage points. Changes use unrounded values."
+        if s["repeats"] == 1:
+            self.rows = self.rows[3:]
+        missing = [name for name, row in zip(("cost", "latency", "tokens"), self.rows[-3:])
+                   if row[1] == row[2] == "N/A"]
+        self.rows = [row for row in self.rows if row[1] != "N/A" or row[2] != "N/A"]
+        self.note = "pp = percentage points. Differences use unrounded values."
+        if missing:
+            names = " and ".join([", ".join(missing[:-1]), missing[-1]]) if len(missing) > 1 else missing[0]
+            self.note += f" Neither configuration recorded {names}."
         if any("N/A" in row for row in self.rows):
             self.note += " N/A means data were unavailable."
+        self.suite = ""
+        if details["categories"]:
+            regression = next((r for r in details["suites"] if r["label"] == "Regression"), None)
+            if regression:
+                na = regression["both"] + regression["baseline_only"]
+                nb = regression["both"] + regression["candidate_only"]
+                self.suite = (f'On the regression suite, {a["label"]} passed {na} of {regression["total"]} '
+                              f'tasks on every attempt and {b["label"]} passed {nb} of {regression["total"]}.')
 
         family = "family" if s["families"] == 1 else "families"
         attempt = "attempt" if s["repeats"] == 1 else "attempts"
@@ -91,7 +144,7 @@ class _Brief:
         self.scope = (f'{SPLITS[s["split"]]} set of {s["cases"]} {task} across {s["families"]} {family}, '
                       f'with {s["repeats"]} {attempt} per task per configuration.')
         if s["kind"] != "model":
-            self.scope += f' Both used {s["model"]}.'
+            self.scope += " No model was used." if s["model"] == "none" else f' Both used {s["model"]}.'
         p = s["p_value"]
         alpha = s["gates"]["alpha"]
         if p is None:
@@ -105,9 +158,15 @@ class _Brief:
             if any(sd == 0 for _, _, _, sd in self.arms):
                 self.test += " Zero SD reflects identical outcomes on these tasks alone."
             if (ci[0] <= 0 <= ci[1]) != (p > alpha):
-                self.test += " The interval and exact test differ. The exact test governs the decision."
-        self.limits = s["limits"]
-        self.next_step = s["next_step"]
+                self.test += " The interval and the exact test differ at this confidence level."
+        self.tables = [
+            ("Task outcomes", self.task_columns, self.tasks),
+            (self.fail_title, self.fail_columns, self.failures),
+        ]
+        if self.rows:
+            title = "Consistency and resource use" if s["repeats"] > 1 else "Resource use"
+            self.tables.append((title, self.columns, self.rows))
+        self.details = [item for item in (self.scope, self.suite, self.test, self.note) if item]
 
 
 def _md(value):
@@ -116,22 +175,18 @@ def _md(value):
 
 
 def _markdown(d, palette):
-    def color(text, role):
-        return f'<span style="color:{palette[role]}">{_md(text)}</span>'
-
     lines = [f"# {_md(d.title)}", ""]
     if d.synthetic:
         lines += ["*Synthetic example*", ""]
-    lines += [f"**{color(d.decision, 'primary')}**", "", _md(d.takeaway), "",
-              "## Tasks passed on every attempt", "",
-              f"![{_md(d.chart_alt)}](reliability.svg)", "", d.caption, "",
-              f"**{d.delta}**. {d.interval}", "", d.pairs, "", "## Performance breakdown", "",
-              "| " + " | ".join(map(_md, d.columns)) + " |", "| --- | ---: | ---: | ---: |"]
-    lines.extend("| " + " | ".join(map(_md, row)) + " |" for row in d.rows)
-    lines += ["", d.note, "", "## Evaluation details", "", _md(d.scope), "", _md(d.test)]
-    if d.limits:
-        lines += ["", _md(" ".join(d.limits))]
-    lines += ["", f"**Next step**  {_md(d.next_step)}"]
+    lines += [f"## {_md(d.chart_heading)}", "", f"![{_md(d.chart_alt)}](reliability.svg)", "",
+              f'**<span style="color:{palette["primary"]}">{d.delta}</span>** '
+              f"({_md(d.direction)}). {d.interval}", "", d.caption, ""]
+    for title, columns, rows in d.tables:
+        lines += [f"## {title}", "", "| " + " | ".join(map(_md, columns)) + " |",
+                  "| --- |" + " ---: |" * (len(columns) - 1)]
+        lines.extend("| " + " | ".join(map(_md, row)) + " |" for row in rows)
+        lines.append("")
+    lines += ["## Evaluation details", "", "\n\n".join(map(_md, d.details))]
     return "\n".join(lines) + "\n"
 
 
@@ -199,7 +254,7 @@ def _svg(chart, d):
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{chart.width * 1.5:g}" height="{h * 1.5:g}" '
         f'viewBox="0 0 {chart.width} {h}" font-family="Helvetica, Arial, sans-serif">',
-        '<title>Tasks passed on every attempt</title>', f'<desc>{escape(d.chart_alt)}</desc>',
+        f'<title>{escape(d.chart_heading)}</title>', f'<desc>{escape(d.chart_alt)}</desc>',
         '<rect width="100%" height="100%" fill="#ffffff"/>',
     ]
     for item in chart.contents:
@@ -221,94 +276,76 @@ def _pdf(d, palette, chart):
     from reportlab.lib.colors import HexColor
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
-    from reportlab.pdfgen.canvas import Canvas
-    from reportlab.platypus import KeepInFrame, Paragraph, Spacer, Table
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    from reportlab.platypus import BaseDocTemplate, Frame, KeepTogether, PageTemplate, Paragraph, Table
 
     colors = {key: HexColor(value) for key, value in palette.items()}
     stream = BytesIO()
-    page = Canvas(stream, pagesize=A4, invariant=1, lang="en-US")
-    page.setTitle(d.title)
-    page.setAuthor("Harness Component Evaluation")
-    w, h = A4
-    margin = 42
-    width = w - 2 * margin
+    margin = 40
+    doc = BaseDocTemplate(stream, pagesize=A4, invariant=1, lang="en-US", title=d.title,
+                          author="Harness Component Evaluation", leftMargin=margin, rightMargin=margin,
+                          topMargin=margin, bottomMargin=margin)
+    frame = Frame(margin, margin, doc.width, doc.height, 0, 0, 0, 0)
+    doc.addPageTemplates(PageTemplate(id="comparison", frames=[frame]))
 
-    def para(text, size=11, bold=False, color="ink", right=False, label=""):
+    def para(value, size=10, bold=False, color="ink", right=False, before=0, keep=False):
         style = ParagraphStyle("text", fontName="Helvetica-Bold" if bold else "Helvetica",
-                               textColor=colors[color], fontSize=size, leading=size * 1.3,
-                               alignment=2 if right else 0)
-        prefix = f"<b>{escape(label)}</b>&nbsp;&nbsp;" if label else ""
-        return Paragraph(prefix + escape(text), style)
-
-    def table(data, widths, rules=(), pad=5):
-        style = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                 ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                 ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                 ("TOPPADDING", (0, 0), (-1, -1), pad),
-                 ("BOTTOMPADDING", (0, 0), (-1, -1), pad)]
-        return Table(data, colWidths=widths, style=style + list(rules))
-
-    story = []
-
-    def gap(space):
-        story.append(Spacer(1, space))
+                               textColor=colors[color], fontSize=size, leading=size * 1.25,
+                               spaceBefore=before, keepWithNext=keep, alignment=2 if right else 0)
+        return Paragraph(escape(value), style)
 
     def section(title):
-        gap(25)
-        story.append(para(title, 14, True, "inkDark"))
-        gap(7)
+        return para(title, 13, True, "inkDark", before=17, keep=True)
 
+    def table(columns, rows):
+        numeric = {6: [39, 71, 87, 87, 80], 5: [71, 87, 87, 80], 4: [96, 99, 94]}[len(columns)]
+        # Borrow spare label space for wide arm names before wrapping the header.
+        for index, label in enumerate(columns[1:]):
+            extra = min(24, max(0, doc.width - sum(numeric) - 126))
+            wanted = stringWidth(label, "Helvetica-Bold", 9.5) + 8
+            numeric[index] = min(numeric[index] + extra, max(numeric[index], wanted))
+        data = [[para(cell, 9.5, True, right=i > 0) for i, cell in enumerate(columns)]]
+        for j, row in enumerate(rows):
+            bold = j == 0 and row[0] == "All tasks"
+            data.append([para(cell, 10, bold, right=i > 0) for i, cell in enumerate(row)])
+        return Table(data, colWidths=[doc.width - sum(numeric), *numeric], repeatRows=1, style=[
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (0, -1), 0),
+            ("LEFTPADDING", (1, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 4.2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4.2),
+            ("LINEBELOW", (0, 0), (-1, 0), 0.75, colors["ink"]),
+            ("LINEBELOW", (0, 1), (-1, -1), 0.4, colors["quiet"]),
+        ])
+
+    story = []
     if d.synthetic:
-        story.append(para("Synthetic example", 10))
-        gap(5)
-    story.append(para(d.title, 26, True, "inkDark"))
-    gap(12)
-    story.append(para(d.decision, 17, True, "primary"))
-    gap(4)
-    story.append(para(d.takeaway, 11.5))
-
-    section("Tasks passed on every attempt")
-    story.append(chart)
-    gap(3)
-    story.append(para(d.caption, 10))
-    gap(8)
-    story.append(para(d.interval, 10.5, label=d.delta + "."))
-    gap(3)
-    story.append(para(d.pairs, 10))
-
-    section("Performance breakdown")
-    data = [[para(cell, 10, True, right=i > 0) for i, cell in enumerate(d.columns)]]
-    data.extend([para(cell, 10.5, right=i > 0) for i, cell in enumerate(row)] for row in d.rows)
-    story.append(table(data, [width - 289, 96, 99, 94], [
-        ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors["ink"]),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.4, colors["quiet"]),
-        ("LEFTPADDING", (1, 0), (-1, -1), 8),
-    ], pad=5.5))
-    gap(7)
-    story.append(para(d.note, 9))
-
-    section("Evaluation details")
-    story.append(para(d.scope, 10))
-    gap(4)
-    story.append(para(d.test, 10))
-    if d.limits:
-        gap(4)
-        story.append(para(" ".join(d.limits), 10))
-    gap(12)
-    story.append(para(d.next_step, 10.5, label="Next step"))
-
-    # Long labels wrap without truncating the result or adding a blank page.
-    block = KeepInFrame(width, h - 2 * margin, story, mode="shrink")
-    _, used = block.wrapOn(page, width, h - 2 * margin)
-    block.drawOn(page, margin, h - margin - used)
-    page.save()
+        story.append(para("Synthetic example"))
+    delta_style = ParagraphStyle("delta", fontName="Helvetica", fontSize=10.5, leading=13.5,
+                                 spaceBefore=4, textColor=colors["ink"])
+    headline = f"{d.delta} ({d.direction}).  {d.interval}"
+    joiner = "<br/>" if stringWidth(headline, "Helvetica", 10.5) + 12 > doc.width else " &nbsp;"
+    delta = Paragraph(f'<b><font color="{palette["primary"]}">{d.delta}</font></b> '
+                      f'({escape(d.direction)}).{joiner}{escape(d.interval)}', delta_style)
+    story.extend([para(d.title, 24, True, "inkDark", before=4), section(d.chart_heading),
+                  chart, delta, para(d.caption, 9.5, before=4)])
+    for title, columns, rows in d.tables:
+        story.extend([section(title), table(columns, rows)])
+    story.append(KeepTogether([section("Evaluation details"),
+                               *(para(note, 9.3, before=4) for note in d.details)]))
+    doc.build(story)
     return stream.getvalue()
 
 
 def write_reports(summary: dict, output_dir: Path) -> None:
-    """Prepare both formats before writing either to the output directory."""
+    """Build a public comparison from the private aggregate."""
+    write_brief(_Brief(summary), output_dir)
+
+
+def write_brief(brief, output_dir: Path) -> None:
+    """Render approved fields in all formats before writing any output."""
     palette = json.loads(PALETTE.read_text(encoding="utf-8"))["colorsets"]["colorset1"]["roles"]
-    brief = _Brief(summary)
     markdown = _markdown(brief, palette)
     chart = _chart(brief, palette)
     svg = _svg(chart, brief)
