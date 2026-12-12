@@ -520,123 +520,123 @@ def skill_label(job: dict[str, Any]) -> str:
 
 
 def render_markdown(report: dict[str, Any]) -> str:
-    lines = [
-        f"# {report['title']}",
-        "",
-        f"Generated: {report['generatedAt']}",
-        f"Reward gate: `{report['rewardKey']}` >= {report['passThreshold']}",
-        "",
-        "## Outcome",
-        "",
-        "| Job | Skills | Trials | Passed | Verifier failed | Errors | Pass rate | Reward avg | Tokens avg | Agent time avg | Cost |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    ]
-    for job in report["jobs"]:
-        summary = job["summary"]
-        lines.append(
-            "| "
-            + " | ".join(
-                [
-                    markdown_cell(job["label"]),
-                    markdown_cell(skill_label(job)),
-                    f"{summary['completedTrials']}/{summary['requestedTrials']}",
-                    str(summary["passedTrials"]),
-                    str(summary["verifierFailedTrials"]),
-                    str(summary["erroredTrials"]),
-                    percent(summary["passRate"]),
-                    number(average(summary["reward"]), 3),
-                    number(average(summary["totalTokens"]), 1),
-                    number(average(summary["agentLatencyMs"]), 1) + " ms",
-                    "$"
-                    + number(
-                        summary["costUsd"]["total"] if summary["costUsd"] else None, 4
-                    ),
-                ]
-            )
-            + " |"
-        )
-
+    jobs = report["jobs"]
     comparison = report["comparison"]
-    if comparison["enabled"]:
-        lines.extend(
-            [
-                "",
-                "## Comparison",
-                "",
-                f"Baseline: `{comparison['baseline']}`. Fairness basis: `{comparison['fairnessBasis']}`.",
-            ]
-        )
-        if comparison["warning"]:
-            lines.extend(["", f"Warning: {comparison['warning']}"])
-        lines.extend(
-            [
-                "",
-                "| Candidate | Pass-rate delta | Reward delta | Token delta | Agent-time delta |",
-                "| --- | ---: | ---: | ---: | ---: |",
-            ]
-        )
-        for delta in comparison["deltas"]:
-            latency_delta = delta["averageAgentLatencyMsDelta"]
-            lines.append(
-                "| "
-                + " | ".join(
-                    [
-                        markdown_cell(delta["candidate"]),
-                        f"{delta['passRateDelta'] * 100:+.1f} points",
-                        number(delta["averageRewardDelta"], 3),
-                        number(delta["averageTotalTokensDelta"], 1),
-                        number(latency_delta, 1) + " ms",
-                    ]
-                )
-                + " |"
+    changes = {row["candidate"]: row for row in comparison["deltas"]}
+    lines = [f"# {markdown_cell(report['title'])}", ""]
+    if any(not job["complete"] for job in jobs):
+        lines.extend(["**Preliminary results.** Some jobs are incomplete.", ""])
+    lines.extend([
+        "| Job | Passed / completed | Pass rate | Errors |" + (" Change vs baseline |" if changes else ""),
+        "| --- | ---: | ---: | ---: |" + (" ---: |" if changes else ""),
+    ])
+    for job in jobs:
+        summary = job["summary"]
+        label = markdown_cell(job["label"]) + ("" if job["complete"] else " (incomplete)")
+        completed = summary["completedTrials"]
+        rate = percent(summary["passRate"]) if completed else "n/a"
+        row = f"| {label} | {summary['passedTrials']} / {completed} | {rate} | {summary['erroredTrials']} |"
+        if changes:
+            delta = changes.get(job["label"])
+            change = "Baseline" if delta is None else (
+                f"{delta['passRateDelta'] * 100:+.1f} pp" if completed else "n/a"
             )
+            row += f" {change} |"
+        lines.append(row)
 
-    lines.extend(
-        [
-            "",
-            "## Task and agent breakdown",
-            "",
-            "| Job | Task | Agent | Model | Passed | Errors | Reward avg | Tokens avg | Agent time avg |",
-            "| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    if changes:
+        lines.extend(["", "Changes in pass rate are in percentage points (pp)."])
+    if comparison["warning"]:
+        lines.extend(["", "Only observed trials could be matched. See the comparison limits below."])
+
+    lines.extend([
+        "",
+        "## Trial results and resource use",
+        "",
+        "| Job | Completed / planned | Verifier failures | Mean reward | Mean tokens | Mean agent time (ms) | Cost (USD) |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ])
+    for job in jobs:
+        summary = job["summary"]
+        cost = summary["costUsd"]
+        fields = [
+            markdown_cell(job["label"]),
+            f"{summary['completedTrials']} / {summary['requestedTrials']}",
+            str(summary["verifierFailedTrials"]),
+            number(average(summary["reward"]), 3),
+            number(average(summary["totalTokens"]), 1),
+            number(average(summary["agentLatencyMs"]), 1),
+            number(cost["total"] if cost else None, 4),
         ]
-    )
-    for job in report["jobs"]:
-        for row in job["breakdowns"]:
-            lines.append(
-                "| "
-                + " | ".join(
-                    [
-                        markdown_cell(job["label"]),
-                        markdown_cell(row["taskName"]),
-                        markdown_cell(row["agent"]),
-                        markdown_cell(row["model"]),
-                        f"{row['passedTrials']}/{row['completedTrials']}",
-                        str(row["erroredTrials"]),
-                        number(average(row["reward"]), 3),
-                        number(average(row["totalTokens"]), 1),
-                        number(average(row["agentLatencyMs"]), 1) + " ms",
-                    ]
-                )
-                + " |"
-            )
+        lines.append("| " + " | ".join(fields) + " |")
 
-    lines.extend(["", "## Failures and errors", ""])
-    failure_count = 0
-    for job in report["jobs"]:
+    if changes:
+        lines.extend([
+            "",
+            "### Changes in trial averages",
+            "",
+            "| Candidate | Reward | Tokens | Agent time (ms) |",
+            "| --- | ---: | ---: | ---: |",
+        ])
+        for delta in comparison["deltas"]:
+            fields = [
+                markdown_cell(delta["candidate"]),
+                number(delta["averageRewardDelta"], 3),
+                number(delta["averageTotalTokensDelta"], 1),
+                number(delta["averageAgentLatencyMsDelta"], 1),
+            ]
+            lines.append("| " + " | ".join(fields) + " |")
+
+    lines.extend([
+        "",
+        "## Task results",
+        "",
+        "| Job | Task | Agent and model | Passed / completed | Errors | Mean reward | Mean tokens | Mean time (ms) |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ])
+    for job in jobs:
+        for row in job["breakdowns"]:
+            fields = [
+                markdown_cell(job["label"]),
+                markdown_cell(row["taskName"]),
+                f"{markdown_cell(row['agent'])} / {markdown_cell(row['model'])}",
+                f"{row['passedTrials']} / {row['completedTrials']}",
+                str(row["erroredTrials"]),
+                number(average(row["reward"]), 3),
+                number(average(row["totalTokens"]), 1),
+                number(average(row["agentLatencyMs"]), 1),
+            ]
+            lines.append("| " + " | ".join(fields) + " |")
+
+    failures = []
+    for job in jobs:
         for trial in job["trials"]:
             if trial["passed"]:
                 continue
-            failure_count += 1
             outcome = trial["error"] or f"reward={trial['reward']}"
-            lines.append(
+            failures.append(
                 f"- `{job['label']}/{trial['trialName']}`: {markdown_cell(outcome)[:300]}"
             )
-    if failure_count == 0:
-        lines.append("No failed or errored trials.")
+    if failures:
+        lines.extend(["", "## Failures and errors", "", *failures])
 
-    lines.extend(["", "## Harbor artifacts", ""])
-    for job in report["jobs"]:
-        lines.append(f"- `{job['label']}`: `{job['jobDirectory']}`")
+    lines.extend([
+        "",
+        "## Evaluation details",
+        "",
+        f"Trials pass when `{report['rewardKey']}` is at least {report['passThreshold']}.",
+    ])
+    if comparison["enabled"]:
+        lines.append(f"The comparison used `{comparison['fairnessBasis']}`.")
+        if comparison["warning"]:
+            lines.append(comparison["warning"])
+    lines.extend(["", "| Job | Skills | Harbor directory |", "| --- | --- | --- |"])
+    for job in jobs:
+        lines.append(
+            f"| {markdown_cell(job['label'])} | {markdown_cell(skill_label(job))} | "
+            f"`{markdown_cell(job['jobDirectory'])}` |"
+        )
+    lines.extend(["", f"Generated {report['generatedAt']}."])
     return "\n".join(lines) + "\n"
 
 

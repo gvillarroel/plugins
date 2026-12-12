@@ -4,7 +4,7 @@ Run from the installed `compare-harness-components` directory. Put study data in
 
 ## Freeze the design
 
-Copy `assets/examples/harness.json` or `assets/examples/plugin.json` to `plan.json` and replace every demo value. Keep `synthetic` true for simulated results. For a real experiment, plan the following before execution.
+Copy `assets/examples/harness.json` or `assets/examples/plugin.json` to `plan.json` and replace every demo value. Keep `synthetic` true for simulated results. Write the hypothesis, public labels and check names in English before freezing the plan. They appear verbatim in generated outputs. Keep original prompts, identifiers and evidence unchanged. For a real experiment, plan the following before execution.
 
 | Field | Meaning |
 | --- | --- |
@@ -47,6 +47,8 @@ For each entry in `schedule.runs` copy its six identity fields unchanged into on
 ~~~sh
 uv run scripts/compare_components.py report schedule.json results.jsonl --out round-01
 ~~~
+
+Both English briefs start with the comparison, recommendation and a one-sentence reason. Label simulated data once at the top. Show the overall result first, then the quality and resource breakdown, then the setup, uncertainty, limits and next step. Use colorset1 as a restrained accent. Keep study IDs, digests and the complete list of gate findings in `summary.json` for audit.
 
 The output directory contains `report.md`, `report.pdf` and `summary.json`. Use fresh paths. A changed schedule, incomplete pair, duplicate, extra row or invalid measurement aborts scoring. If preexisting data lack proof of matching treatment, cases and repetitions, document the missing evidence. Do not invent pairings or claim retrospective preregistration.
 

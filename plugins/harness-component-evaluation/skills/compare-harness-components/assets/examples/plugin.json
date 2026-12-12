@@ -1,16 +1,16 @@
 {
-  "study": "plugin-consultas",
+  "study": "query-plugin",
   "kind": "plugin",
   "split": "development",
   "synthetic": true,
-  "hypothesis": "Activar el plugin reduce errores de herramienta sin romper las consultas que ya funcionan.",
+  "hypothesis": "Enabling the plugin reduces tool errors while preserving previously successful queries.",
   "baseline": {
-    "label": "Sin plugin",
+    "label": "Plugin off",
     "value": "disabled"
   },
   "candidate": {
-    "label": "Con plugin",
-    "value": "consultas@demo-1"
+    "label": "Plugin on",
+    "value": "query-plugin@demo-1"
   },
   "controls": {
     "model": "demo-model-v1",
@@ -36,12 +36,12 @@
   "checks": [
     {
       "id": "tool",
-      "label": "Herramienta y argumentos",
+      "label": "Correct tool and arguments",
       "min_rate": 0.85
     },
     {
       "id": "evidence",
-      "label": "Respuesta con evidencia",
+      "label": "Evidence-backed answer",
       "min_rate": 0.8
     }
   ],

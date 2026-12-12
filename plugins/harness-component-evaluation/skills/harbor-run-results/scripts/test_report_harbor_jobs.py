@@ -28,6 +28,38 @@ def job(label, *records):
 
 
 class ReporterTests(unittest.TestCase):
+    def test_markdown_leads_with_results_and_keeps_audit_details_last(self):
+        jobs = []
+        for label, passed in (("base", False), ("next", True)):
+            sample = trial(passed=passed, reward=int(passed), error=None, trialName="case-a",
+                           agentLatencyMs=None, tokens={"total": 42}, costUsd=None)
+            run = job(label, sample)
+            run.update(summary=reporter.aggregate_trials([sample], 1),
+                       breakdowns=reporter.summarize_breakdowns([sample]),
+                       jobDirectory=f"/jobs/{label}", complete=True,
+                       skillProvenance=[{"name": "test", "digest": "abc123"}])
+            jobs.append(run)
+        report = dict(title="Results", jobs=jobs, rewardKey="quality", passThreshold=1,
+                      generatedAt="2026-01-01", comparison=reporter.validate_comparison(jobs))
+        markdown = reporter.render_markdown(report)
+        overview, details = markdown.split("## Trial results and resource use")
+        self.assertIn("| base | 0 / 1 | 0.0% | 0 | Baseline |", overview)
+        self.assertIn("| next | 1 / 1 | 100.0% | 0 | +100.0 pp |", overview)
+        self.assertIn("Only observed trials", overview)
+        self.assertIn("## Task results", details)
+        self.assertIn("## Failures and errors", details)
+        audit = details.split("## Evaluation details")[1]
+        for item in ("2026-01-01", "quality", "abc123", "/jobs/base", "trial-results"):
+            self.assertNotIn(item, overview)
+            self.assertIn(item, audit)
+
+        jobs[0].update(complete=False, summary=reporter.aggregate_trials([], 1), trials=[], breakdowns=[])
+        report.update(jobs=jobs[:1], comparison=dict(enabled=False, warning=None, deltas=[]))
+        partial = reporter.render_markdown(report)
+        self.assertIn("Preliminary results", partial)
+        self.assertIn("0 / 0 | n/a |", partial)
+        for item in ("Change vs baseline", "Failures and errors", "$n/a", "n/a ms"):
+            self.assertNotIn(item, partial)
     def test_exact_pairs_robust_to_order_and_treatment(self):
         result = reporter.validate_comparison([
             job("base", trial("a", "1"), trial("b", "2")),

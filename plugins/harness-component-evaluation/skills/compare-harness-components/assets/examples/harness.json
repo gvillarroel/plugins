@@ -3,7 +3,7 @@
   "kind": "harness",
   "split": "development",
   "synthetic": true,
-  "hypothesis": "Cambiar el harness mejora la ejecución fiable sin aumentar los errores críticos.",
+  "hypothesis": "Switching from Codex to Pi improves reliability without introducing critical failures.",
   "baseline": {
     "label": "Codex",
     "value": "codex@demo-1"
@@ -35,12 +35,12 @@
   "checks": [
     {
       "id": "tool",
-      "label": "Herramienta y argumentos",
+      "label": "Correct tool and arguments",
       "min_rate": 0.75
     },
     {
       "id": "evidence",
-      "label": "Respuesta con evidencia",
+      "label": "Evidence-backed answer",
       "min_rate": 0.75
     }
   ],

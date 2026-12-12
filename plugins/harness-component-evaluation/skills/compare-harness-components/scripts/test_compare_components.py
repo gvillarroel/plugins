@@ -52,8 +52,8 @@ class PairedTests(unittest.TestCase):
         self.assertEqual(1, s["candidate"]["any_pass"])
         self.assertAlmostEqual(34 / 36, s["candidate"]["success"])
         self.assertEqual(50, s["delta_pp"])
-        self.assertIn("Simulación", s["decision"])
-        self.assertIn("validación", s["decision"])
+        self.assertTrue(s["synthetic"])
+        self.assertIn("validation", s["decision"])
         self.assertNotIn(self.plan["cases"][0]["checksum"], json.dumps(s))
         self.assertEqual(s, cmp.compare(self.schedule, self.rows))
 
@@ -63,7 +63,7 @@ class PairedTests(unittest.TestCase):
         s = cmp.compare(schedule, list(cmp.demo_rows(schedule)))
         self.assertEqual(11, s["families"])
         self.assertIsNone(s["p_value"])
-        self.assertIn("insuficiente", s["decision"])
+        self.assertIn("Insufficient", s["decision"])
 
     def test_schedule_drift_and_wrong_observations(self):
         for field, value in (("passed", 1), ("critical", "false"), ("checks", {"tool": True}),
@@ -96,13 +96,13 @@ class PairedTests(unittest.TestCase):
         s = cmp.compare(self.schedule, self.rows)
         for field in cmp.LIMITS:
             self.assertIsNone(s["candidate"][field])
-        self.assertIn("insuficiente", s["decision"])
+        self.assertIn("Insufficient", s["decision"])
 
     def test_candidate_must_clear_every_guardrail(self):
         for change in ({"critical": True}, {"cost_usd": 100}, {"latency_s": 100},
                        {"checks": {"tool": False, "evidence": True}}):
             rows = [dict(r, **change) if r["arm"] == "candidate" else r for r in self.rows]
-            self.assertIn("Conservar", cmp.compare(self.schedule, rows)["decision"])
+            self.assertIn("Keep", cmp.compare(self.schedule, rows)["decision"])
         # One regression vetoes even a statistically significant net improvement.
         plan = copy.deepcopy(self.plan)
         plan["gates"]["max_losses"] = 1
@@ -111,7 +111,7 @@ class PairedTests(unittest.TestCase):
         result = cmp.compare(s, rows)
         self.assertLess(result["p_value"], 0.05)
         self.assertEqual(result["regression_failures"], 1)
-        self.assertIn("Conservar", result["decision"])
+        self.assertIn("Keep", result["decision"])
 
     def test_next_round_retains_baseline_controls_and_cases(self):
         schedule = cmp.next_round(self.schedule, self.rows, self.change)
@@ -129,7 +129,7 @@ class PairedTests(unittest.TestCase):
         for split in ("validation", "holdout"):
             schedule = cmp.make_schedule(dict(self.plan, split=split))
             rows = list(cmp.demo_rows(schedule))
-            self.assertIn("muestra", cmp.compare(schedule, rows)["decision"])
+            self.assertIn("sample", cmp.compare(schedule, rows)["decision"])
             with self.assertRaises(ValueError):
                 cmp.next_round(schedule, rows, self.change)
 
@@ -176,9 +176,10 @@ class PairedTests(unittest.TestCase):
                     pages = PdfReader(pdf, strict=True).pages
                     self.assertEqual(len(pages), 1)
                     content = " ".join(pages[0].extract_text().split())
-                    for fact in ("DATOS SINTÉTICOS", summary["decision"], summary["digest"][:12],
+                    for fact in ("Synthetic example", summary["decision"], "Evaluation details",
                                  summary["baseline"]["label"], summary["candidate"]["label"],
-                                 "0,0167 USD", "0,0186 USD", "+50,0 pp" if kind == "plugin" else "+8,3 pp"):
+                                 "0.01665", "0.01865", "+50.0 percentage points" if kind == "plugin"
+                                 else "+8.3 percentage points"):
                         self.assertIn(fact, content)
 
     def test_cli_roundtrip_and_refusal_to_overwrite(self):
@@ -189,6 +190,7 @@ class PairedTests(unittest.TestCase):
                                       capture_output=True, cwd=temp, encoding="utf-8")
             first = run("demo", "plugin", "--out", "sample")
             self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(first.stdout.strip(), "Synthetic example. Proceed to validation")
             self.assertNotEqual(run("demo", "plugin", "--out", "sample").returncode, 0)
             self.assertEqual(run("plan", cmp.EXAMPLES / "plugin.json", "--out", "schedule.json").returncode, 0)
             result = run("report", "schedule.json", "sample/results.jsonl", "--out", "new")

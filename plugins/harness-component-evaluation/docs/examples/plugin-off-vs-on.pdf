@@ -1,118 +1,80 @@
 %PDF-1.4
+%“Œ‹ž ReportLab Generated PDF document (opensource)
 1 0 obj
-<< /Type /Catalog /Pages 2 0 R >>
+<<
+/F1 2 0 R /F2 3 0 R /F3 4 0 R
+>>
 endobj
 2 0 obj
-<< /Type /Pages /Count 1 /Kids [3 0 R] >>
+<<
+/BaseFont /Helvetica /Encoding /WinAnsiEncoding /Name /F1 /Subtype /Type1 /Type /Font
+>>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+<<
+/BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding /Name /F2 /Subtype /Type1 /Type /Font
+>>
 endobj
 4 0 obj
-<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+<<
+/BaseFont /Times-Roman /Encoding /WinAnsiEncoding /Name /F3 /Subtype /Type1 /Type /Font
+>>
 endobj
 5 0 obj
-<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+<<
+/Contents 9 0 R /MediaBox [ 0 0 595.2756 841.8898 ] /Parent 8 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
 endobj
 6 0 obj
-<< /Length 6128 >>
+<<
+/Lang (en-US) /PageMode /UseNone /Pages 8 0 R /Type /Catalog
+>>
+endobj
+7 0 obj
+<<
+/Author (Harness Component Evaluation) /CreationDate (D:20000101000000+00'00') /Creator (anonymous) /Keywords () /ModDate (D:20000101000000+00'00') /Producer (ReportLab PDF Library - \(opensource\)) 
+  /Subject (unspecified) /Title (Plugin off vs. Plugin on) /Trapped /False
+>>
+endobj
+8 0 obj
+<<
+/Count 1 /Kids [ 5 0 R ] /Type /Pages
+>>
+endobj
+9 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 2096
+>>
 stream
-0.61961 0.10588 0.19608 rg 38 806.00 23.00 4 re f
-BT /F2 9 Tf 0.61961 0.10588 0.19608 rg 69 805 Td (EVALUACI\323N DE COMPONENTES   /   PLUGIN) Tj ET
-0.61961 0.10588 0.19608 rg 436 799.00 121.00 19 re f
-BT /F2 9 Tf 1.00000 1.00000 1.00000 rg 451 805 Td (DATOS SINT\311TICOS) Tj ET
-BT /F2 24 Tf 0.10980 0.10980 0.10980 rg 38 764 Td (Sin plugin vs. Con plugin) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 38 741 Td (Desarrollo \267 12 casos \267 12 familias \267 3 intentos por caso \267 Modelo demo-model-v1) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 38 718 Td (Hip\363tesis) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 90 718 Td (Activar el plugin reduce errores de herramienta sin romper las consultas que ya funcionan.) Tj ET
-0.96863 0.96863 0.96863 rg 38 645.00 519.00 55 re f
-0.61961 0.10588 0.19608 rg 38 645.00 3.00 55 re f
-BT /F2 8.5 Tf 0.61961 0.10588 0.19608 rg 51 682 Td (RECOMENDACI\323N ORIENTATIVA) Tj ET
-BT /F2 8.5 Tf 0.61961 0.10588 0.19608 rg 434 682 Td (\311XITO SOSTENIDO  /  B - A) Tj ET
-BT /F2 16 Tf 0.42745 0.07059 0.13333 rg 51 660 Td (Simulaci\363n \267 Pasar a validaci\363n) Tj ET
-BT /F2 16 Tf 0.42745 0.07059 0.13333 rg 468 660 Td (+50,0 pp) Tj ET
-0.61961 0.10588 0.19608 rg 39 631.40 2.60 2.6 re f
-BT /F1 10.5 Tf 0.20000 0.24314 0.28235 rg 51 629 Td (B alcanz\363 la mejora m\355nima de 5 pp y cumpli\363 todos los controles.) Tj ET
-BT /F2 13 Tf 0.10980 0.10980 0.10980 rg 38 596 Td (\311xito en todos los intentos) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 43 573 Td (A \267 Sin plugin) Tj ET
-0.90588 0.90588 0.90588 rg 233 572.00 255.00 10 re f
-0.20000 0.24314 0.28235 rg 233 572.00 106.25 10 re f
-BT /F2 11 Tf 0.20000 0.24314 0.28235 rg 516 573 Td (41,7 %) Tj ET
-BT /F2 10 Tf 0.61961 0.10588 0.19608 rg 43 550 Td (B \267 Con plugin) Tj ET
-0.90588 0.90588 0.90588 rg 233 549.00 255.00 10 re f
-0.61961 0.10588 0.19608 rg 233 549.00 233.75 10 re f
-BT /F2 11 Tf 0.61961 0.10588 0.19608 rg 516 550 Td (91,7 %) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 38 529 Td (B mejora en 6 casos, empeora en 0 y empata en 6.) Tj ET
-BT /F1 9.5 Tf 0.20000 0.24314 0.28235 rg 38 515 Td (McNemar exacto, p = 0,031) Tj ET
-BT /F2 13 Tf 0.10980 0.10980 0.10980 rg 38 483 Td (Resultados y recursos) Tj ET
-0.20000 0.24314 0.28235 rg 38 453.00 519.00 21 re f
-BT /F2 9 Tf 1.00000 1.00000 1.00000 rg 43 460 Td (Indicador) Tj ET
-BT /F2 9 Tf 1.00000 1.00000 1.00000 rg 291 460 Td (A \267 Base) Tj ET
-BT /F2 9 Tf 1.00000 1.00000 1.00000 rg 386 460 Td (B \267 Variante) Tj ET
-BT /F2 9 Tf 1.00000 1.00000 1.00000 rg 483 460 Td (B - A) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 43 438 Td (\311xito en al menos un intento) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 291 438 Td (50,0 %) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 386 438 Td (100,0 %) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 483 438 Td (+50,0 pp) Tj ET
-0.96863 0.96863 0.96863 rg 38 409.00 519.00 22 re f
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 43 416 Td (Intentos exitosos) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 291 416 Td (44,4 %) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 386 416 Td (94,4 %) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 483 416 Td (+50,0 pp) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 43 394 Td (Intentos con fallo cr\355tico) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 291 394 Td (0) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 386 394 Td (0) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 483 394 Td (0) Tj ET
-0.96863 0.96863 0.96863 rg 38 365.00 519.00 22 re f
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 43 372 Td (Costo medio por intento) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 291 372 Td (0,0167 USD) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 386 372 Td (0,0186 USD) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 483 372 Td (+0,0020 USD) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 43 350 Td (Latencia p95) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 291 350 Td (10,2 s) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 386 350 Td (9,2 s) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 483 350 Td (-1,0 s) Tj ET
-0.96863 0.96863 0.96863 rg 38 321.00 519.00 22 re f
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 43 328 Td (Tokens medios por intento) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 291 328 Td (1 315,0) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 386 328 Td (1 395,0) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 483 328 Td (+80,0) Tj ET
-0.81176 0.81176 0.81176 rg 38 320.50 519.00 0.5 re f
-BT /F2 13 Tf 0.10980 0.10980 0.10980 rg 38 289 Td (\311xito por criterio e intento) Tj ET
-0.20000 0.24314 0.28235 rg 38 259.00 519.00 21 re f
-BT /F2 9 Tf 1.00000 1.00000 1.00000 rg 43 266 Td (Indicador) Tj ET
-BT /F2 9 Tf 1.00000 1.00000 1.00000 rg 291 266 Td (A \267 Base) Tj ET
-BT /F2 9 Tf 1.00000 1.00000 1.00000 rg 386 266 Td (B \267 Variante) Tj ET
-BT /F2 9 Tf 1.00000 1.00000 1.00000 rg 483 266 Td (B - A) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 43 244 Td (Herramienta y argumentos) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 291 244 Td (61,1 %) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 386 244 Td (94,4 %) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 483 244 Td (+33,3 pp) Tj ET
-0.96863 0.96863 0.96863 rg 38 215.00 519.00 22 re f
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 43 222 Td (Respuesta con evidencia) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 291 222 Td (80,6 %) Tj ET
-BT /F1 10 Tf 0.20000 0.24314 0.28235 rg 386 222 Td (97,2 %) Tj ET
-BT /F2 10 Tf 0.20000 0.24314 0.28235 rg 483 222 Td (+16,7 pp) Tj ET
-0.81176 0.81176 0.81176 rg 38 214.50 519.00 0.5 re f
-BT /F1 9 Tf 0.20000 0.24314 0.28235 rg 38 198 Td (pp = puntos porcentuales. Los cambios se calculan antes de redondear.) Tj ET
-BT /F2 13 Tf 0.10980 0.10980 0.10980 rg 38 167 Td (Siguiente paso) Tj ET
-BT /F1 10.4 Tf 0.20000 0.24314 0.28235 rg 38 147 Td (Medir ambas variantes con datos reales antes de elegir una. El ejemplo solo ilustra el procedimiento.) Tj ET
-0.81176 0.81176 0.81176 rg 38 43.40 519.00 0.6 re f
-BT /F1 8.5 Tf 0.20000 0.24314 0.28235 rg 38 29 Td (Estudio plugin-consultas / SHA-256 del protocolo abfb606d3b36) Tj ET
-BT /F1 8.5 Tf 0.20000 0.24314 0.28235 rg 538 29 Td (1 / 1) Tj ET
-endstream
+Gb!<Q:NN!b(rl%D'^oUGgbsU_rt1#LCtic=3bbKd]Vj!q#fmJb"rD7,I/=pm^d,\l>?uD-@g>/IIZbaYM-$Q>J,l]8_[XE9-2d`Y"j15`!\.$^ncI+'ZgY7!3>;Su:FjrKf+;h3he1"1RGa<VJ4qaO3TTMZgLYe7qoN9Wg#&,qpZ;+Oo;fp=]JX7?K)$!p[Y]85bAXV4D<q'[q`:gB[WN'+Tog=6..K/,0`2tIH)UI:%%+>"SD027R"%\NlSsT7[=\8WTfGf-ic3L($mj'D5N"!U/#"V]e=$El6Vfq_P=QWTl<-6hCl--SZd>'Fapd]j,`[I3IYNjW/\jVL^-oh6)+bOJ*DD?r[YZXfZqHV$_+gH<jWh^5D4]RQ#Ti!r(=EW"\[dd-?'.69?CdE"."gN^J0ZX;4OsSqOVW!d8W&t/3qrbZgUj1pK=3'B0OIjKgRorg"Bc)ohW0_/Pbm&LbG1"_ZlfHBq@$NMBT#GVe9NCnP:)=iB?3jcReeaK5\WA6Hsl0[##N-uGu=[H#.(=np0pD6IJI;@iF,46j,Cd_fg#K<JS<CW5&A\ml'!%"cd8kfMSXMN*ih0#/nBok&%R8Al`*P:>r?o<:JiR;]Zr\6Ig8*=FPSqc'pC#(#X(:$UjcE*Wp4")'")Z(>"134OP,Y.L1emKT:/KQ(<:thCttek"q_Q_hcbuAoE9esEp1d?H#%0LF8p#g:<3@uH]ZCB0=%KBm`_4)M<)&n-lq$JUJBQB3VK?M]JkUO@tUuYg>G&W4H?_<R7B?:m?!4-m\S;H_>K9<8766(d%k6W2R(HcZn1o,>ITs^:_bipWgtZdXB!M+2g4mTK-6.=5u@iIG.PFG:]q_YFJ>!d[k/LjS06GO-H[tg?Y0$[84*J<\I%\um,@.`6o*U#$m\Rb;Z.7B,U3`2;jX2Z^C:'OJmt'B00U7$HTsTj9Mj5fD<Ih'ntI?n_;J"t_iQ:b!$gl+5)hTYNm\r%O1YcRmr!c"h2]=G,E9o/eC-r."hO\b0.7tu5uBt7L+dM!9+\(bg$i9##RHS\XQsTLc>\XcOo(lhTqp#`'rO4SP/j`.)p?f`G'gI:5od4hj<u"Yj_>TdVC5KWUj4=9?=4Fj!.C1>J`:d<\>)p.9B5b[HJ/sl\>/j7M_L-^X,-=ZD2eF_Dj\RV*!Q_NJiMHFjs>Ir8>@&#`TgbQD0L)[O''@IL`?Za'H_=O9+WigdO?5Y#SBTJ)<>(hk9_aRbd+$Jj9>@*[k[-*@Ym1,IOn>1l05Ik*K>tZif9lP9=TC7H#YD*I%)@%j-9043&52](,nO(B@eMFnR1qN?/gs>mh/>kSa6uE1]s(haA-o86^jT>W']t7/s-4C,EmL15mh%$PkNq>=dHkrr9p]\f<:e?ME;I(9c=Qg<%3+^b-@I&CDDUYHiTqR0HG/e.ILRH7@uHZ^,H0$@H9-8FO^u(E+3bQ`[ebSD\mPR,#/Ol6#"d:nTgH\KTJCOHqa-DJIL7XDpd+4?/cF8k0CJOi^o3-.nuMOD9$nVDh?_q,3ejG5o^7\-saiV1:o>Vd>]P-La9,7,X^I)Q>#oL;i-:-V(3Sn,gKM&T>g5cF^Kg"=UoGi)2jQ-2u\&s8XH4tF\"^A.!uu7p[Z312*=i@AnpL+fRTd)?:\'"$!^3%^$XpU\_L[CAafJDM7l2tK(..UkuC#"1QJPdrP#'f_:PWsEcp/n*k*(h*Hb`9a>T73<NG.LAAWM+8)4t<1?hE,.NV/81LIT4bFt^lMGlFUD,.2SI(pSFC'uY%^>6XJ,H58,kKO@d'aAhqT'atI7!;p^BBmG,6oL?&h4b?)6'++N'VAU"C6oh_;[.4srL.53kIdpF-kWWjp3_'^2>Y4CpZC<Xg"*lW6".q7k!m$#*JA]='_ZbdCuQ]u`S(5RT!o#u.Oa#WX+.u;?,c,8?8W;QD-#NId>45Lc6K[;(7Qj1al8m5*tpE_FR&V?jC`s_EW.0g9DB3M2ObhEdM1d\=D-=SFUHalnhrGGD3dSu6sdVhMJL[f;n,GmC3R=?H"Z6Fq,'IURf27BaB$IF/qk6+!khG[lpcGAJtsIJ)md\-".S4$:=g%BAAYj\UGlj<bl.^/NL$U~>endstream
 endobj
 xref
-0 7
+0 10
 0000000000 65535 f 
-0000000009 00000 n 
-0000000058 00000 n 
-0000000115 00000 n 
-0000000251 00000 n 
-0000000348 00000 n 
-0000000450 00000 n 
+0000000061 00000 n 
+0000000112 00000 n 
+0000000219 00000 n 
+0000000331 00000 n 
+0000000440 00000 n 
+0000000643 00000 n 
+0000000725 00000 n 
+0000001021 00000 n 
+0000001080 00000 n 
 trailer
-<< /Size 7 /Root 1 0 R >>
+<<
+/ID 
+[<cc51b9c3dd85c6fcfd189ea492e56330><cc51b9c3dd85c6fcfd189ea492e56330>]
+% ReportLab generated PDF document -- digest (opensource)
+
+/Info 7 0 R
+/Root 6 0 R
+/Size 10
+>>
 startxref
-6629
+3267
 %%EOF

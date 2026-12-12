@@ -715,144 +715,136 @@ def summary_coverage(
 
 
 def render_markdown(report: dict[str, Any]) -> str:
-    lines = [
-        f"# {markdown_text(report['title'])}",
-        "",
-        f"Generated from reviewed Harbor reports: {markdown_text(report['generatedAt'])}. "
-        f"Baseline: {md_cell(report['baselineLabel'])}.",
-        "",
-        "The charts and tables contain aggregate metrics only. Cached input is a subset "
-        "of input tokens and is not added a second time; reasoning tokens are shown "
-        "separately when a provider reports them.",
-        "",
-        "## Visual comparison",
-        "",
-        "- [Quality comparison](quality-comparison.svg)",
-        "- [Token, cost, and time comparison](resource-comparison.svg)",
-        "- [Cost-quality efficiency frontier](efficiency-frontier.svg)",
-        "",
-        "## Runs",
-        "",
-        "| Run | Complete | Passed / completed | Pass rate | Mean reward (coverage) | Errors | Input tokens | Cached subset | Output tokens | Reasoning tokens | Total tokens | Cost USD | Agent time | Wall time | Tasks/min |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    ]
-    for run in report["runs"]:
-        total_metric = run["tokens"]["total"]
-        lines.append(
-            "| "
-            + " | ".join(
-                [
-                    md_cell(run["label"]),
-                    "yes" if run["complete"] else "no",
-                    f"{run['passedTrials']} / {run['completedTrials']}",
-                    format_percent(run["passRate"]),
-                    summary_coverage(
-                        run["averageReward"],
-                        run["rewardObservedTrials"],
-                        run["completedTrials"],
-                        lambda value: format_number(value, 3),
-                        always=True,
-                    ),
-                    str(run["erroredTrials"]),
-                    token_coverage(run, "input"),
-                    token_coverage(run, "cache"),
-                    token_coverage(run, "output"),
-                    token_coverage(run, "reasoning"),
-                    summary_coverage(
-                        total_metric["total"] if total_metric else None,
-                        total_metric["count"] if total_metric else 0,
-                        run["completedTrials"],
-                        format_integer,
-                    ),
-                    summary_coverage(
-                        run["costUsd"],
-                        run["costObservedTrials"],
-                        run["completedTrials"],
-                        lambda value: format_number(value, 4),
-                    ),
-                    summary_coverage(
-                        run["agentTimeSeconds"],
-                        run["agentTimeObservedTrials"],
-                        run["completedTrials"],
-                        lambda value: format_number(value, 1) + " s",
-                    ),
-                    format_number(run["wallTimeSeconds"], 1) + " s"
-                    if run["wallTimeSeconds"] is not None
-                    else "n/a",
-                    format_number(run["tasksPerMinute"], 2),
-                ]
-            )
-            + " |"
-        )
-    lines.extend(
-        [
-            "",
-            "A parenthesized coverage fraction such as `(3/4)` means only three "
-            "of four completed trials reported that metric; it is not a complete total.",
-            "",
-            "## Deltas from baseline",
-            "",
-            "| Candidate | Pass-rate delta | Reward delta | Tokens/trial delta | Cost/trial delta | Agent sec/trial delta | Wall-time delta | Throughput delta |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-        ]
+    runs = report["runs"]
+    changes = {row["candidateRunId"]: row["metrics"] for row in report["deltas"]}
+    lines = [f"# {markdown_text(report['title'])}", ""]
+    if any(not run["complete"] for run in runs):
+        lines.extend(["**Preliminary results.** Some runs are incomplete.", ""])
+    lines.extend([
+        "| Run | Passed / completed | Pass rate | Errors |" + (" Change vs baseline |" if changes else ""),
+        "| --- | ---: | ---: | ---: |" + (" ---: |" if changes else ""),
+    ])
+    baseline_has_trials = any(
+        run["runId"] == report["baselineRunId"] and run["completedTrials"] for run in runs
     )
-    for row in report["deltas"]:
-        metrics = row["metrics"]
-        lines.append(
-            "| "
-            + " | ".join(
-                [
-                    md_cell(row["candidateLabel"]),
-                    format_number(metrics["passRate"]["absolute"] * 100, 1) + " pp"
-                    if metrics["passRate"]["absolute"] is not None
-                    else "n/a",
-                    format_number(metrics["averageReward"]["absolute"], 3),
-                    format_integer(metrics["tokensPerTrial"]["absolute"]),
-                    format_number(metrics["costPerTrialUsd"]["absolute"], 4),
-                    format_number(metrics["agentSecondsPerTrial"]["absolute"], 2),
-                    format_number(metrics["wallTimeSeconds"]["absolute"], 1) + " s"
-                    if metrics["wallTimeSeconds"]["absolute"] is not None
-                    else "n/a",
-                    format_number(metrics["tasksPerMinute"]["absolute"], 2),
-                ]
-            )
-            + " |"
-        )
-    lines.extend(
-        [
-            "",
-            "Positive deltas mean the candidate is numerically higher; consult the "
-            "metric rather than assuming that every positive delta is desirable.",
-            "",
-            "## Source commitments and comparability",
-            "",
-            "| Input | SHA-256 | Native comparison | Fairness basis | Warning |",
-            "| --- | --- | --- | --- | --- |",
+    for run in runs:
+        label = md_cell(run["label"]) + ("" if run["complete"] else " (incomplete)")
+        completed = run["completedTrials"]
+        rate = format_percent(run["passRate"]) if completed else "n/a"
+        row = f"| {label} | {run['passedTrials']} / {completed} | {rate} | {run['erroredTrials']} |"
+        if changes:
+            change = "Baseline"
+            if run["runId"] in changes:
+                difference = changes[run["runId"]]["passRate"]["absolute"]
+                change = (
+                    f"{difference * 100:+.1f} pp"
+                    if baseline_has_trials and completed and difference is not None else "n/a"
+                )
+            row += f" {change} |"
+        lines.append(row)
+    if changes:
+        lines.extend(["", "Changes in pass rate are in percentage points (pp)."])
+        if len(report["sourceReports"]) > 1:
+            lines.append("The input reports may use different tasks or settings. Treat these differences as descriptive.")
+
+    lines.extend([
+        "",
+        "## Reward and resource use",
+        "",
+        "| Run | Mean reward | Cost (USD) | Agent time | Wall time | Tasks/min |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ])
+    for run in runs:
+        completed = run["completedTrials"]
+        fields = [
+            md_cell(run["label"]),
+            summary_coverage(
+                run["averageReward"], run["rewardObservedTrials"], completed,
+                lambda value: format_number(value, 3), always=True,
+            ),
+            summary_coverage(
+                run["costUsd"], run["costObservedTrials"], completed,
+                lambda value: format_number(value, 4),
+            ),
+            summary_coverage(
+                run["agentTimeSeconds"], run["agentTimeObservedTrials"], completed,
+                lambda value: format_number(value, 1) + " s",
+            ),
+            format_number(run["wallTimeSeconds"], 1) + " s" if run["wallTimeSeconds"] is not None else "n/a",
+            format_number(run["tasksPerMinute"], 2),
         ]
-    )
+        lines.append("| " + " | ".join(fields) + " |")
+    lines.extend([
+        "",
+        "Fractions in parentheses show how many completed trials reported a metric.",
+        "",
+        "### Token usage",
+        "",
+        "| Run | Input | Cached input | Output | Reasoning | Total |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ])
+    for run in runs:
+        total = run["tokens"]["total"]
+        fields = [
+            md_cell(run["label"]),
+            *(token_coverage(run, key) for key in ("input", "cache", "output", "reasoning")),
+            summary_coverage(
+                total["total"] if total else None, total["count"] if total else 0,
+                run["completedTrials"], format_integer,
+            ),
+        ]
+        lines.append("| " + " | ".join(fields) + " |")
+    lines.extend([
+        "",
+        "Totals include input and output. Cached input is part of input. Reasoning may overlap output.",
+    ])
+
+    if changes:
+        lines.extend([
+            "",
+            f"### Changes from {md_cell(report['baselineLabel'])}",
+            "",
+            "| Candidate | Mean reward | Tokens/trial | USD/trial | Agent s/trial | Wall time (s) | Tasks/min |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        for delta in report["deltas"]:
+            metrics = delta["metrics"]
+            fields = [
+                md_cell(delta["candidateLabel"]),
+                format_number(metrics["averageReward"]["absolute"], 3),
+                format_integer(metrics["tokensPerTrial"]["absolute"]),
+                format_number(metrics["costPerTrialUsd"]["absolute"], 4),
+                format_number(metrics["agentSecondsPerTrial"]["absolute"], 2),
+                format_number(metrics["wallTimeSeconds"]["absolute"], 1),
+                format_number(metrics["tasksPerMinute"]["absolute"], 2),
+            ]
+            lines.append("| " + " | ".join(fields) + " |")
+        lines.extend(["", "Each change is the candidate value minus the baseline value."])
+
+    lines.extend([
+        "",
+        "## Supporting evidence",
+        "",
+        "[Quality](quality-comparison.svg) · [Resources](resource-comparison.svg) · "
+        "[Cost and quality](efficiency-frontier.svg)",
+        "",
+        "Verify tasks, models, agents, attempts, locks and hardware before attributing a change to a component.",
+        "",
+        "| Input | Native comparison | Matching criteria | Warning |",
+        "| --- | --- | --- | --- |",
+    ])
     for source in report["sourceReports"]:
-        lines.append(
-            "| "
-            + " | ".join(
-                [
-                    md_cell(source["locator"]),
-                    f"`{source['sha256']}`",
-                    "enabled" if source["comparisonEnabled"] else "not declared",
-                    md_cell(source["fairnessBasis"] or "not declared"),
-                    md_cell(source["comparisonWarning"] or "none"),
-                ]
-            )
-            + " |"
-        )
-    lines.extend(
-        [
-            "",
-            "This consolidation does not establish cross-report fairness. Preserve the "
-            "native report's task, model, agent, attempt, lock, and hardware checks when "
-            "making a comparative claim.",
-            "",
+        fields = [
+            md_cell(source["locator"]),
+            "enabled" if source["comparisonEnabled"] else "not declared",
+            md_cell(source["fairnessBasis"] or "not declared"),
+            md_cell(source["comparisonWarning"] or "none"),
         ]
-    )
+        lines.append("| " + " | ".join(fields) + " |")
+    lines.extend(["", "### Input checksums (SHA-256)", ""])
+    for source in report["sourceReports"]:
+        lines.append(f"- {md_cell(source['locator'])} `{source['sha256']}`")
+    lines.extend(["", f"Generated {markdown_text(report['generatedAt'])}.", ""])
     return "\n".join(lines)
 
 

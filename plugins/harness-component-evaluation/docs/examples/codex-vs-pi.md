@@ -1,58 +1,41 @@
 # Codex vs. Pi
 
-<span style="color:#9e1b32">Evaluación de componentes / harness</span>
+*Synthetic example*
 
-**DATOS SINTÉTICOS**
+**<span style="color:#9e1b32">Keep Codex</span>**
 
-Desarrollo · 12 casos · 12 familias · 3 intentos por caso · Modelo demo-model-v1
+Pi passed more tasks consistently but failed a required regression test.
 
-**Hipótesis**  Cambiar el harness mejora la ejecución fiable sin aumentar los errores críticos.
+## Tasks passed on every attempt
 
-## Recomendación orientativa
+| Configuration | Tasks | Success rate |
+| --- | ---: | ---: |
+| Codex | 7 of 12 | 58.3% |
+| Pi | 8 of 12 | 66.7% |
 
-**Simulación · Conservar la base**
+**+8.3 percentage points**. 2 improved, 1 regressed, and 9 stayed the same.
 
-- B falló en una prueba de regresión obligatoria.
-- B perdió 1 de los casos que A resolvió. El máximo era 0.
-- La diferencia no alcanza el umbral estadístico de 0,05.
+## Performance breakdown
 
-## Éxito en todos los intentos
-
-| Variante | Casos con éxito sostenido |
-| --- | ---: |
-| <span style="color:#333e48">A · Codex</span> | 58,3 % |
-| <span style="color:#9e1b32">B · Pi</span> | 66,7 % |
-
-**Cambio de B respecto de A**  +8,3 pp
-
-B mejora en 2 casos, empeora en 1 y empata en 9.
-
-McNemar exacto, p = 1,000
-
-## Resultados y recursos
-
-| Indicador | A · Base | B · Variante | B - A |
+| Measure | Codex | Pi | Change |
 | --- | ---: | ---: | ---: |
-| Éxito en al menos un intento | 66,7 % | 75,0 % | +8,3 pp |
-| Intentos exitosos | 61,1 % | 69,4 % | +8,3 pp |
-| Intentos con fallo crítico | 0 | 0 | 0 |
-| Costo medio por intento | 0,0167 USD | 0,0186 USD | +0,0020 USD |
-| Latencia p95 | 10,2 s | 9,2 s | -1,0 s |
-| Tokens medios por intento | 1 315,0 | 1 395,0 | +80,0 |
+| Tasks passed at least once | 66.7% | 75.0% | +8.3 pp |
+| Successful attempts | 61.1% | 69.4% | +8.3 pp |
+| Attempts with critical failures | 0 | 0 | 0 |
+| Correct tool and arguments | 72.2% | 77.8% | +5.6 pp |
+| Evidence-backed answer | 86.1% | 88.9% | +2.8 pp |
+| Mean cost per attempt (USD) | 0.01665 | 0.01865 | +0.00200 |
+| 95th-percentile latency | 10.2 s | 9.2 s | -1.0 s |
+| Mean tokens per attempt | 1,315.0 | 1,395.0 | +80.0 |
 
-## Éxito por criterio e intento
+pp = percentage points. Changes use unrounded values.
 
-| Indicador | A · Base | B · Variante | B - A |
-| --- | ---: | ---: | ---: |
-| Herramienta y argumentos | 72,2 % | 77,8 % | +5,6 pp |
-| Respuesta con evidencia | 86,1 % | 88,9 % | +2,8 pp |
+## Evaluation details
 
-pp = puntos porcentuales. Los cambios se calculan antes de redondear.
+Development set of 12 tasks across 12 families, with 3 attempts per task per configuration. Both used demo-model-v1.
 
-## Siguiente paso
+Exact McNemar test, p = 1.000 (threshold 0.05).
 
-En una prueba real, revisar por qué B perdió la tarea y añadir ese fallo a las pruebas de desarrollo.
+The candidate failed 1 required regression test. No previously reliable task may regress.
 
----
-
-Estudio codex-pi / SHA-256 del protocolo 4f3796a65c4b
+**Next step**  Run both configurations on real tasks before making a decision.

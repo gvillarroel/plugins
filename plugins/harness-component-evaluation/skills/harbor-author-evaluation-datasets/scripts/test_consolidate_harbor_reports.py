@@ -105,6 +105,41 @@ def write_json(path: Path, value: Any, *, allow_nan: bool = False) -> None:
 class ConsolidatorTests(unittest.TestCase):
     maxDiff = None
 
+    def test_markdown_opens_with_outcomes_and_defers_charts_and_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = report()
+            alternative = report("alternative")["jobs"][0]
+            alternative["summary"].update(passedTrials=2, verifierFailedTrials=0, passRate=1.0)
+            source["jobs"].append(alternative)
+            path = root / "final-report.json"
+            write_json(path, source)
+            output = root / "comparison"
+            result = self.run_cli([path], output, "--baseline", "alternative")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            markdown = (output / "comparison-report.md").read_text(encoding="utf-8")
+            overview, rest = markdown.split("## Reward and resource use")
+            self.assertIn("| baseline | 1 / 2 | 50.0% | 0 | -50.0 pp |", overview)
+            self.assertIn("| alternative | 2 / 2 | 100.0% | 0 | Baseline |", overview)
+            self.assertIn("### Token usage", rest)
+            self.assertIn("### Changes from alternative", rest)
+            evidence = rest.split("## Supporting evidence")[1]
+            for item in ("SHA-256", "2026-09-02", *(name for name in OUTPUT_FILES if name.endswith(".svg"))):
+                self.assertNotIn(item, overview)
+                self.assertIn(item, evidence)
+
+            source["jobs"] = [alternative]
+            alternative.update(complete=False)
+            alternative["summary"]["requestedTrials"] = 3
+            write_json(path, source)
+            result = self.run_cli([path], root / "partial")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            partial = (root / "partial" / "comparison-report.md").read_text(encoding="utf-8")
+            self.assertIn("Preliminary results", partial)
+            self.assertIn("alternative (incomplete)", partial)
+            self.assertNotIn("Change vs baseline", partial)
+            self.assertNotIn("### Changes from", partial)
+
     def test_filled_report_marks_are_opaque_borderless_and_categories_are_unique(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -1,7 +1,10 @@
 {
-  "study": "plugin-consultas-02",
-  "hypothesis": "Frente al plugin desactivado, la versión que valida argumentos reduce los fallos con filtros incompletos.",
-  "candidate": {"label": "Plugin revisado", "value": "consultas@demo-2"},
+  "study": "query-plugin-02",
+  "hypothesis": "Validating arguments reduces failures on incomplete filters compared with running without the plugin.",
+  "candidate": {
+    "label": "Revised plugin",
+    "value": "query-plugin@demo-2"
+  },
   "failure": "t12",
   "preserve": "t01"
 }

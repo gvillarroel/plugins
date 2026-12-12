@@ -211,64 +211,90 @@ def aggregate(plan, indexed, arm):
 
 
 def assess(plan, summary):
-    def decimal(value):
-        return f"{value:g}".replace(".", ",")
-
-    gates, b = plan["gates"], summary["candidate"]
+    """Separate the plain-language decision from its detailed evidence."""
+    gates, candidate = plan["gates"], summary["candidate"]
     failures, missing = [], []
-    if b["critical"]:
-        failures.append(f"B registró fallos críticos en {b['critical']} de sus intentos. El máximo es cero.")
+    improved = summary["delta_pp"] > 0
+    if candidate["critical"]:
+        failures.append(("The candidate had a critical failure.",
+                         "No critical failures are allowed."))
     if summary["regression_failures"]:
         count = summary["regression_failures"]
-        failures.append("B falló en una prueba de regresión obligatoria." if count == 1 else
-                        f"B falló en {count} pruebas de regresión obligatorias.")
+        failures.append(("The candidate failed a required regression test.",
+                         f"The candidate failed {count} required regression {'test' if count == 1 else 'tests'}."))
     if summary["losses"] > gates["max_losses"]:
-        failures.append(f"B perdió {summary['losses']} de los casos que A resolvió. El máximo era {gates['max_losses']}.")
+        failures.append(("The candidate lost too many previously reliable tasks.",
+                         f"At most {gates['max_losses']} previously reliable tasks may regress."
+                         if gates['max_losses'] > 1 else
+                         ("Only one previously reliable task may regress." if gates['max_losses'] else
+                          "No previously reliable task may regress.")))
     for check in summary["checks"]:
         if check["candidate"] < check["min_rate"]:
-            failures.append(f"{check['label']} quedó por debajo del mínimo de {decimal(100 * check['min_rate'])} %.")
+            failures.append(("A required quality check fell short.",
+                             f"{check['label']} fell below the minimum of {check['min_rate']:.1%}."))
+    labels = {"tokens": "average token use", "p95_s": "95th-percentile latency", "cost_usd": "average cost"}
+    units = {"tokens": " tokens", "p95_s": " s", "cost_usd": " USD"}
     for field, limit in LIMITS.items():
         if limit not in gates:
             continue
-        label = {"tokens": "tokens", "p95_s": "latencia p95 (s)", "cost_usd": "costo (USD)"}[field]
-        if b[field] is None:
-            missing.append(f"Faltan datos de {label} para verificar el límite.")
-        elif b[field] > gates[limit]:
-            failures.append(f"Se superó el límite de {label} de {decimal(gates[limit])}.")
-    if summary["delta_pp"] <= 0 or summary["delta_pp"] < gates["min_gain_pp"]:
-        failures.append(f"Se exige una mejora positiva de al menos {decimal(gates['min_gain_pp'])} pp.")
+        label = labels[field]
+        if candidate[field] is None:
+            missing.append(("A required resource measurement is missing.",
+                            f"Missing data prevent checking {label}."))
+        elif candidate[field] > gates[limit]:
+            failures.append((f"The candidate exceeded the limit for {label}.",
+                             f"The limit for {label} was {gates[limit]:g}{units[field]}."))
+    if not improved or summary["delta_pp"] < gates["min_gain_pp"]:
+        failures.append(("The candidate fell short of the required improvement." if improved else
+                         "The candidate did not improve reliability.",
+                         f"Reliability must improve by at least {gates['min_gain_pp']:g} percentage points."
+                         if gates["min_gain_pp"] else "Reliability must increase."))
+    limits = [detail for _, detail in failures + missing]
     if summary["p_value"] is None:
-        missing.append("Hay familias repetidas. Se requiere un análisis por grupos independientes.")
+        missing.append(("Related tasks prevent an independent comparison.",
+                        "Use independent families or a prespecified analysis of grouped outcomes."))
     elif summary["p_value"] > gates["alpha"]:
-        missing.append(f"La diferencia no alcanza el umbral estadístico de {decimal(gates['alpha'])}.")
-    reasons = failures + missing
+        missing.append(("The evidence is too weak to confirm a difference.",
+                        f"The p-value exceeds the prespecified threshold of {gates['alpha']:g}."))
+    findings = failures + missing
     if failures:
-        decision = "Conservar la base"
+        decision = "Keep the baseline"
+        if plan["kind"] == "harness":
+            decision = "Keep " + summary["baseline"]["label"]
+        elif plan["kind"] == "plugin" and plan["baseline"]["value"] == "disabled":
+            decision = "Keep the plugin disabled"
     elif missing:
-        decision = "Evidencia insuficiente"
+        decision = "Insufficient evidence"
     elif plan["split"] == "development":
-        decision = "Pasar a validación"
+        decision = "Proceed to validation"
     else:
-        decision = "Cumple en esta muestra"
+        decision = "Criteria met on this sample"
+
+    if findings:
+        takeaway = findings[0][0]
+        if improved and summary["regression_failures"] and not candidate["critical"]:
+            takeaway = (f"{candidate['label']} passed more tasks consistently but failed a required regression test."
+                        if plan["kind"] == "harness" else
+                        "Reliability improved, but the candidate failed a required regression test.")
+    else:
+        takeaway = ("Reliability improved with no previously reliable tasks lost."
+                    if not summary["losses"] else "Reliability improved within the agreed limits.")
     if plan["split"] != "development":
-        action = ("Conservar la base. Para otro cambio, abrir un estudio nuevo con familias privadas sin usar."
-                  if reasons else "Verificar los demás controles y la revisión humana antes de adoptar la versión evaluada.")
+        action = ("Retain the baseline and use fresh private cases for any new study."
+                  if findings else "Review the remaining requirements before adopting the tested version.")
     elif failures:
-        action = "Revisar los fallos en desarrollo, aislar una causa y probar un solo cambio con los mismos controles."
+        action = ("Reproduce the regression in development before testing another change."
+                  if summary["regression_failures"] else "Isolate the failure in development and test one change.")
     elif missing:
-        action = "Resolver la limitación y planificar una comparación independiente antes de decidir."
+        action = "Resolve the evidence gap before making a decision."
     else:
-        action = "Congelar la variante y validarla una sola vez en familias independientes, con la misma rúbrica."
-    if not reasons:
-        reasons = [f"B alcanzó la mejora mínima de {decimal(gates['min_gain_pp'])} pp y cumplió todos los controles."]
+        action = "Freeze the candidate and validate it on unseen task families."
     if plan["synthetic"]:
-        decision = "Simulación · " + decision
-        action = ("En una prueba real, revisar por qué B perdió la tarea y añadir ese fallo a las pruebas de desarrollo."
-                  if summary["losses"] else
-                  "Medir ambas variantes con datos reales antes de elegir una. El ejemplo solo ilustra el procedimiento.")
-    return {"decision": decision, "next_step": action, "gate_findings": reasons,
-            "meets_gates": not failures and not missing,
-            "reasons": reasons if len(reasons) <= 3 else reasons[:2] + [f"Hay {len(reasons) - 2} observaciones adicionales en summary.json."]}
+        action = "Run both configurations on real tasks before making a decision."
+    reasons = [detail for _, detail in findings] or ["The candidate met every prespecified criterion."]
+    return {"decision": decision, "takeaway": takeaway, "next_step": action,
+            "gate_findings": reasons, "meets_gates": not findings, "reasons": reasons[:3],
+            "limits": limits}
 
 
 def compare(schedule, rows):
@@ -283,7 +309,7 @@ def compare(schedule, rows):
     losses = sum(x and not y for x, y in zip(a, b))
     summary = {key: plan[key] for key in ("study", "kind", "split", "synthetic", "hypothesis", "repeats", "gates")}
     summary.update(
-        model=plan["controls"].get("model", "Variable experimental"),
+        model=plan["controls"].get("model", "Varies by configuration"),
         digest=schedule["digest"], evidence_digest=digest([indexed[k] for k in sorted(indexed)]),
         cases=n, families=families, baseline=base, candidate=candidate,
         wins=wins, losses=losses, ties=n - wins - losses, delta_pp=(wins - losses) * 100 / n,
@@ -357,7 +383,7 @@ def report(schedule, rows, output):
             "Choose a fresh report directory")
     write_reports(summary, output)
     write_new(output / "summary.json", summary)
-    print(summary["decision"])
+    print(("Synthetic example. " if summary["synthetic"] else "") + summary["decision"])
 
 
 def main():

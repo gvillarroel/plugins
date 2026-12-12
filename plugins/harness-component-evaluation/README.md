@@ -1,12 +1,12 @@
 # Harness Component Evaluation
 
-Start with [Compare Harness Components](skills/compare-harness-components/SKILL.md) to compare two harnesses or isolate one change. The plugin asks for the missing comparison, tasks, acceptance criteria and budget. It turns observed runs into a concise Spanish Markdown report and a one-page PDF using colorset1.
+Start with [Compare Harness Components](skills/compare-harness-components/SKILL.md) to compare two harnesses or isolate one change. The plugin asks for the missing comparison, tasks, acceptance criteria and budget. It produces concise English reports in Markdown and one-page PDF using colorset1. Each brief opens with a recommendation and its reason, then shows the overall result, the breakdown and the evaluation details. Audit records stay in JSON.
 
 | Request | Study |
 | --- | --- |
-| “Compara Codex y Pi con el mismo modelo, tareas y presupuesto.” | Compare the two versioned harnesses. Preserve the same external tools and evaluator. |
-| “¿Qué aporta este plugin en Codex? Pruébalo desactivado y activado.” | Use clean profiles and verify actual loading. Include requests where the plugin should stay idle. |
-| “Mejora el enrutador sin perder los casos que ya resuelve.” | Diagnose one failure, modify a copy and test a frozen candidate on unseen families. |
+| “Compare Codex and Pi with the same model, tasks and budget.” | Compare the two versioned harnesses. Preserve the same external tools and evaluator. |
+| “What does this plugin add to Codex? Test it disabled and enabled.” | Use clean profiles and verify actual loading. Include requests where the plugin should stay idle. |
+| “Improve the router while preserving the tasks it already solves.” | Diagnose one failure, modify a copy and test a frozen candidate on unseen families. |
 
 Read the [method](skills/compare-harness-components/references/method.md), [commands and input contract](skills/compare-harness-components/references/protocol.md) and [native Harbor import](skills/compare-harness-components/references/harbor-import.md). From this plugin directory, try both examples offline with Python 3.11+ and ReportLab installed.
 

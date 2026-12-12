@@ -1,56 +1,39 @@
-# Sin plugin vs. Con plugin
+# Plugin off vs. Plugin on
 
-<span style="color:#9e1b32">Evaluación de componentes / plugin</span>
+*Synthetic example*
 
-**DATOS SINTÉTICOS**
+**<span style="color:#9e1b32">Proceed to validation</span>**
 
-Desarrollo · 12 casos · 12 familias · 3 intentos por caso · Modelo demo-model-v1
+Reliability improved with no previously reliable tasks lost.
 
-**Hipótesis**  Activar el plugin reduce errores de herramienta sin romper las consultas que ya funcionan.
+## Tasks passed on every attempt
 
-## Recomendación orientativa
+| Configuration | Tasks | Success rate |
+| --- | ---: | ---: |
+| Plugin off | 5 of 12 | 41.7% |
+| Plugin on | 11 of 12 | 91.7% |
 
-**Simulación · Pasar a validación**
+**+50.0 percentage points**. 6 improved, 0 regressed, and 6 stayed the same.
 
-- B alcanzó la mejora mínima de 5 pp y cumplió todos los controles.
+## Performance breakdown
 
-## Éxito en todos los intentos
-
-| Variante | Casos con éxito sostenido |
-| --- | ---: |
-| <span style="color:#333e48">A · Sin plugin</span> | 41,7 % |
-| <span style="color:#9e1b32">B · Con plugin</span> | 91,7 % |
-
-**Cambio de B respecto de A**  +50,0 pp
-
-B mejora en 6 casos, empeora en 0 y empata en 6.
-
-McNemar exacto, p = 0,031
-
-## Resultados y recursos
-
-| Indicador | A · Base | B · Variante | B - A |
+| Measure | Plugin off | Plugin on | Change |
 | --- | ---: | ---: | ---: |
-| Éxito en al menos un intento | 50,0 % | 100,0 % | +50,0 pp |
-| Intentos exitosos | 44,4 % | 94,4 % | +50,0 pp |
-| Intentos con fallo crítico | 0 | 0 | 0 |
-| Costo medio por intento | 0,0167 USD | 0,0186 USD | +0,0020 USD |
-| Latencia p95 | 10,2 s | 9,2 s | -1,0 s |
-| Tokens medios por intento | 1 315,0 | 1 395,0 | +80,0 |
+| Tasks passed at least once | 50.0% | 100.0% | +50.0 pp |
+| Successful attempts | 44.4% | 94.4% | +50.0 pp |
+| Attempts with critical failures | 0 | 0 | 0 |
+| Correct tool and arguments | 61.1% | 94.4% | +33.3 pp |
+| Evidence-backed answer | 80.6% | 97.2% | +16.7 pp |
+| Mean cost per attempt (USD) | 0.01665 | 0.01865 | +0.00200 |
+| 95th-percentile latency | 10.2 s | 9.2 s | -1.0 s |
+| Mean tokens per attempt | 1,315.0 | 1,395.0 | +80.0 |
 
-## Éxito por criterio e intento
+pp = percentage points. Changes use unrounded values.
 
-| Indicador | A · Base | B · Variante | B - A |
-| --- | ---: | ---: | ---: |
-| Herramienta y argumentos | 61,1 % | 94,4 % | +33,3 pp |
-| Respuesta con evidencia | 80,6 % | 97,2 % | +16,7 pp |
+## Evaluation details
 
-pp = puntos porcentuales. Los cambios se calculan antes de redondear.
+Development set of 12 tasks across 12 families, with 3 attempts per task per configuration. Both used demo-model-v1.
 
-## Siguiente paso
+Exact McNemar test, p = 0.031 (threshold 0.05).
 
-Medir ambas variantes con datos reales antes de elegir una. El ejemplo solo ilustra el procedimiento.
-
----
-
-Estudio plugin-consultas / SHA-256 del protocolo abfb606d3b36
+**Next step**  Run both configurations on real tasks before making a decision.
