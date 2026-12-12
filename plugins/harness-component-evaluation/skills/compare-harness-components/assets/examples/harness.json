@@ -1,0 +1,121 @@
+{
+  "study": "codex-pi",
+  "kind": "harness",
+  "split": "development",
+  "synthetic": true,
+  "hypothesis": "Cambiar el harness mejora la ejecución fiable sin aumentar los errores críticos.",
+  "baseline": {
+    "label": "Codex",
+    "value": "codex@demo-1"
+  },
+  "candidate": {
+    "label": "Pi",
+    "value": "pi@demo-1"
+  },
+  "controls": {
+    "model": "demo-model-v1",
+    "environment": "sandbox-v1",
+    "tools": "tools-v1",
+    "sampling": "temperature=0",
+    "rubric": "outcome-v1",
+    "budget": "12 steps / 4k tokens / 60 s",
+    "state": "clean per run",
+    "reward_key": "reward",
+    "pass_threshold": 1
+  },
+  "repeats": 3,
+  "seed": 42,
+  "gates": {
+    "min_gain_pp": 5,
+    "max_losses": 0,
+    "max_cost_usd": 0.05,
+    "max_p95_s": 18,
+    "alpha": 0.05
+  },
+  "checks": [
+    {
+      "id": "tool",
+      "label": "Herramienta y argumentos",
+      "min_rate": 0.75
+    },
+    {
+      "id": "evidence",
+      "label": "Respuesta con evidencia",
+      "min_rate": 0.75
+    }
+  ],
+  "cases": [
+    {
+      "id": "t01",
+      "family": "f01",
+      "checksum": "2913c693cc5ec9518ea1e50cc034b0b806091f9e971d80766df0503b8569e870",
+      "suite": "regression"
+    },
+    {
+      "id": "t02",
+      "family": "f02",
+      "checksum": "ad2e09ba8cdab6ef0bc88942733ffe27751e15a1c200a5573842dddd620109f6",
+      "suite": "regression"
+    },
+    {
+      "id": "t03",
+      "family": "f03",
+      "checksum": "2f13cec703a2be5a1c28cee364ca8c95665e63144b3cf37c8b2a9cb01cf98deb",
+      "suite": "regression"
+    },
+    {
+      "id": "t04",
+      "family": "f04",
+      "checksum": "4a98284c55cde1b98c8734aec0389f4e81bdb8a699144eaca5b7410093067dda",
+      "suite": "capability"
+    },
+    {
+      "id": "t05",
+      "family": "f05",
+      "checksum": "94ada22bc9470059824045654ee6a409730eec49fe7257813b4f2e6d978cc533",
+      "suite": "capability"
+    },
+    {
+      "id": "t06",
+      "family": "f06",
+      "checksum": "650ee700c728c058e1dda869d82bd7ed9d888acc3196218eec2ea70d07210f81",
+      "suite": "capability"
+    },
+    {
+      "id": "t07",
+      "family": "f07",
+      "checksum": "eab9185d4f033add071b5925f7bc703ddac1f05f0b6535b412b58c11e6070746",
+      "suite": "capability"
+    },
+    {
+      "id": "t08",
+      "family": "f08",
+      "checksum": "c1870d804c50ba066897be029661d8878ec6c8694bf550eeaec4937909f4c05c",
+      "suite": "capability"
+    },
+    {
+      "id": "t09",
+      "family": "f09",
+      "checksum": "556975d577682fac1ba95c3a739b6a55d7a2c5e64252d17aa80662656fdc8716",
+      "suite": "capability"
+    },
+    {
+      "id": "t10",
+      "family": "f10",
+      "checksum": "60ecf895c3355bd6ce8f65d4ae79dc2e8d8aba8ab821f240cccb02e6446834c7",
+      "suite": "capability"
+    },
+    {
+      "id": "t11",
+      "family": "f11",
+      "checksum": "26e59d79936d6a6f3611daa1acb4f632d58268321e2bc0fd34edc2c8bc10d404",
+      "suite": "capability"
+    },
+    {
+      "id": "t12",
+      "family": "f12",
+      "checksum": "50047f4c43d2227202be51d9d99234c8f0ee0a28212e2e6c57bb5cbd7c019d72",
+      "suite": "capability"
+    }
+  ]
+}

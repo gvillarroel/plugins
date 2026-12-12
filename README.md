@@ -4,6 +4,10 @@ Gerardo Villarroel's marketplace for Codex, Claude Code and GitHub Copilot CLI. 
 
 For personal utilities, `agent-utilities` includes `find-skills` and `delegate-map-reduce`. The `workstation-tools` plugin includes Playwright and the Google Workspace CLI workflow.
 
+## Compare harnesses and plugins
+
+Use [Harness Component Evaluation](plugins/harness-component-evaluation/README.md) to compare Codex with Pi, test a plugin on and off, or evolve a component. Get a one-page PDF and matching Markdown report. [Install commands](docs/catalog.md#harness-component-evaluation)
+
 ## Author a plugin
 
 Start with the [official provider references](plugins/plugin-authoring/skills/desktop-plugin-ui/references/providers.md)

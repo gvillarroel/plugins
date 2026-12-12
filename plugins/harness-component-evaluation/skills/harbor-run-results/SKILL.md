@@ -14,6 +14,12 @@ installed skill directory.
 
 ## Comparison decisions
 
+When the harness itself changes, produce a separate report per arm and use
+[Compare Harness Components](../compare-harness-components/SKILL.md) with
+the reviewed launch mapping. Keep this reporter's same-agent comparison
+strict. The component workflow also turns plugin ablations into paired
+Markdown and PDF briefs.
+
 Separate three questions: did execution finish, are the jobs comparable, and
 what outcome did the verifier measure? Answer them in that order. Report the
 paired task/attempt coverage, configured reward and pass threshold, errors,

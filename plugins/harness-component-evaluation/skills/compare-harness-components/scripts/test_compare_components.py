@@ -1,0 +1,181 @@
+"""Offline tests for paired decisions, accounting, provenance and iteration."""
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import compare_components as cmp
+
+
+class PairedTests(unittest.TestCase):
+    def setUp(self):
+        self.plan = cmp.read_json((cmp.EXAMPLES / "plugin.json").read_bytes())
+        self.schedule = cmp.make_schedule(self.plan)
+        self.rows = list(cmp.demo_rows(self.schedule))
+        self.change = {"study": "round-two", "hypothesis": "Reduce retrieval misses.",
+                       "candidate": {"label": "New plugin", "value": "plugin@demo-2"},
+                       "failure": "t12", "preserve": "t01"}
+
+    def test_balanced_order_and_one_factor_controls(self):
+        runs = self.schedule["runs"]
+        self.assertEqual(72, len(runs))
+        self.assertEqual(18, sum(r["arm"] == "candidate" for r in runs[::2]))
+        for a, b in zip(runs[::2], runs[1::2]):
+            self.assertNotEqual(a["arm"], b["arm"])
+            self.assertNotEqual(a["config_digest"], b["config_digest"])
+            self.assertEqual((a["case"], a["repeat"]), (b["case"], b["repeat"]))
+        self.assertEqual(self.schedule, cmp.make_schedule(self.plan))
+        self.plan["controls"]["plugin"] = "enabled"
+        with self.assertRaises(ValueError):
+            cmp.make_schedule(self.plan)
+
+    def test_arbitrary_component_and_model(self):
+        for kind in ("memory", "router", "stopping-policy", "model", "tools", "grader"):
+            plan = dict(self.plan, kind=kind, controls=dict(self.plan["controls"]))
+            plan["controls"].pop(kind, None)
+            s = cmp.make_schedule(plan)
+            self.assertEqual(kind, cmp.compare(s, list(cmp.demo_rows(s)))["kind"])
+
+    def test_exact_test_does_not_count_repeats_as_independent(self):
+        self.assertEqual(0.125, cmp.mcnemar(4, 0))
+        self.assertEqual(1, cmp.mcnemar(0, 0))
+        self.assertEqual(0.375, cmp.mcnemar(1, 4))
+        s = cmp.compare(self.schedule, self.rows[::-1])
+        self.assertEqual((6, 0, 6), (s["wins"], s["losses"], s["ties"]))
+        self.assertEqual(0.03125, s["p_value"])
+        self.assertAlmostEqual(11 / 12, s["candidate"]["reliable"])
+        self.assertEqual(1, s["candidate"]["any_pass"])
+        self.assertAlmostEqual(34 / 36, s["candidate"]["success"])
+        self.assertEqual(50, s["delta_pp"])
+        self.assertIn("Simulación", s["decision"])
+        self.assertIn("validación", s["decision"])
+        self.assertNotIn(self.plan["cases"][0]["checksum"], json.dumps(s))
+        self.assertEqual(s, cmp.compare(self.schedule, self.rows))
+
+    def test_no_inference_for_correlated_cases(self):
+        self.plan["cases"][0]["family"] = self.plan["cases"][1]["family"]
+        schedule = cmp.make_schedule(self.plan)
+        s = cmp.compare(schedule, list(cmp.demo_rows(schedule)))
+        self.assertEqual(11, s["families"])
+        self.assertIsNone(s["p_value"])
+        self.assertIn("insuficiente", s["decision"])
+
+    def test_schedule_drift_and_wrong_observations(self):
+        for field, value in (("passed", 1), ("critical", "false"), ("checks", {"tool": True}),
+                             ("repeat", True), ("config_digest", "other"), ("checksum", "wrong"),
+                             ("latency_s", -1), ("latency_s", "0.1"), ("tokens", 1.5),
+                             ("cost_usd", float("nan")), ("cost_usd", float("inf")), ("error", "timeout")):
+            rows = self.rows.copy()
+            rows[0] = dict(rows[0], **{field: value})
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                cmp.compare(self.schedule, rows)
+        for rows in [self.rows[:-1], self.rows + self.rows[:1], self.rows[1:] + self.rows[-1:]]:
+            with self.assertRaises(ValueError):
+                cmp.compare(self.schedule, rows)
+        self.schedule["plan"]["controls"]["model"] = "changed"
+        with self.assertRaises(ValueError):
+            cmp.compare(self.schedule, self.rows)
+
+    def test_reject_invalid_design(self):
+        for update in [{"repeats": 0}, {"repeats": True}, {"gates": dict(self.plan["gates"], alpha=2)},
+                       {"candidate": dict(self.plan["candidate"], model="second-change")},
+                       {"checks": self.plan["checks"] * 2}, {"cases": self.plan["cases"] * 2}]:
+            with self.assertRaises(ValueError):
+                cmp.make_schedule(dict(self.plan, **update))
+        with self.assertRaises(ValueError):
+            cmp.read_json('{"x":0,"x":1}')
+
+    def test_nulls_are_not_zero_or_ignored(self):
+        row = next(r for r in self.rows if r["arm"] == "candidate")
+        row.update(cost_usd=None, tokens=None, latency_s=None)
+        s = cmp.compare(self.schedule, self.rows)
+        for field in cmp.LIMITS:
+            self.assertIsNone(s["candidate"][field])
+        self.assertIn("insuficiente", s["decision"])
+
+    def test_candidate_must_clear_every_guardrail(self):
+        for change in ({"critical": True}, {"cost_usd": 100}, {"latency_s": 100},
+                       {"checks": {"tool": False, "evidence": True}}):
+            rows = [dict(r, **change) if r["arm"] == "candidate" else r for r in self.rows]
+            self.assertIn("Conservar", cmp.compare(self.schedule, rows)["decision"])
+        # One regression vetoes even a statistically significant net improvement.
+        plan = copy.deepcopy(self.plan)
+        plan["gates"]["max_losses"] = 1
+        s = cmp.make_schedule(plan)
+        rows = [dict(r, passed=(r["arm"] == "candidate") != (r["case"] == "t01")) for r in cmp.demo_rows(s)]
+        result = cmp.compare(s, rows)
+        self.assertLess(result["p_value"], 0.05)
+        self.assertEqual(result["regression_failures"], 1)
+        self.assertIn("Conservar", result["decision"])
+
+    def test_next_round_retains_baseline_controls_and_cases(self):
+        schedule = cmp.next_round(self.schedule, self.rows, self.change)
+        cmp.verify_schedule(schedule)
+        for key in ("baseline", "controls", "cases", "gates", "seed", "synthetic", "split"):
+            self.assertEqual(self.plan[key], schedule["plan"][key])
+        self.assertNotEqual(schedule["digest"], self.schedule["digest"])
+        self.assertIn("parent", schedule["plan"])
+        for change in [{"failure": "t02"}, {"preserve": "t12"}, {"candidate": self.plan["candidate"]},
+                       {"controls": {}}]:
+            with self.assertRaises(ValueError):
+                cmp.next_round(self.schedule, self.rows, {**self.change, **change})
+
+    def test_private_evidence_cannot_drive_iteration(self):
+        for split in ("validation", "holdout"):
+            schedule = cmp.make_schedule(dict(self.plan, split=split))
+            rows = list(cmp.demo_rows(schedule))
+            self.assertIn("muestra", cmp.compare(schedule, rows)["decision"])
+            with self.assertRaises(ValueError):
+                cmp.next_round(schedule, rows, self.change)
+
+    def test_validation_seal_freezes_candidate_and_blocks_leakage(self):
+        fresh = {"id": "v1", "family": "independent", "checksum": "b" * 64, "suite": "capability"}
+        for shared in (None, "family", "checksum", "id"):
+            case = dict(fresh)
+            if shared:
+                case[shared] = self.plan["cases"][0][shared]
+            private = json.dumps({"study": "confirm", "cases": [case]}).encode()
+            self.plan["controls"]["validation_lock"] = hashlib.sha256(private).hexdigest()
+            schedule = cmp.make_schedule(self.plan)
+            rows = list(cmp.demo_rows(schedule))
+            if shared:
+                with self.assertRaises(ValueError):
+                    cmp.validation_schedule(schedule, rows, private)
+                continue
+            validated = cmp.validation_schedule(schedule, rows, private)
+            self.assertEqual(validated["plan"]["split"], "validation")
+            for key in ("baseline", "candidate", "controls", "gates", "repeats"):
+                self.assertEqual(self.plan[key], validated["plan"][key])
+            with self.assertRaises(ValueError):
+                cmp.validation_schedule(schedule, rows, private + b" ")
+            next(r for r in rows if r["arm"] == "candidate")["critical"] = True
+            with self.assertRaises(ValueError):
+                cmp.validation_schedule(schedule, rows, private)
+
+    def test_cli_roundtrip_and_refusal_to_overwrite(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            def run(*args):
+                return subprocess.run([sys.executable, "-X", "utf8", cmp.__file__, *args],
+                                      capture_output=True, cwd=temp, encoding="utf-8")
+            first = run("demo", "plugin", "--out", "sample")
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertNotEqual(run("demo", "plugin", "--out", "sample").returncode, 0)
+            self.assertEqual(run("plan", cmp.EXAMPLES / "plugin.json", "--out", "schedule.json").returncode, 0)
+            result = run("report", "schedule.json", "sample/results.jsonl", "--out", "new")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for name in ("report.md", "report.pdf", "summary.json"):
+                self.assertEqual((root / "sample" / name).read_bytes(), (root / "new" / name).read_bytes())
+            cmp.write_new(root / "change.json", self.change)
+            again = run("iterate", "schedule.json", "sample/results.jsonl", "change.json", "--out", "next.json")
+            self.assertEqual(again.returncode, 0, again.stderr)
+            cmp.verify_schedule(cmp.read_json((root / "next.json").read_bytes()))
+
+
+if __name__ == "__main__":
+    unittest.main()

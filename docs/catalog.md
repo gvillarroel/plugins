@@ -164,31 +164,32 @@ Find reaction GIFs and consult the blog workspace's verified expert sources whil
 - [choose-contextual-gif](../plugins/editorial-research/skills/choose-contextual-gif/SKILL.md)
 - [consult-expert-knowledge](../plugins/editorial-research/skills/consult-expert-knowledge/SKILL.md)
 
-## harbor
+## harness-component-evaluation
 
-Author evaluation datasets, organize and report native Harbor studies, recover external failures, and improve complete skills with controlled evolution and independent validation.
+Compare harnesses, isolate a plugin or component change, and improve one candidate at a time. Produce paired Markdown and PDF reports from observed runs or Harbor jobs.
 
 | Client | Install command |
 | --- | --- |
-| Codex | `codex plugin add harbor@gvillarroel-plugins` |
-| Claude Code | `claude plugin install harbor@gvillarroel-plugins` |
-| GitHub Copilot CLI | `copilot plugin install harbor@gvillarroel-plugins` |
-| Pi (skills) | `pi install ./plugins/harbor` |
+| Codex | `codex plugin add harness-component-evaluation@gvillarroel-plugins` |
+| Claude Code | `claude plugin install harness-component-evaluation@gvillarroel-plugins` |
+| GitHub Copilot CLI | `copilot plugin install harness-component-evaluation@gvillarroel-plugins` |
+| Pi (skills) | `pi install ./plugins/harness-component-evaluation` |
 
 **Skills**
 
-- [harbor-author-evaluation-datasets](../plugins/harbor/skills/harbor-author-evaluation-datasets/SKILL.md)
-- [harbor-evolve-skill](../plugins/harbor/skills/harbor-evolve-skill/SKILL.md)
-- [harbor-maximize-knowledge-expertise](../plugins/harbor/skills/harbor-maximize-knowledge-expertise/SKILL.md)
-- [harbor-metaskill-evolution](../plugins/harbor/skills/harbor-metaskill-evolution/SKILL.md)
-- [harbor-operator-coevolution](../plugins/harbor/skills/harbor-operator-coevolution/SKILL.md)
-- [harbor-organize-evaluations](../plugins/harbor/skills/harbor-organize-evaluations/SKILL.md)
-- [harbor-population-search](../plugins/harbor/skills/harbor-population-search/SKILL.md)
-- [harbor-realize-skill-candidate](../plugins/harbor/skills/harbor-realize-skill-candidate/SKILL.md)
-- [harbor-reflective-pareto-search](../plugins/harbor/skills/harbor-reflective-pareto-search/SKILL.md)
-- [harbor-resume-external-failures](../plugins/harbor/skills/harbor-resume-external-failures/SKILL.md)
-- [harbor-run-results](../plugins/harbor/skills/harbor-run-results/SKILL.md)
-- [harbor-trace-distillation](../plugins/harbor/skills/harbor-trace-distillation/SKILL.md)
+- [compare-harness-components](../plugins/harness-component-evaluation/skills/compare-harness-components/SKILL.md)
+- [harbor-author-evaluation-datasets](../plugins/harness-component-evaluation/skills/harbor-author-evaluation-datasets/SKILL.md)
+- [harbor-evolve-skill](../plugins/harness-component-evaluation/skills/harbor-evolve-skill/SKILL.md)
+- [harbor-maximize-knowledge-expertise](../plugins/harness-component-evaluation/skills/harbor-maximize-knowledge-expertise/SKILL.md)
+- [harbor-metaskill-evolution](../plugins/harness-component-evaluation/skills/harbor-metaskill-evolution/SKILL.md)
+- [harbor-operator-coevolution](../plugins/harness-component-evaluation/skills/harbor-operator-coevolution/SKILL.md)
+- [harbor-organize-evaluations](../plugins/harness-component-evaluation/skills/harbor-organize-evaluations/SKILL.md)
+- [harbor-population-search](../plugins/harness-component-evaluation/skills/harbor-population-search/SKILL.md)
+- [harbor-realize-skill-candidate](../plugins/harness-component-evaluation/skills/harbor-realize-skill-candidate/SKILL.md)
+- [harbor-reflective-pareto-search](../plugins/harness-component-evaluation/skills/harbor-reflective-pareto-search/SKILL.md)
+- [harbor-resume-external-failures](../plugins/harness-component-evaluation/skills/harbor-resume-external-failures/SKILL.md)
+- [harbor-run-results](../plugins/harness-component-evaluation/skills/harbor-run-results/SKILL.md)
+- [harbor-trace-distillation](../plugins/harness-component-evaluation/skills/harbor-trace-distillation/SKILL.md)
 
 ## hyperframes
 

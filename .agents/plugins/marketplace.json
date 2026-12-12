@@ -101,10 +101,10 @@
       "category": "Productivity"
     },
     {
-      "name": "harbor",
+      "name": "harness-component-evaluation",
       "source": {
         "source": "local",
-        "path": "./plugins/harbor"
+        "path": "./plugins/harness-component-evaluation"
       },
       "policy": {
         "installation": "AVAILABLE",

@@ -62,10 +62,10 @@
       "version": "1.0.0"
     },
     {
-      "name": "harbor",
-      "source": "./plugins/harbor",
-      "description": "Author evaluation datasets, organize and report native Harbor studies, recover external failures, and improve complete skills with controlled evolution and independent validation.",
-      "version": "1.2.1"
+      "name": "harness-component-evaluation",
+      "source": "./plugins/harness-component-evaluation",
+      "description": "Compare harnesses, isolate a plugin or component change, and improve one candidate at a time. Produce paired Markdown and PDF reports from observed runs or Harbor jobs.",
+      "version": "2.0.0"
     },
     {
       "name": "hyperframes",

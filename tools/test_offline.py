@@ -16,7 +16,10 @@ SUITES = {
     "confluence-publishing/skills/roundtrip-confluence-pages": ["test_confluence_roundtrip"],
     "data-simulation/skills/simulation-data-lab": ["test_analyze_simulation_hypotheses"],
     "design-assets/skills/iconify-icon-search": ["test_iconify", "test_asset_io"],
-    "harbor/skills/harbor-author-evaluation-datasets": ["test_consolidate_harbor_reports"],
+    "harness-component-evaluation/skills/harbor-author-evaluation-datasets": ["test_consolidate_harbor_reports"],
+    "harness-component-evaluation/skills/compare-harness-components": [
+        "test_compare_components", "test_component_report", "test_import_harbor",
+    ],
     "knowledge-authoring/skills/build-specialized-skill": ["test_specialized_skill"],
     "knowledge-authoring/skills/compare-harbor-knowledge-reports": ["test_knowledge_reports"],
     "knowledge-tools/skills/openwiki-knowledge": ["test_client"],

@@ -12,6 +12,11 @@ skills. The bundled script uses Python 3.12 standard library only. In commands,
 
 ## Study decisions
 
+For a harness comparison, plugin ablation or another single-component experiment,
+use [Compare Harness Components](../compare-harness-components/SKILL.md) to specify
+the treatment and generate paired Markdown and PDF reports. Keep the private
+protocol, split locks and release gates here.
+
 When organizing existing reports or answering which skills have been evaluated,
 follow [Report discovery and skill coverage](references/report-catalog.md).
 Maintain a project-level report catalog with source links, reviewed aggregate

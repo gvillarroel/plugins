@@ -1,0 +1,39 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "harness-component-evaluation",
+  "version": "2.0.0",
+  "description": "Compare harnesses, isolate a plugin or component change, and improve one candidate at a time. Produce paired Markdown and PDF reports from observed runs or Harbor jobs.",
+  "author": {
+    "name": "Gerardo Villarroel"
+  },
+  "repository": "https://github.com/gvillarroel/plugins",
+  "keywords": [
+    "harness",
+    "plugins",
+    "comparison",
+    "harbor",
+    "evaluation",
+    "skills",
+    "evolution"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Harness Component Evaluation",
+        "shortDescription": "Compare harnesses and evolve components with paired tests",
+        "longDescription": "Start with compare-harness-components. Identify the baseline and candidate, freeze controls and compare reliability, regressions, cost and latency. Use Harbor for native job evidence and independent validation. Get matching Markdown and PDF briefs.",
+        "developerName": "Gerardo Villarroel",
+        "category": "Developer tools",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "defaultPrompt": [
+          "Compare Codex and Pi on the same tasks, model and budget. Report reliability, regressions, cost and latency in Markdown and PDF.",
+          "Compare the same harness with my plugin disabled and enabled. Check loading, task outcomes and overhead.",
+          "Ask which component to evolve, diagnose one failure from development traces and validate a frozen candidate on fresh cases."
+        ]
+      }
+    }
+  }
+}
