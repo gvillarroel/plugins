@@ -1,0 +1,28 @@
+{
+  "name": "formal-requirements",
+  "version": "1.0.0",
+  "description": "Turn software requirements into executable rules, check them with Z3, and export SMT-LIB, Quint or Dafny models.",
+  "author": {
+    "name": "Gerardo Villarroel"
+  },
+  "repository": "https://github.com/gvillarroel/plugins",
+  "keywords": [
+    "requirements",
+    "formal-methods",
+    "z3",
+    "quint",
+    "dafny",
+    "mcp"
+  ],
+  "interface": {
+    "displayName": "Formal Requirements",
+    "shortDescription": "Generate specifications, check conflicts and reproduce failures.",
+    "category": "Developer tools",
+    "defaultPrompt": [
+      "Use $formalize-requirements to convert my acceptance criteria into a checked specification.",
+      "Use $review-requirements to find contradictions and show a counterexample."
+    ]
+  },
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json"
+}

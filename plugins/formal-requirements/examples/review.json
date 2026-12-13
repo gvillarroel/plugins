@@ -1,0 +1,61 @@
+{
+  "title": "Publishing a source review",
+  "variables": {
+    "currentVersion": "int",
+    "reviewedVersion": "int",
+    "reviewing": "bool",
+    "hasEvidence": "bool",
+    "verified": "bool"
+  },
+  "assumptions": [
+    {
+      "id": "ASM-1",
+      "text": "Versions start at one. Zero means no review has started.",
+      "must": "currentVersion >= 1 and reviewedVersion >= 0 and reviewedVersion <= currentVersion"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "source": "Example acceptance criterion 1",
+      "text": "A verified entry must have evidence for the current version.",
+      "when": "verified",
+      "must": "hasEvidence and reviewedVersion == currentVersion"
+    },
+    {
+      "id": "REQ-2",
+      "source": "Example acceptance criterion 2",
+      "text": "An entry under review must remain unverified.",
+      "when": "reviewing",
+      "must": "not verified"
+    }
+  ],
+  "checks": [
+    {"id": "C-1", "expect": "possible", "expr": "verified"},
+    {"id": "C-2", "expect": "impossible", "expr": "verified and reviewedVersion < currentVersion"},
+    {"id": "C-3", "expect": "entailed", "when": "not hasEvidence", "expr": "not verified"}
+  ],
+  "initial": {
+    "currentVersion": 1,
+    "reviewedVersion": 0,
+    "reviewing": false,
+    "hasEvidence": false,
+    "verified": false
+  },
+  "actions": [
+    {
+      "id": "start-review",
+      "when": "not reviewing",
+      "set": {"reviewedVersion": "currentVersion", "reviewing": "True", "verified": "False", "hasEvidence": "False"}
+    },
+    {
+      "id": "change-source",
+      "set": {"currentVersion": "currentVersion + 1", "verified": "False"}
+    },
+    {
+      "id": "finish-review",
+      "when": "reviewing",
+      "set": {"reviewing": "False", "hasEvidence": "True", "verified": "reviewedVersion == currentVersion"}
+    }
+  ]
+}

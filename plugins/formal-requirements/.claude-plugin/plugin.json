@@ -1,0 +1,17 @@
+{
+  "name": "formal-requirements",
+  "version": "1.0.0",
+  "description": "Turn software requirements into executable rules, check them with Z3, and export SMT-LIB, Quint or Dafny models.",
+  "author": {
+    "name": "Gerardo Villarroel"
+  },
+  "repository": "https://github.com/gvillarroel/plugins",
+  "keywords": [
+    "requirements",
+    "formal-methods",
+    "z3",
+    "quint",
+    "dafny",
+    "mcp"
+  ]
+}

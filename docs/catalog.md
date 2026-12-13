@@ -179,6 +179,22 @@ Find reaction GIFs and consult the blog workspace's verified expert sources whil
 - [choose-contextual-gif](../plugins/editorial-research/skills/choose-contextual-gif/SKILL.md)
 - [consult-expert-knowledge](../plugins/editorial-research/skills/consult-expert-knowledge/SKILL.md)
 
+## formal-requirements
+
+Turn software requirements into executable rules, check them with Z3, and export SMT-LIB, Quint or Dafny models.
+
+| Client | Install command |
+| --- | --- |
+| Codex | `codex plugin add formal-requirements@gvillarroel-plugins` |
+| Claude Code | `claude plugin install formal-requirements@gvillarroel-plugins` |
+| GitHub Copilot CLI | `copilot plugin install formal-requirements@gvillarroel-plugins` |
+| Pi (skills) | `pi install ./plugins/formal-requirements` |
+
+**Skills**
+
+- [formalize-requirements](../plugins/formal-requirements/skills/formalize-requirements/SKILL.md)
+- [review-requirements](../plugins/formal-requirements/skills/review-requirements/SKILL.md)
+
 ## harbor
 
 Author evaluation datasets, organize and report native Harbor studies, recover external failures, and improve complete skills with controlled evolution and independent validation.

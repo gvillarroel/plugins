@@ -1,0 +1,27 @@
+{
+  "title": "Overlapping retry policies",
+  "variables": {
+    "transientError": "bool",
+    "remainingAttempts": "int",
+    "nonIdempotentPayment": "bool",
+    "retry": "bool"
+  },
+  "inputs": ["transientError", "remainingAttempts", "nonIdempotentPayment"],
+  "assumptions": [
+    {"id": "A-1", "text": "The remaining budget is nonnegative.", "must": "remainingAttempts >= 0"}
+  ],
+  "requirements": [
+    {
+      "id": "R-1",
+      "text": "Retry transient errors when attempts remain.",
+      "when": "transientError and remainingAttempts > 0",
+      "must": "retry"
+    },
+    {
+      "id": "R-2",
+      "text": "Never retry a non-idempotent payment.",
+      "when": "nonIdempotentPayment",
+      "must": "not retry"
+    }
+  ]
+}

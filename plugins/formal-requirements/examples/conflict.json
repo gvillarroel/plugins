@@ -1,0 +1,8 @@
+{
+  "title": "Conflicting retention limits",
+  "variables": {"retentionDays": "int"},
+  "requirements": [
+    {"id": "REQ-7", "text": "Retain reports for at least 90 days.", "must": "retentionDays >= 90"},
+    {"id": "REQ-8", "text": "Delete reports within 30 days.", "must": "retentionDays <= 30"}
+  ]
+}

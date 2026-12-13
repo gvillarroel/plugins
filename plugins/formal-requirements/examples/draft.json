@@ -1,0 +1,13 @@
+{
+  "title": "Retry budget",
+  "variables": {"attempts": "int", "retry": "bool"},
+  "inputs": ["attempts"],
+  "assumptions": [{"must": "attempts >= 0"}],
+  "requirements": [
+    {"source": "Example policy A", "when": "attempts >= 3", "must": "not retry"}
+  ],
+  "checks": [
+    {"id": "C-1", "expect": "possible", "expr": "attempts == 2 and retry"},
+    {"id": "C-2", "expect": "impossible", "expr": "attempts == 3 and retry"}
+  ]
+}
