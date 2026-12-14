@@ -344,7 +344,16 @@ def build(spec, base, out, cache, model, offline=False):
                     if type(sentence) is not int or not 1 <= sentence <= len(marks):
                         raise ValueError(f"{key}: at_sentence is outside the available marks")
                     onset = lead + marks[sentence - 1][1]
+                    if "beat_progress" in cue:
+                        # A visual beat starts with its sentence, including the
+                        # first lead-in and last reading hold at scene edges.
+                        fraction = numeric(cue["beat_progress"], "beat_progress", 0, 1)
+                        first = 0 if sentence == 1 else onset
+                        last = lead + marks[sentence][1] if sentence < len(marks) else n
+                        onset = first + round(fraction * (last - first))
                 else:
+                    if "beat_progress" in cue:
+                        raise ValueError(f"{key}: beat_progress requires at_sentence")
                     onset = samples(cue["at_s"], "at_s")
                 effect, details = prepare_effect(cue, base, work, seed + index)
                 if onset + len(effect) > n:

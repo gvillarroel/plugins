@@ -339,7 +339,7 @@ Author and audit Harbor evaluation datasets for the Layers workspace.
 
 ## line-world
 
-Create and edit narrated explainers with measured attention, source-based charts, portraits, original illustrations and filmed scenes. Generate voices and effects, edit Google Vids and verify the exported MP4.
+Explain requirements and software components with narrated diagrams, test cases and offline video lessons. Combine charts, illustrations, portraits and footage, generate voices and effects, edit Google Vids and verify exported MP4s.
 
 | Client | Install command |
 | --- | --- |

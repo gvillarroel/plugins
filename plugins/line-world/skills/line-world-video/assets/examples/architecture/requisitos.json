@@ -1,0 +1,39 @@
+{
+  "title": "La última butaca",
+  "question": "¿Cómo se comprueba que una butaca no se reserve dos veces?",
+  "source": "Caso ficticio de una función de cine. Dos solicitudes válidas, sin cancelaciones ni fallos durante la prueba.",
+  "references": ["https://cucumber.io/docs/gherkin/reference/"],
+  "palette": "auto",
+  "actors": {
+    "seat": {"icon":"seat","label":"Butaca A7","code":"A7"},
+    "ana": {"icon":"person","label":"Ana"},
+    "leo": {"icon":"glasses","label":"Leo"},
+    "ta": {"icon":"ticket","label":"Ana","code":"A7"},
+    "tl": {"icon":"ticket","label":"Leo","code":"A7"},
+    "rule": {"icon":"seat","label":"Función de las 8","code":"A7"},
+    "test": {"icon":"ticket","label":"Reserva activa","code":"A7"}
+  },
+  "scenes": [
+    {"id":"estreno","title":"El estreno","view":"spotlight","nodes":["seat"],"steps":[
+      {"say":"Queda una sola butaca para el estreno.","value":"1 libre"}
+    ]},
+    {"id":"carrera","title":"Dos personas, una butaca","view":"race","nodes":["ana","seat","leo"],"steps":[
+      {"say":"Ana y Leo pulsan reservar al mismo tiempo.","left":"Reservar","right":"Reservar","action":"in","sound":"tap","soundAt":0.05},
+      {"say":"¿A quién le das la entrada?","left":"En espera","right":"En espera","action":"hold"}
+    ]},
+    {"id":"ambiguedad","title":"El requisito incompleto","view":"race","nodes":["ta","seat","tl"],"steps":[
+      {"say":"El requisito solo dice que el sistema debe permitir reservas.","left":"Entrada 1","right":"Entrada 2","action":"out"},
+      {"say":"Con esa descripción, hasta podríamos entregar dos entradas para la misma butaca.","left":"A7 repetida","right":"A7 repetida","action":"conflict","sound":"fault","soundAt":0.01}
+    ]},
+    {"id":"regla","title":"La regla de negocio","view":"proof","nodes":["rule"],"steps":[
+      {"say":"La regla debe incluir el asiento y la función.","label":"Alcance","value":"Una función y una butaca"},
+      {"say":"Para esa función, la butaca admite como máximo una reserva activa.","label":"Límite","value":"Como máximo 1 reserva activa","sound":"lock","soundAt":0.72}
+    ]},
+    {"id":"criterio","title":"Criterio de aceptación","view":"proof","nodes":["test"],"steps":[
+      {"say":"Probemos el caso más difícil, con la butaca libre.","label":"Dado","value":"A7 está libre"},
+      {"say":"Ana y Leo envían sus solicitudes al mismo tiempo.","label":"Cuando","value":"Ana y Leo piden A7"},
+      {"say":"Esperamos una confirmación y un aviso de asiento ocupado.","label":"Entonces","value":"1 confirmación y 1 rechazo","sound":"punch","soundAt":0.72},
+      {"say":"Cualquiera puede ganar, pero debe quedar una sola reserva.","label":"Comprobación","value":"1 reserva activa en A7","sound":"done","soundAt":0.72}
+    ]}
+  ]
+}

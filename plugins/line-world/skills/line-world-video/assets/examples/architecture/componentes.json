@@ -1,0 +1,44 @@
+{
+  "title": "¿Quién decide si está libre?",
+  "question": "¿Qué responsabilidad tiene cada componente cuando compiten dos reservas?",
+  "source": "Diseño ilustrativo. PostgreSQL en Read Committed, una fila existente y única por función y butaca. Ambas solicitudes son válidas. La primera escritura confirma sin error. No hay cancelación concurrente.",
+  "references": ["https://www.postgresql.org/docs/current/transaction-iso.html"],
+  "palette": "auto",
+  "actors": {
+    "app": {"icon":"phone","label":"Aplicación","code":"A7","role":"client"},
+    "service": {"icon":"server","label":"Reservas","role":"service"},
+    "db": {"icon":"database","label":"Base de datos","role":"store"},
+    "seat": {"icon":"seat","label":"Butaca A7","code":"A7"},
+    "row": {"icon":"database","label":"PostgreSQL","code":"A7","role":"store"},
+    "ana": {"icon":"person","label":"Ana"},
+    "leo": {"icon":"glasses","label":"Leo"}
+  },
+  "scenes": [
+    {"id":"pantallas","title":"Una pantalla desactualizada","view":"race","nodes":["ana","seat","leo"],"steps":[
+      {"say":"Dos pantallas muestran la misma butaca libre.","left":"A7 libre","right":"A7 libre","action":"out"},
+      {"say":"Ana y Leo pulsan al mismo tiempo, ¿quién decide?","left":"Reservar","right":"Reservar","action":"in","sound":"tap","soundAt":0.05}
+    ]},
+    {"id":"contrato","title":"Del pedido a la escritura","view":"flow","nodes":["app","service","db"],"steps":[
+      {"say":"La aplicación indica la función y la butaca elegidas.","edge":0,"label":"Función + A7","value":"Solicitar"},
+      {"say":"El servicio de reservas valida el pedido y solicita un cambio condicional.","edge":1,"label":"Si está libre","value":"Actualizar","sound":"sent","soundAt":0.08}
+    ]},
+    {"id":"condicion","title":"Una sola operación condicional","view":"proof","nodes":["row"],"steps":[
+      {"say":"Cada asiento tiene una única fila para esa función.","label":"Clave única","value":"Función + butaca"},
+      {"say":"La base solo acepta el cambio cuando la butaca sigue libre.","label":"Condición","value":"Estado = libre"},
+      {"say":"Comprobar la condición y actualizar la fila forman una sola operación.","label":"Cambio","value":"Libre → Reservada","sound":"lock","soundAt":0.72}
+    ]},
+    {"id":"competencia","title":"La segunda escritura espera","view":"sequence","nodes":["service","db"],"steps":[
+      {"say":"Ana llega primero y su pedido modifica una fila.","label":"Ana · reservar si está libre","direction":"right"},
+      {"say":"El de Leo espera a que termine la transacción de Ana.","label":"Leo · solicitud en espera","direction":"right"},
+      {"say":"Una vez confirmada la reserva de Ana, la base revisa la condición para Leo.","label":"Ana · 1 fila modificada","direction":"left","sound":"lock","soundAt":0.81},
+      {"say":"Como la butaca ya está ocupada, la operación de Leo modifica cero filas.","label":"Leo · 0 filas modificadas","direction":"left"}
+    ]},
+    {"id":"respuestas","title":"Lo que ve cada persona","view":"flow","nodes":["app","service","db"],"steps":[
+      {"say":"El servicio interpreta el número de filas afectadas.","edge":1,"reverse":true,"label":"1 fila o 0","value":"Verificar el resultado"},
+      {"say":"La aplicación recibe una respuesta para cada persona.","edge":0,"reverse":true,"label":"Resultado","value":"Responder"}
+    ]},
+    {"id":"desenlace","title":"Una sola entrada","view":"race","nodes":["ana","seat","leo"],"steps":[
+      {"say":"Ana recibe su entrada y Leo puede elegir otro asiento.","action":"result","winner":"left","left":"Confirmada","right":"Ocupada","sound":"done","soundAt":0.63}
+    ]}
+  ]
+}

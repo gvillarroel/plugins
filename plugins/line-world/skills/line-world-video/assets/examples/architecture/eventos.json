@@ -1,0 +1,41 @@
+{
+  "title": "La entrada que no llegó",
+  "question": "¿Cómo se evita olvidar una notificación tras confirmar una reserva?",
+  "source": "Ejemplo ficticio de outbox transaccional. Se supone recuperación del publicador y del servicio de correo. Registrar el encargo de envío no prueba la recepción del correo.",
+  "references": ["https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html"],
+  "palette": "auto",
+  "actors": {
+    "service": {"icon":"server","label":"Reservas","role":"service"},
+    "db": {"icon":"database","label":"Base de datos","role":"store"},
+    "mail": {"icon":"envelope","label":"Correo","role":"delivery"},
+    "ticket": {"icon":"ticket","label":"Reserva 42","code":"A7"},
+    "event": {"icon":"document","label":"Evento E9","code":"E9"},
+    "relay": {"icon":"server","label":"Publicador","role":"service"},
+    "queue": {"icon":"tray","label":"Bandeja de salida","role":"store"}
+  },
+  "scenes": [
+    {"id":"corte","title":"El fallo entre dos pasos","view":"sequence","nodes":["service","mail"],"steps":[
+      {"say":"Tu reserva está confirmada, pero la entrada nunca llega al correo.","label":"Enviar entrada","direction":"right","lost":true,"sound":"fault","soundAt":0.82},
+      {"say":"El servicio se apagó justo antes de pedir el envío.","label":"¿Quién lo recuerda?","direction":"right","pause":true}
+    ]},
+    {"id":"juntos","title":"Una transacción, dos registros","view":"bundle","nodes":["ticket","event","db"],"steps":[
+      {"say":"Guardemos dos cosas en una sola transacción.","label":"Una transacción"},
+      {"say":"La reserva y un evento pendiente en la bandeja de salida.","label":"Reserva + evento","sound":"tap","soundAt":0.01},
+      {"say":"La base confirma los dos cambios juntos o descarta ambos.","label":"Ambos confirmados","sound":"lock","soundAt":0.81}
+    ]},
+    {"id":"reinicio","title":"Un componente que reintenta","view":"flow","nodes":["queue","relay","mail"],"steps":[
+      {"say":"Al reiniciar, un publicador encuentra el evento pendiente.","edge":0,"label":"Evento E9","value":"Leer"},
+      {"say":"Lo envía al servicio de correo y espera la confirmación.","edge":1,"label":"Publicar E9","value":"Enviar","sound":"sent","soundAt":0.08},
+      {"say":"¿Qué pasa si se pierde esa respuesta?","edge":1,"reverse":true,"label":"Recibido","value":"Respuesta perdida","lost":true,"sound":"fault","soundAt":0.8}
+    ]},
+    {"id":"duplicado","title":"El mismo evento otra vez","view":"sequence","nodes":["relay","mail"],"steps":[
+      {"say":"El publicador vuelve a enviar el mismo evento.","label":"Otra vez E9","direction":"right"},
+      {"say":"El servicio de correo reconoce el identificador y evita duplicar el envío.","label":"E9 ya registrado","direction":"left","sound":"punch","soundAt":0.81},
+      {"say":"Con la respuesta, el publicador marca el evento como procesado.","label":"E9 procesado","direction":"left","receipt":true}
+    ]},
+    {"id":"limite","title":"La garantía y su límite","view":"proof","nodes":["queue"],"steps":[
+      {"say":"Una bandeja de salida conserva los avisos pendientes.","label":"Persistencia","value":"Reserva y aviso juntos"},
+      {"say":"Un mismo evento puede llegar dos veces, así que conviene reconocer su identificador.","label":"Duplicados","value":"1 encargo por evento","sound":"done","soundAt":0.72}
+    ]}
+  ]
+}

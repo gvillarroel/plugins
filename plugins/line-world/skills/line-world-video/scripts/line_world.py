@@ -392,22 +392,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog=(
         "Para un vídeo breve con tus datos, copia un JSON de assets/examples/briefs/ "
         "y ejecuta from-brief solicitud.json --project plano."))
-    parser.add_argument("command", choices=("init", "build", "validate", "update", "route", "from-brief", "kit", "film"))
-    parser.add_argument("request", nargs="?", help="Quoted request for route, brief JSON or film manifest (default PROJECT/film.json).")
+    parser.add_argument("command", choices=("init", "build", "validate", "update", "route", "from-brief", "kit", "film", "explain"))
+    parser.add_argument("request", nargs="?", help="Request for route, brief JSON, explain story or film manifest.")
     starter = parser.add_mutually_exclusive_group()
     starter.add_argument("--kits", nargs="+", help="kit only. Copy these example IDs in order.")
     starter.add_argument("--sequence", choices=("process", "rates"), help="kit only. Derive several shots from one table.")
-    starter.add_argument("--example", help="kit only. Start an editable film from a video_gallery.py --list ID.")
+    starter.add_argument("--example", help="kit: a gallery ID. explain: requisitos, componentes, reintentos, eventos, rendimiento, capacidad, frontera or canales.")
     parser.add_argument("--formats", nargs="+", help="film only. Recompose from source for 16:9, 9:16, 4:5, 1:1 or explicit WIDTHxHEIGHT sizes.")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--plan", action="store_true", help="film or from-brief. Check shot timing without rendering.")
-    mode.add_argument("--preview", action="store_true", help="Write a silent HTML player. Imported footage uses muted local excerpts.")
-    parser.add_argument("--project", type=Path, help="Required except for route and from-brief --plan.")
+    mode.add_argument("--plan", action="store_true", help="Validate a film, brief or architecture story without rendering.")
+    mode.add_argument("--preview", action="store_true", help="Write an offline HTML player. The explain preview includes the measured voice.")
+    mode.add_argument("--draft", action="store_true", help="explain only. Create an editable story without generating audio.")
+    mode.add_argument("--list", action="store_true", help="explain only. List example questions, views and palettes.")
+    parser.add_argument("--project", type=Path, help="Output folder. Optional for route and for from-brief/explain --plan with explicit input.")
     parser.add_argument("--story", type=Path, help="init only. For a film, pass the manifest directly after film.")
     parser.add_argument("--patch", type=Path, help="JSON merge patch for update; arrays replace complete arrays.")
     parser.add_argument("--layout", choices=("linked", "atlas"), help="init only. Choose the linked-data starter or the full-frame multi-view atlas.")
     args = parser.parse_args()
     try:
+        if args.list:
+            if args.command != "explain" or any(v is not None for k, v in vars(args).items()
+                                                if k not in ("command", "plan", "preview", "draft", "list")):
+                raise ValueError("Use explain --list on its own.")
+            from architecture import catalog
+            print(json.dumps(catalog(), ensure_ascii=True, indent=2))
+            return 0
         if args.formats and args.command != "film":
             raise ValueError("Use --formats only with film.")
         if args.story is not None and args.command != "init":
@@ -416,6 +425,16 @@ def main():
             raise ValueError("Use --layout only with init.")
         if args.patch is not None and args.command != "update":
             raise ValueError("Use --patch only with update.")
+        if args.command == "explain":
+            from architecture import explain
+            if args.kits or args.sequence:
+                raise ValueError("Use --kits and --sequence only with kit.")
+            result = explain(args.project, args.request, args.example, plan_only=args.plan, preview=args.preview, draft=args.draft)
+            # Keep piped JSON readable across Windows console code pages.
+            print(json.dumps(result, ensure_ascii=True))
+            return 0
+        if args.draft:
+            raise ValueError("Use --draft only with explain.")
         if ((args.plan or args.preview) and args.command not in {"film","from-brief"}) or ((args.kits or args.sequence or args.example is not None) and args.command != "kit"):
             raise ValueError("Use --plan or --preview with film or from-brief and --kits, --sequence or --example with kit.")
         if args.command == "route":

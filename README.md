@@ -4,6 +4,8 @@ Gerardo Villarroel's marketplace for Codex, Claude Code and GitHub Copilot CLI. 
 
 For personal utilities, `agent-utilities` includes `find-skills` and `delegate-map-reduce`. The `workstation-tools` plugin includes Playwright and the Google Workspace CLI workflow.
 
+For narrated software requirements, component diagrams and offline video lessons, see [Line World](docs/catalog.md#line-world) and its [Spanish architecture guide](plugins/line-world/skills/line-world-video/references/arquitectura-de-software.md).
+
 ## Author a plugin
 
 Start with the [official provider references](plugins/plugin-authoring/skills/desktop-plugin-ui/references/providers.md)

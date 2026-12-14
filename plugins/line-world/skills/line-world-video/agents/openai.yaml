@@ -1,4 +1,4 @@
 interface:
   display_name: "Line World Video"
-  short_description: "Editable films, diagrams and one-bit animated backgrounds"
-  default_prompt: "Use $line-world-video to create an explanatory video. Choose a ready diagram or infographic when it fits the user's evidence. Keep entity identities and units stable. For one pixel style, use the bundled one-ink renderer only on the requested layer or shot. Preview the result locally and reuse verified shots on revision. Use real photographs for documented objects and source pages for papers. Show titles only when requested. Review the exported MP4."
+  short_description: "Narrated architecture, diagrams and editable animated films"
+  default_prompt: "Use $line-world-video to create an explanatory video. For software requirements or architecture, show the failure, the component responsible and a test of the rule. Use explain with an adapted story for narrated Spanish cases. Choose a ready diagram or infographic when it fits the user's evidence. Keep entity identities and units stable. For one pixel style, use the bundled one-ink renderer only on the requested layer or shot. Preview the result locally and reuse verified shots on revision. Use real photographs for documented objects and source pages for papers. Show titles only when requested. Review the exported MP4."

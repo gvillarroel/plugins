@@ -1,0 +1,43 @@
+{
+  "title":"Dos canales, una sola regla",
+  "question":"Si cambia el plazo de devolución, ¿qué componente debe conocer el nuevo límite?",
+  "source":"Diseño ficticio. El plazo cambió de siete a catorce días para las solicitudes del ejercicio. La entrega cuenta como día cero. Cada comprobación es independiente y solo resuelve si la solicitud está en plazo. Las solicitudes llegan al servicio y ambas fechas se interpretan con el calendario de la tienda.",
+  "pronunciations":{"día":"[[dˈia]]","días":"[[dˈias]]"},
+  "actors":{
+    "app":{"icon":"phone","label":"Aplicación","role":"client"},
+    "desk":{"icon":"browser","label":"Mostrador","role":"client"},
+    "box":{"icon":"box","label":"Día 10"},
+    "service":{"icon":"server","label":"Coordinador","role":"service"},
+    "data":{"icon":"database","label":"Entregas","role":"store"},
+    "policy":{"icon":"document","code":"R1","label":"Regla de plazo","role":"rule"},
+    "test":{"icon":"calendar","label":"Pruebas por canal"}
+  },
+  "scenes":[
+    {"id":"choque","title":"Dos respuestas para el mismo caso","view":"race","nodes":["app","box","desk"],"steps":[
+      {"say":"Tu aplicación dice que sí puedes devolver el paquete.","action":"out","left":"En plazo","right":"¿Y en tienda?"},
+      {"say":"Pero en el mostrador te dicen que llegaste tarde.","action":"conflict","left":"En plazo","right":"Fuera de plazo","sound":"fault","soundAt":0.1}
+    ]},
+    {"id":"causa","title":"Una regla copiada en dos sitios","view":"proof","nodes":["policy"],"steps":[
+      {"say":"La tienda amplió el plazo de siete a catorce días.","label":"Nueva regla","value":"7 días → 14 días"},
+      {"say":"Solo se actualizó la copia de la aplicación.","label":"Aplicación · día 10","value":"10 ≤ 14"},
+      {"say":"El mostrador usa el límite anterior de siete días.","label":"Mostrador · día 10","value":"10 > 7"}
+    ]},
+    {"id":"limites","title":"Qué sabe cada componente","view":"boundary","scope":"Servicio de devoluciones","nodes":["app","desk","service","data","policy"],"steps":[
+      {"say":"Movamos la decisión a un servicio que los dos canales puedan consultar.","edge":0,"label":"Consultar","value":"Una decisión compartida","sound":"sent","soundAt":0.04},
+      {"say":"El mostrador también envía el identificador del pedido.","edge":1,"label":"Pedido","value":"Los canales piden una decisión"},
+      {"say":"El coordinador busca cuándo se entregó.","edge":2,"label":"Fecha","value":"Entregas conserva la fecha"},
+      {"say":"Con esa fecha y la de la solicitud, consulta la regla de plazo.","edge":3,"label":"Dos fechas","value":"La regla compara las fechas"},
+      {"say":"Ya pasaron diez días y el límite es catorce.","edge":3,"reverse":true,"label":"En plazo","value":"10 ≤ 14","sound":"done","soundAt":0.78}
+    ]},
+    {"id":"respuesta","title":"La misma decisión en ambos canales","view":"boundary","scope":"Servicio de devoluciones","nodes":["app","desk","service","data","policy"],"steps":[
+      {"say":"El servicio responde al teléfono y ves la decisión en pantalla.","edge":0,"reverse":true,"label":"En plazo","value":"Aplicación · en plazo"},
+      {"say":"El mostrador muestra el mismo resultado sin repetir el cálculo.","edge":1,"reverse":true,"label":"En plazo","value":"Mostrador · en plazo","sound":"punch","soundAt":0.78}
+    ]},
+    {"id":"contrato","title":"Comprobar que ambos canales coinciden","view":"proof","nodes":["test"],"steps":[
+      {"say":"¿Cómo sabes que esa copia de la regla desapareció?","label":"Comprobación","value":"Prueba los dos canales"},
+      {"say":"Para el día catorce, ambos deben responder que sí.","label":"Día 14","code":"14","value":"En plazo en ambos"},
+      {"say":"Para el quince, ambos deben responder que no.","label":"Día 15","code":"15","value":"Fuera de plazo en ambos"},
+      {"say":"Y al revisar el código, el límite debe estar definido en un solo lugar.","label":"Revisión del diseño","value":"Un único límite en R1","sound":"lock","soundAt":0.70}
+    ]}
+  ]
+}

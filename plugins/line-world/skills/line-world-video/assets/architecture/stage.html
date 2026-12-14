@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Line World · Ensayo</title>
+<style>
+@font-face {font-family:"Open Sans";src:url("open-sans-latin-wght-normal.woff2") format("woff2");font-weight:300 800;font-display:block}
+*{box-sizing:border-box}body{margin:0;background:#fff;color:#333e48;font:18px "Open Sans",sans-serif}
+canvas{display:block;width:100%;height:auto}
+body.preview{background:#f7f7f7} .preview main{width:min(1150px,95vw,124vh);margin:3vh auto}
+.preview canvas{border:1px solid #e7e7e7} .preview footer{display:block}
+footer{display:none} audio{width:100%;margin-top:12px}
+nav{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:20px}
+button{border:1px solid #cfcfcf;border-radius:8px;padding:8px 13px;background:white;color:#333e48;cursor:pointer;font:inherit;font-size:15px}
+button[aria-current=true]{background:#9e1b32;color:white;border-color:#9e1b32}
+button:focus-visible{outline:3px solid #333e48;outline-offset:2px}
+p{min-height:3em;line-height:1.45;margin:10px auto}
+</style>
+<main>
+<canvas id="film" data-export-surface></canvas>
+<footer>
+<audio controls preload="metadata"></audio>
+<p id="line"></p>
+<nav aria-label="Ir a una escena"></nav>
+</footer>
+</main>
+<script src="timeline.js"></script>
+<script src="drawing.js"></script>
+<script src="scenes.js"></script>
+<script>
+"use strict";
+const views={spotlight,race,flow,sequence,proof,bundle,budget,queue,threshold,boundary};
+function paint(frame) {
+  const f=Math.max(0,Math.min(frames-1,frame));
+  const scene=scenes.find(s=>s.start<=f&&f<s.end);
+  const k=scene.steps.findIndex(step=>step.start<=f&&f<step.end);
+  const step=scene.steps[k];
+  const t=clamp((f-step.start)/Math.max(1,step.end-step.start-1));
+  textBoxes.length=arrows.length=issues.length=0;
+  minContrast=21; minType=Infinity; guide=null; paints.clear();
+  ctx.setTransform(sheet.width/1920,0,0,sheet.height/1080,0,0);
+  ctx.lineCap="round";ctx.lineJoin="round";
+  ctx.fillStyle=white;ctx.fillRect(0,0,1920,1080);
+  views[scene.view](scene,k,t);
+  if(!guide) issues.push("No guide");
+  else for(const {x1,y1,x2,y2,str} of textBoxes) {
+    const dx=Math.max(x1-guide.x,guide.x-x2,0),dy=Math.max(y1-guide.y,guide.y-y2,0);
+    if(Math.hypot(dx,dy)<guide.r+5) issues.push("Guide over "+str);
+  }
+  for (const color of paints) if(!palette.allowed.includes(color)) issues.push("Unexpected paint "+color);
+  if(minContrast<4.5) issues.push("Text contrast below 4.5");
+  if(arrows.some(a=>a.contrast<3||a.head*sheet.width/1920<10))issues.push("Arrow contrast or size");
+  return {frame:f,scene:scene.id,step:k,guide,labels:textBoxes.map(b=>b.str),inks:Array.from(paints),minContrast,minType,
+          issues:[...issues],arrows:arrows.length};
+}
+window.renderAt = (seconds,frame) => paint(Number.isInteger(frame)?frame:Math.round(seconds*fps));
+window.ready = Promise.all([450,650,800].map(w=>document.fonts.load(w+' 50px "Open Sans"'))).then(()=>{
+  if(!document.fonts.check('650 50px "Open Sans"')) throw Error("Open Sans is missing");
+  paint(0);
+  if (!location.search.includes("preview")) return;
+  document.body.className="preview";
+  document.title=story.title;
+  sheet.setAttribute("aria-label",story.question);
+  const audio=document.querySelector("audio"),nav=document.querySelector("nav"),copy=document.getElementById("line");
+  audio.src="audio/master.wav";
+  const buttons=scenes.map(scene=>{
+    const b=document.createElement("button");
+    b.textContent=scene.title;
+    b.onclick=()=>{audio.currentTime=scene.start/fps; update();};
+    nav.append(b);return b;
+  });
+  function update(){
+    const {scene,step}=paint(Math.floor(audio.currentTime*fps+1e-5));
+    const current=scenes.find(s=>s.id===scene);
+    if(copy.textContent!==current.steps[step].say) {
+      copy.textContent=current.steps[step].say;
+      buttons.forEach((b,j)=>b.setAttribute("aria-current",String(scenes[j]===current)));
+    }
+  }
+  function play(){update(); if(!audio.paused) requestAnimationFrame(play);}
+  audio.onplay=play;audio.onseeked=audio.onended=audio.onpause=update;
+  update();
+});
+</script>
+</html>

@@ -530,6 +530,59 @@ def _audio(plan, base, voice, captions, sourced):
             plan.add("check-captions", "scripts/caption_tracks.py", "{movie}", "{export.srt}")
 
 
+def _architecture(plan):
+    """Match the concept before the example, keeping actual brief data separate."""
+    # "No funcional" is a category, whereas "sin requisitos" really is an exclusion.
+    concepts, _ = _phrases(re.sub(r"\bno funcional(es)?\b", r"nofuncional\1", plan.text))
+    def mentions(keys):
+        return not concepts.isdisjoint(keys.split("|"))
+
+    topics = (
+        ("frontera", "pruebas de frontera|valores limite|pruebas de limites|boundary value|limite inclusivo|criterio de plazo"),
+        ("canales", "mapa de componentes|responsabilidad de componentes|limites de componentes|"
+                    "limites del sistema|mapa de dependencias|component boundaries|component map|system boundary|"
+                    "component responsibilities|regla de negocio compartida|responsabilidad de cada componente|"
+                    "responsabilidades de cada componente|responsabilidades de los componentes|limite del servicio"),
+        ("eventos", "outbox|bandeja de salida|transactional outbox|eventos duplicados|duplicate events"),
+        ("reintentos", "idempotencia|idempotency|idempotente|idempotent|reintentos|api retries"),
+        ("capacidad", "cola de impresion|cola de trabajos|capacidad de procesamiento|job queue|print queue|queue capacity"),
+        ("rendimiento", "requisito de rendimiento|requerimiento de rendimiento|requisito de latencia|requerimiento de latencia|"
+                        "requisitos de rendimiento|requerimientos de rendimiento|presupuesto de latencia|objetivo de latencia|"
+                        "requisito nofuncional|requerimiento nofuncional|requisitos nofuncionales|requerimientos nofuncionales|"
+                        "nonfunctional requirements|non functional requirement|non functional requirements|performance requirement|"
+                        "slo|objetivo de servicio|service level objective|latency target"),
+        ("requisitos", "requerimiento funcional|requisito funcional|requisitos de software|requerimientos de software|"
+                       "requisitos funcionales|requerimientos funcionales|reglas de negocio|requisito de negocio|"
+                       "historia de usuario|historias de usuario|requisito de software|requerimiento de software|"
+                       "requerimientos|criterio de aceptacion|criterios de aceptacion|software requirements|acceptance criteria"),
+        ("componentes", "arquitectura de software|arquitectura del sistema|componentes de software|diagrama de componentes|"
+                        "componentes del sistema|arquitectura de componentes|diseno de sistemas|diagrama de secuencia|"
+                        "software architecture|system design|software components|component diagram|microservicios|microservices|"
+                        "componente de software|arquitecto de software|componentes de una aplicacion|componentes de la aplicacion"),
+    )
+    matches = [name for name, phrases in topics if mentions(phrases)]
+    if mentions("componentes|components") and mentions("aplicacion web|sistema web|web app|web application|requerimientos|requisitos|requirements"):
+        if "componentes" not in matches:
+            matches.append("componentes")
+    if not matches:
+        return False
+    match = matches[0]
+    if len(matches)>1:
+        plan.options["relatedExamples"] = matches[1:]
+    plan.options.update(example=match, exampleData="illustrative")
+    script = "scripts/line_world.py"
+    plan.add("technical-explainer", script, "explain", "--example", match, *PROJECT, "--draft")
+    plan.add("adapt-architecture")
+    plan.warnings.append("adapt-architecture")
+    if ("formats" in plan.options or
+            (plan.options.get("width", 1920), plan.options.get("height", 1080)) not in {(1280,720),(1920,1080)}):
+        plan.warnings.append("recompose-architecture")
+        return True
+    for mode in (("--plan",), ("--preview",), ()):
+        plan.add("technical-explainer", script, "explain", *PROJECT, *mode)
+    return True
+
+
 def route(text: str) -> dict:
     """Return an advisory JSON object. Only fixed tokens and validated numbers enter argv."""
     if not isinstance(text, str) or not text.strip():
@@ -610,6 +663,17 @@ def route(text: str) -> dict:
         return plan.result()
     if has("filmjson") and not (chart or overlay or insert or three or voice or captions or paper or web):
         _film(plan)
+        return plan.result()
+
+    # Do not replace a footage edit, an explicit producer or an existing project.
+    # A web app can be the system being explained. A URL, screenshot or site tour still needs the website producer.
+    app = has("aplicacion web|aplicaciones web|sistema web|servicio web|web app|web application|web service")
+    website = web and (not app or has("weburl|site|website|sitio|recorre|recorrido|tour|captura|screenshot|visita|visit"))
+    authored = (example or paper or website or recording or art or alpha or insert or overlay or three or chart
+                 or portrait or revise or has("filmjson|storyjson|filewav|filemp3|filesrt|filecsv|filexlsx|filejson|filesvg|"
+                                            "mermaid|plantuml|mudo|silencioso|silent|sin voz|" + PHOTO)
+                or plan.excludes("voz|narracion|audio|narration|voiceover|subtitulos|captions"))
+    if not authored and _architecture(plan):
         return plan.result()
 
     if paper:

@@ -1,0 +1,41 @@
+{
+  "title": "Se cortó la conexión",
+  "question": "¿Cómo se recupera una respuesta perdida sin duplicar la operación?",
+  "source": "Contrato de ejemplo. La clave identifica una intención por cliente y operación mientras sigue vigente. El registro y la reserva se confirman en una transacción. Se repite después de la confirmación.",
+  "references": ["https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/"],
+  "palette": "auto",
+  "pronunciations": {"idempotencia":"idempoténcia"},
+  "actors": {
+    "app": {"icon":"phone","label":"Aplicación","code":"A7","role":"client"},
+    "service": {"icon":"server","label":"Reservas","role":"service"},
+    "record": {"icon":"key","label":"Clave del intento","code":"K7"},
+    "ticket": {"icon":"ticket","label":"Reserva 42","code":"A7"},
+    "db": {"icon":"database","label":"Base de datos","role":"store"}
+  },
+  "scenes": [
+    {"id":"duda","title":"Un resultado incierto","view":"sequence","nodes":["app","service"],"steps":[
+      {"say":"Pulsas reservar y el cine guarda tu reserva.","label":"Reservar A7","direction":"right","sound":"tap","soundAt":0.04},
+      {"say":"Justo cuando te responde, se corta la conexión.","label":"Reserva 42","direction":"left","lost":true,"sound":"fault","soundAt":0.82},
+      {"say":"¿Te atreves a pulsar otra vez?","label":"¿Reintentar?","direction":"right","pause":true}
+    ]},
+    {"id":"clave","title":"La identidad del intento","view":"proof","nodes":["record"],"steps":[
+      {"say":"Antes de reservar, la aplicación crea una clave para esa operación.","label":"Cliente","value":"Ana · clave K7"},
+      {"say":"El servicio guarda la clave junto con el pedido y su resultado.","label":"Pedido","value":"Función de las 8 · A7"},
+      {"say":"Todo queda confirmado en una sola transacción.","label":"Resultado","value":"Reserva 42","sound":"lock","soundAt":0.72}
+    ]},
+    {"id":"repetir","title":"Repetir el mismo pedido","view":"flow","nodes":["app","service","db"],"steps":[
+      {"say":"Vuelve a pedir la misma butaca con la misma clave.","edge":0,"label":"K7 · A7","value":"Reintentar","sound":"sent","soundAt":0.08},
+      {"say":"El servicio comprueba el cliente y los datos del pedido original.","edge":1,"label":"Buscar K7","value":"Verificar"},
+      {"say":"Si la clave sigue vigente y los datos coinciden, recupera la reserva.","edge":1,"reverse":true,"label":"Reserva 42","value":"Recuperar"},
+      {"say":"Así recuperas tu entrada original.","edge":0,"reverse":true,"label":"Reserva 42","value":"1 sola reserva","sound":"punch","soundAt":0.8}
+    ]},
+    {"id":"cambio","title":"Una clave con otra intención","view":"sequence","nodes":["app","service"],"steps":[
+      {"say":"¿Y si reutilizas la clave para pedir otra butaca?","label":"K7 · butaca B3","direction":"right"},
+      {"say":"En este contrato, el servicio rechaza el cambio.","label":"Conflicto · antes era A7","direction":"left","sound":"fault","soundAt":0.81}
+    ]},
+    {"id":"efecto","title":"Idempotencia","view":"proof","nodes":["ticket"],"steps":[
+      {"say":"Este principio se llama idempotencia.","label":"Idempotencia","value":"Mismo pedido y misma clave"},
+      {"say":"Aunque repitas la solicitud, el efecto es el mismo.","label":"Dos envíos válidos","value":"1 reserva, la número 42","sound":"done","soundAt":0.72}
+    ]}
+  ]
+}

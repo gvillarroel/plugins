@@ -1,0 +1,58 @@
+{
+  "title": "Arquitectura de software",
+  "episodes": [
+    {
+      "id":"requisitos", "topic":"Requerimientos", "poster":"estreno", "review":"criterio",
+      "quiz":"Si Leo gana la carrera, ¿qué debería verificar la prueba?",
+      "options":["Que siempre gane Ana","Que haya una confirmación y un aviso de ocupación","Que se acepten ambas reservas"],
+      "answer":1, "why":"El resultado válido depende de cuántas reservas quedan activas. El nombre de la persona ganadora puede cambiar.",
+      "referenceLabel":"Cucumber · Resultados observables"
+    },
+    {
+      "id":"componentes", "topic":"Componentes", "poster":"desenlace", "review":"condicion",
+      "quiz":"Si la pantalla muestra A7 libre, ¿dónde se protege la exclusividad?",
+      "options":["En la copia de la pantalla","En el envío del correo","En la escritura condicional de la fila única"],
+      "answer":2, "why":"El servicio pide el cambio. La base vuelve a comprobar la condición sobre esa fila. Reservas interpreta la cantidad de filas afectadas una vez confirmada la operación.",
+      "referenceLabel":"PostgreSQL · Aislamiento de transacciones"
+    },
+    {
+      "id":"reintentos", "topic":"Idempotencia", "poster":"clave", "review":"cambio",
+      "quiz":"Ana reutiliza la clave K7 para pedir la butaca B3. Antes pidió A7. ¿Qué pasa en este contrato?",
+      "options":["El servicio rechaza el cambio de pedido","Se entrega B3 con la reserva anterior","Siempre se genera otra reserva"],
+      "answer":0, "why":"La clave se vincula con el cliente y el pedido. Una intención distinta requiere otra clave. Para repetir la misma operación hay que conservar la original durante su vigencia.",
+      "referenceLabel":"AWS · Reintentos e idempotencia"
+    },
+    {
+      "id":"eventos", "topic":"Eventos", "poster":"juntos", "review":"duplicado",
+      "quiz":"Se guardó el evento de salida y se perdió la respuesta de Correo. ¿Qué debe prever el receptor?",
+      "options":["La cancelación automática de la reserva","La llegada del mismo evento otra vez","Un correo recibido exactamente una vez"],
+      "answer":1, "why":"La transacción deja constancia del aviso pendiente. El receptor debe reconocer el identificador repetido y evitar duplicar el encargo incluso si recibe el evento dos veces.",
+      "referenceLabel":"AWS · Bandeja de salida transaccional"
+    },
+    {
+      "id":"rendimiento", "topic":"Rendimiento", "poster":"dia-1", "review":"dia-2",
+      "quiz":"De cien consultas, tres son lentas y dos fallan. ¿Qué fracción cumple el objetivo?",
+      "options":["95 de 98","97 de 100","95 de 100"],
+      "answer":2, "why":"Las dos fallidas permanecen en el total. Las otras tres que superan los 500 milisegundos tampoco cuentan como éxitos. Quedan 95 y se alcanza justo la meta diaria.",
+      "referenceLabel":"Google SRE · Objetivos de servicio"
+    },
+    {
+      "id":"capacidad", "topic":"Capacidad", "poster":"simulacion", "review":"recuperacion",
+      "quiz":"Ya hay tres trabajos pendientes. Llegan tres por minuto y se pueden terminar cinco. ¿Cuándo se vacía la cola?",
+      "options":["Al cabo de dos minutos","Al cabo de un minuto","Nunca se vacía"],
+      "answer":0, "why":"En el primer minuto hay seis trabajos y se terminan cinco. En el siguiente hay cuatro y se terminan todos. La capacidad sobrante permite recuperar el atraso."
+    },
+    {
+      "id":"frontera", "topic":"Pruebas de frontera", "poster":"contar", "review":"contar",
+      "quiz":"La entrega fue el 20 de junio y ese es el día cero. Si se incluye el día siete, ¿cuál es la última fecha válida?",
+      "options":["El 26 de junio","El 27 de junio","El 28 de junio"],
+      "answer":1, "why":"El 21 es el día uno. Al sumar siete días de calendario al 20 llegas al 27. El 28, la misma petición ya estaría fuera de plazo."
+    },
+    {
+      "id":"canales", "topic":"Límites del servicio", "poster":"limites", "review":"limites",
+      "quiz":"La tienda extiende el plazo a 21 días. ¿Dónde debería cambiarse el límite en este diseño?",
+      "options":["En la aplicación y en el mostrador","En el registro de entregas","En la regla de plazo del servicio"],
+      "answer":2, "why":"Los canales envían el pedido y muestran el resultado. El registro de entregas conserva un hecho. El componente R1 compara las fechas y posee la regla que acaba de cambiar."
+    }
+  ]
+}

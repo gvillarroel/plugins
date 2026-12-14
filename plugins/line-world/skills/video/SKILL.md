@@ -7,6 +7,8 @@ description: "Compose and render mixed-media Line World sequences with charts, f
 
 For requests in Spanish or English, [identify the inputs and the requested result](../line-world-video/references/rutas-de-solicitud.md). For cuts between local clips, diagrams, 3D models, animated seas and data charts, use [the film manifest and offline preview](../line-world-video/references/pelicula-local.md). Keep the same width, height and frame rate throughout. For overlays or interactions between simultaneous layers, follow the composition steps below.
 
+For a Spanish technical explainer on requirements, component boundaries, acceptance criteria, retries, event delivery, latency or queue capacity, use [the architecture producer](../line-world-video/references/arquitectura-de-software.md). Select a question from `python ../line-world-video/scripts/line_world.py explain --list`. Adapt the script and the assumptions before encoding a real case. Keep a supplied clip or an explicit specialist format in its original workflow.
+
 For “show me examples” or “usa el ejemplo «…»”, use the [offline gallery and editable projects](../line-world-video/references/pelicula-local.md#elegir-un-ejemplo-editable). Match the selected example by name. Replace illustrative records and labels with the user's actual material before export. When several aspect ratios are requested, recompose each from the same source manifest and check that the cuts and audio still align.
 
 When explaining a concept in parts, [plan the hierarchy and focus changes](../line-world-video/references/desglose.md) before composing the scene. Keep one main idea in focus. Retain only the context needed to understand it.

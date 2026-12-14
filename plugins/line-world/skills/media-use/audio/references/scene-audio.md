@@ -27,6 +27,8 @@ La receta JSON usa un array ordenado `scenes`. Cada escena incluye un `id` únic
 | `file`, `marks` de escena | Importa una grabación local admitida por FFmpeg. `marks` acepta frases con `text,start_s,end_s` relativos al inicio de la grabación. Sin marcas se subtitula el bloque completo. Cuando todas las voces proceden de archivos se omite la carga de modelos. |
 | `effects` de escena | Cada señal emplea `sound`, ID exacto de `earshot sounds`, y `want` opcional, o bien un `file` aportado. `at_s` marca el instante desde el inicio de la escena. `at_sentence` sitúa el efecto al inicio de una frase, numerada desde 1. `peak_dbfs` fija el pico del efecto después de mezclar a mono, inicialmente −24 dBFS. |
 
+Un efecto con `"at_sentence":2,"beat_progress":0.8` empieza al 80 % del segundo paso visual. El primer paso empieza con la escena y el último termina al acabar la pausa final. Las fronteras interiores corresponden al inicio medido de cada frase. Sin `beat_progress`, se mantiene el inicio exacto de la frase. Esta fracción se usa para una acción visual y nunca sustituye las marcas de palabras grabadas. Conserva espacio para el efecto completo antes del corte.
+
 ### Salida y sincronización
 
 `master.wav` es PCM de 16 bits, mono, a 48 kHz. `timeline.json` contiene las huellas de voz, las pistas en `voices/`, los efectos en `effects/` y los resultados de medición. `captions.srt` usa tiempos absolutos. El máster se comprueba con FFmpeg mediante EBU R128, con tolerancia de 1 LU y techo de −1,5 dBTP. Para efectos cortos, Earshot registra pico verdadero, muestras recortadas y duración del diseño antes de ajustar su volumen.

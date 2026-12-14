@@ -1,0 +1,40 @@
+{
+  "title": "¿Cuánto es rápido?",
+  "question": "¿Cómo se convierte «que sea rápido» en un objetivo verificable?",
+  "source": "Dos ventanas simuladas de 100 consultas cada una, con distintos resultados. El tiempo se mide en la aplicación, desde el envío hasta la respuesta completa. Un fallo o la ausencia de respuesta cuenta como incumplimiento.",
+  "references": ["https://sre.google/workbook/implementing-slos/"],
+  "palette": "auto",
+  "pronunciations":{"día":"[[dˈia]]","días":"[[dˈias]]"},
+  "actors": {
+    "timer": {"icon":"clock","label":"Tiempo de respuesta"},
+    "app": {"icon":"phone","label":"Aplicación","code":"A7","role":"client"},
+    "api": {"icon":"server","label":"Cartelera","role":"service"},
+    "db": {"icon":"database","label":"Funciones","role":"store"}
+  },
+  "scenes": [
+    {"id":"rapido","title":"Una palabra ambigua","view":"flow","nodes":["app","api","db"],"steps":[
+      {"say":"El cine pide que consultar la cartelera sea rápido.","edge":0,"label":"Consultar","value":"¿Rápido?"},
+      {"say":"El servidor responde enseguida, pero tu teléfono sigue esperando.","edge":0,"reverse":true,"label":"Cartelera","value":"Tiempo en el teléfono"}
+    ]},
+    {"id":"medida","title":"El objetivo de servicio","view":"proof","nodes":["timer"],"steps":[
+      {"say":"En la aplicación, el reloj arranca al consultar y se detiene al recibir la respuesta completa.","label":"Punto de medida","value":"Aplicación · ida y vuelta"},
+      {"say":"Un éxito exige una respuesta correcta en medio segundo o menos.","label":"Condición","value":"Correcta en ≤ 500 ms","sound":"tap","soundAt":0.01},
+      {"say":"Cada día deben cumplir la condición al menos noventa y cinco de cada cien consultas.","label":"Objetivo diario","value":"Al menos el 95 %"}
+    ]},
+    {"id":"dia-1","title":"El día que falla","view":"budget","sample":{"total":100,"slow":4,"errors":2,"target":95,"label":"Día 1 · simulación"},"steps":[
+      {"say":"Probemos con cien consultas en un día ficticio.","label":"Consultas"},
+      {"say":"Cuatro tardaron demasiado y dos fallaron.","label":"Fuera del objetivo","sound":"fault","soundAt":0.02},
+      {"say":"Solo noventa y cuatro cumplieron, así que faltó una.","label":"No cumple"}
+    ]},
+    {"id":"dia-2","title":"El límite exacto","view":"budget","sample":{"total":100,"slow":3,"errors":2,"target":95,"label":"Día 2 · simulación"},"steps":[
+      {"say":"Otro día, de cien consultas, tres son lentas y dos fallan.","label":"Consultas"},
+      {"say":"Las cinco siguen contando en el total.","label":"Fuera del objetivo"},
+      {"say":"Noventa y cinco cumplen y alcanzamos justo la meta.","label":"Cumple","sound":"done","soundAt":0.22}
+    ]},
+    {"id":"acuerdo","title":"Un requisito que puede probarse","view":"proof","nodes":["timer"],"steps":[
+      {"say":"Antes de aceptar un requisito de rendimiento, acuerda dónde empieza y termina el reloj.","label":"Reloj","value":"Desde la aplicación"},
+      {"say":"Acuerda también qué es un éxito y qué consultas entran en el total.","label":"Fracción diaria","value":"Éxitos a tiempo / Consultas"},
+      {"say":"Ahora el equipo puede probar si cumplió la promesa.","label":"Prueba","value":"Resultado ≥ 95 %","sound":"lock","soundAt":0.72}
+    ]}
+  ]
+}

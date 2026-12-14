@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src blob:; base-uri 'none'">
+<title>Line World</title>
+<!-- @@OFL@@ -->
+<style>
+@font-face{font-family:"Open Sans";src:url(data:font/woff2;base64,@@FONT@@) format("woff2");font-weight:300 800;font-display:swap}
+:root{--red:#9e1b32;--ink:#333e48;--mid:#696969;--rule:#e7e7e7;--paper:#f7f7f7;--pale:#cfcfcf}
+*{box-sizing:border-box}
+html{color-scheme:light}
+body{font:16px/1.55 "Open Sans",Arial,sans-serif;color:var(--ink);background:white;margin:0}
+main,header>div{width:min(94%,1320px);margin:auto}
+header{border-bottom:1px solid var(--rule)}
+header>div,.brand,.toolbar,.meta,.actionRow,.tabs,.chapterList,.tools{display:flex;align-items:center}
+header>div{min-height:70px;justify-content:space-between;gap:16px}
+.brand{gap:12px;font-weight:780;font-size:19px;letter-spacing:-.45px}
+.brand svg{width:35px;height:35px;flex:none}
+.toolbar{font-size:14px;gap:28px;color:var(--mid)}
+.toolbar label{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--ink)}
+input{accent-color:var(--red);width:18px;height:18px;margin:0}
+main{display:grid;grid-template-columns:minmax(0,1fr) 355px;gap:42px;padding:34px 0 70px}
+main>section,aside{min-width:0}
+button,select{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+button,a,select{touch-action:manipulation}
+button:hover,a:hover{color:var(--red)}
+:focus-visible{outline:3px solid #007298;outline-offset:3px}
+a{color:var(--red);text-underline-offset:.22em}
+.meta,#sectionTitle,.eyebrow{font-size:13px;letter-spacing:1.6px;text-transform:uppercase;font-weight:760}
+.meta{color:var(--red);gap:10px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(29px,3vw,43px);line-height:1.17;letter-spacing:-1.6px;margin:8px 0 9px;font-weight:775;text-wrap:balance}
+#question{font-size:17px;margin-bottom:21px;max-width:85ch}
+.viewer{overflow:hidden;border:1px solid var(--pale);border-radius:13px;background:white}
+video{display:block;width:100%;aspect-ratio:16/9;background:#fff;cursor:pointer;min-height:0}
+.viewer:fullscreen{display:flex;flex-direction:column;justify-content:center;border:0;border-radius:0}
+.viewer:fullscreen video{flex:1;object-fit:contain}
+.controls{display:flex;align-items:center;gap:8px;background:var(--paper);padding:3px 11px 6px}
+.controls button,.controls select{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:6px;font-size:14px;font-weight:650}
+.controls button:hover,.controls button[aria-pressed=true]{background:var(--rule);color:var(--red)}
+.controls button:focus-visible,.controls select:focus-visible{outline-offset:0}
+.controls svg{display:block;width:22px;height:22px;fill:currentColor}
+.controls #play{color:var(--red)}
+.controls select{width:72px;text-align:center}
+#time{font-size:14px;font-variant-numeric:tabular-nums;margin-right:auto;white-space:nowrap}
+#captions{margin:0 auto;padding:4px 12px 12px;font-weight:650;text-align:center;min-height:3.8em;line-height:1.4;font-size:clamp(16px,1.45vw,22px);text-wrap:balance}
+#position{display:block;width:100%;background:var(--paper);height:21px;cursor:pointer}
+#playerError{padding:8px;color:var(--red)}
+#cc{font-size:13px;font-weight:780}
+#cc span{border:1.7px solid;border-radius:4px;padding:0 3px;line-height:1.25}
+#play[aria-label="Pausar"] .start,#play[aria-label="Reproducir"] .pause,#mute[aria-pressed=true] .loud,#mute[aria-pressed=false] .silent{display:none}
+.actionRow{justify-content:space-between;gap:12px;margin:17px 0 22px;flex-wrap:wrap}
+.tools{gap:20px;font-size:14px;font-weight:670}
+.tools a{text-decoration:none}
+.tools a:hover{text-decoration:underline}
+#next,#again{display:inline-flex;gap:11px;align-items:center;border-radius:8px;background:var(--red);color:white;font-weight:700;font-size:15px;padding:10px 17px}
+#next:hover,#again:hover{background:#6d1222}
+#next svg{width:19px;height:19px}
+.tabs{border-bottom:1px solid var(--pale);gap:29px;margin:6px 0 18px}
+.tabs button{font-size:15px;font-weight:675;border-bottom:3px solid transparent;padding:10px 0}
+.tabs button[aria-selected=true]{color:var(--red);border-color:var(--red)}
+#playlist{display:flex;flex-direction:column;gap:6px}
+#sectionTitle{display:flex;justify-content:space-between;margin-bottom:18px;letter-spacing:1.4px}
+#progress{letter-spacing:0;color:var(--mid);text-transform:none;font-weight:550}
+.episode{width:100%;display:grid;grid-template-columns:99px 1fr;align-items:center;gap:15px;text-align:left;min-height:94px;padding:13px 9px 13px 13px;border-radius:10px;border:1px solid transparent}
+.episode[aria-current=true],.episode:hover{background:var(--paper)}
+.episode[aria-current=true]{border-color:var(--red)}
+.thumb{width:100%;height:auto;border:1px solid var(--rule);border-radius:6px;background:white}
+.etitle{font-size:15.5px;font-weight:715;line-height:1.37;display:block;letter-spacing:-.3px}
+.einfo{display:flex;align-items:center;justify-content:space-between;gap:7px;color:var(--mid);font-size:12px;margin-bottom:4px;font-weight:600}
+.episode[aria-current=true] .einfo,.episode[aria-current=true] .etitle{color:var(--red)}
+.chapterList{flex-direction:column;align-items:stretch}
+.jump{display:flex;gap:15px;padding:10px 12px;text-align:left;border-radius:6px;line-height:1.55}
+.jump time{font-variant-numeric:tabular-nums;color:var(--red);font-size:14px;font-weight:670;margin-top:2px}
+.jump[aria-current=true]{background:var(--paper);font-weight:680}
+#source{font-size:14px;line-height:1.7;color:var(--mid);padding:15px 10px 0}
+#source a{font-weight:630}
+#quiz h2{font-size:21px;line-height:1.35;letter-spacing:-.4px;margin-bottom:16px}
+#options{display:grid;gap:8px}
+.choice{display:flex;align-items:center;gap:13px;text-align:left;padding:11px 14px;border:1px solid var(--pale);border-radius:9px}
+.choice span{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;color:var(--ink);background:var(--rule);font-size:14px;font-weight:740}
+.choice[aria-pressed=true]{border-color:var(--red)}
+.choice[aria-pressed=true] span{color:#fff;background:var(--red)}
+#reason{margin:17px 0 14px}
+#pick{display:none}
+[hidden]{display:none!important}
+@media(max-width:1030px){
+  main{grid-template-columns:minmax(0,1fr) 298px;gap:25px}
+  .episode{grid-template-columns:75px 1fr;gap:10px;min-height:83px;padding:9px 8px}
+}
+@media(max-width:820px){
+  main,header>div{width:91%}
+  main{display:block;padding-top:18px}
+  #pick{display:block;width:100%;padding:9px 12px;margin:0 0 22px;background:var(--paper);border:1px solid var(--pale);border-radius:8px;font-weight:630}
+  .toolbar{gap:14px}.toolbar>span{display:none}.brand{font-size:16px;gap:8px}.brand svg{width:28px}
+  h1{letter-spacing:-.9px}#question{font-size:15px}
+  aside{margin-top:32px}#playlist{display:grid;grid-template-columns:repeat(auto-fit,minmax(275px,1fr))}
+  .tools{gap:14px;font-size:14px}#next{font-size:14px;padding:10px 14px}
+  .tabs{gap:22px} .jump{padding:9px 5px;font-size:15px}
+}
+@media(max-width:500px){
+  .toolbar label{font-size:12px}.brand{font-size:14px}
+  .actionRow{align-items:stretch;flex-direction:column}
+  .actionRow>*,.tools{justify-content:center} .tools{gap:25px;padding:2px}
+  #pick{font-size:14px} .tabs{justify-content:space-between;gap:6px}
+  .controls{gap:1px;padding:0 3px 4px}.controls button{width:36px}
+  .controls select{width:59px;font-size:13px}#time{font-size:12px}
+  #captions{font-size:15px;min-height:5.1em}
+}
+@media(max-width:360px){
+  .tabs button{font-size:13px}.tools{gap:13px}.controls button{width:32px}
+  .controls select{width:57px;font-size:12px}
+}
+@media(orientation:landscape) and (max-height:500px){
+  .viewer:fullscreen #captions{min-height:2.9em;padding:0 12px;font-size:14px}
+  .viewer:fullscreen .controls{padding:0 12px}
+  .viewer:fullscreen #position{height:16px}
+}
+</style>
+</head>
+<body>
+<header><div><div class="brand">
+<svg viewBox="0 0 40 40" aria-hidden="true" fill="none"><path d="M8 11h12v18h12M20 11h12" stroke="#333e48" stroke-width="3" stroke-linejoin="round"/><circle cx="8" cy="11" r="6" fill="#9e1b32"/><rect x="27" y="6" width="10" height="10" rx="2" fill="#333e48"/><rect x="27" y="24" width="10" height="10" rx="2" fill="#9e1b32"/></svg>
+<span id="name"></span></div>
+<div class="toolbar"><span id="length"></span><label><input type="checkbox" id="auto">Reproducción continua</label></div></div></header>
+<main>
+<section aria-label="Episodio actual">
+<select id="pick" aria-label="Elegir episodio"></select>
+<div class="meta" id="meta"></div>
+<h1 id="title"></h1>
+<p id="question"></p>
+<div id="viewer" class="viewer" role="group" aria-label="Reproductor de video">
+<video playsinline preload="metadata" aria-label="Video del episodio"></video>
+<p id="captions" hidden></p>
+<input type="range" id="position" min="0" max="1" step="0.01" value="0" aria-label="Posición del video">
+<div class="controls">
+<button id="play" aria-label="Reproducir" title="Reproducir o pausar (K)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="start" d="M6 3l15 9L6 21z"/><path class="pause" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg></button>
+<span id="time"></span>
+<button id="mute" aria-label="Silenciar" aria-pressed="false" title="Silenciar (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h4l6-5v16l-6-5H2z"/><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path class="loud" d="M15 8q4 4 0 8M18 5q7 7 0 14"/><path class="silent" d="m16 9 5 6m0-6-5 6"/></g></svg></button>
+<button id="cc" aria-label="Subtítulos en español" title="Subtítulos en español (C)" aria-pressed="false"><span aria-hidden="true">CC</span></button>
+<select id="speed" aria-label="Velocidad del video" title="Velocidad"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select>
+<button id="full" aria-label="Pantalla completa" title="Pantalla completa (F)"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" stroke="currentColor" fill="none" stroke-width="2.3"/></svg></button>
+</div><p id="playerError" role="status" hidden></p>
+</div>
+<div class="actionRow"><div class="tools"><a id="mp4">Video MP4</a><a id="srt">Subtítulos</a><a id="json">Guion JSON</a></div>
+<button id="next"><span>Siguiente video</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button></div>
+<div role="tablist" class="tabs" aria-label="Material del episodio"><button role="tab" aria-controls="chapters">Capítulos</button><button role="tab" aria-controls="quiz">Ponte a prueba</button><button role="tab" aria-controls="script">Transcripción</button></div>
+<section id="chapters" role="tabpanel" aria-label="Capítulos"><div id="chapterList" class="chapterList"></div><div id="source"></div></section>
+<section id="quiz" role="tabpanel" aria-label="Ponte a prueba" hidden><h2 id="challenge"></h2><div id="options"></div><p role="status" id="reason"></p><button id="again" hidden>Repasar esta escena</button></section>
+<section id="script" role="tabpanel" aria-label="Transcripción" hidden><div id="lines" class="chapterList"></div></section>
+</section>
+<aside><div id="sectionTitle"><h2 class="eyebrow">Episodios</h2><span id="progress"></span></div><nav id="playlist" aria-label="Elegir episodio"></nav></aside>
+</main>
+<script type="application/json" id="collection">@@SERIES@@</script>
+<script>
+"use strict";
+const get=id=>document.getElementById(id);
+const {title,episodes}=JSON.parse(get("collection").textContent);
+get("collection").remove();
+const video=document.querySelector("video");
+const viewer=get("viewer"),position=get("position"),captions=get("captions");
+let current=-1, state=[], addresses=[], lastChapter=-1, lastLine=-1;
+const viewed=new Set(),answers=new Map();
+const clock=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");
+const number=i=>String(i+1).padStart(2,"0");
+const cover=e=>"data:image/jpeg;base64,"+e.cover;
+function node(tag,text,cls) {
+  const el=document.createElement(tag);
+  if(text!==null)el.textContent=text;
+  if(cls)el.className=cls;
+  return el;
+}
+function link(data,type) {
+  const address=URL.createObjectURL(new Blob([data],{type}));
+  addresses.push(address);return address;
+}
+function bytes(base64) {
+  const raw=atob(base64);
+  const data=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)data[i]=raw.charCodeAt(i);
+  return data;
+}
+get("name").textContent=title;
+get("length").textContent=episodes.length+" episodios · "+clock(Math.round(episodes.reduce((t,e)=>t+e.duration,0)));
+const tabs=[...document.querySelectorAll(".tabs button")];
+function panel(i) {
+  if(i===1&&!video.paused)video.pause();
+  tabs.forEach((b,k)=>{
+    b.setAttribute("aria-selected",String(i===k));b.tabIndex=k===i?0:-1;
+    get(b.getAttribute("aria-controls")).hidden=i!==k;
+  });
+}
+tabs.forEach((b,i)=>{
+  b.onclick=()=>panel(i);
+  b.onkeydown=event=>{
+    if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+    event.preventDefault();
+    const n=event.key==="Home"?0:event.key==="End"?tabs.length-1:(i+tabs.length+(event.key==="ArrowLeft"?-1:1))%tabs.length;
+    panel(n);tabs[n].focus();
+  };
+});
+function message(text) {
+  get("playerError").hidden=!text;get("playerError").textContent=text;
+}
+function start() {
+  message("");
+  video.play().catch(error=>{
+    if(error.name!=="AbortError")message("Pulsa reproducir o descarga el MP4 para abrirlo en otro reproductor.");
+  });
+}
+function toggle() {if(video.paused)start();else video.pause();}
+function jump(t) {
+  video.currentTime=t;start();
+  if(viewer.getBoundingClientRect().top<0)viewer.scrollIntoView({block:"center"});
+}
+function jumpList(element,items) {
+  element.replaceChildren();
+  return items.map(item=>{
+    const button=node("button",null,"jump");
+    button.append(node("time",clock(item.start)),node("span",item.text));
+    button.onclick=()=>jump(item.start);
+    element.append(button);return button;
+  });
+}
+function progress() {get("progress").textContent=viewed.size+" de "+episodes.length+" vistos";}
+function question(e) {
+  get("challenge").textContent=e.quiz;
+  get("options").replaceChildren();
+  const index=current;
+  function mark(j) {
+    get("again").hidden=j===undefined;
+    get("reason").textContent=j===undefined?"":j===e.answer?"Correcto. "+e.why:"Revisa tu respuesta. "+e.why;
+    [...get("options").children].forEach((b,k)=>b.setAttribute("aria-pressed",String(k===j)));
+  }
+  e.options.forEach((text,j)=>{
+    const button=node("button",null,"choice");
+    button.append(node("span",String.fromCharCode(65+j)),document.createTextNode(text));
+    button.onclick=()=>{answers.set(index,j);mark(j);};
+    get("options").append(button);
+  });
+  get("again").onclick=()=>jump(e.chapters.find(s=>s.id===e.review).start);
+  mark(answers.get(index));
+}
+function choose(index,play=false) {
+  const e=episodes[index];current=index;
+  video.pause();video.removeAttribute("src");video.replaceChildren();video.load();message("");
+  addresses.forEach(a=>URL.revokeObjectURL(a));addresses=[];
+  get("pick").value=String(index);
+  [...get("playlist").children].forEach((b,i)=>b.setAttribute("aria-current",String(i===index)));
+  document.title=e.story.title+" · "+title;
+  get("title").textContent=e.story.title;
+  get("meta").textContent=number(index)+"   /   "+e.topic;
+  get("question").textContent=e.story.question;
+  const movie=link(bytes(e.movie),"video/mp4");position.max=e.duration;
+  video.poster=cover(e);video.src=movie;
+  const subs=node("track",null);
+  subs.kind="subtitles";subs.label="Español";subs.srclang="es";
+  subs.src=link(e.vtt,"text/vtt;charset=utf-8");video.append(subs);
+  subs.track.mode="hidden";
+  subs.oncuechange=updateCaption;
+  get("mp4").href=movie;get("srt").href=link(e.captions,"application/x-subrip;charset=utf-8");
+  get("json").href=link(JSON.stringify(e.story,null,2)+"\n","application/json;charset=utf-8");
+  for(const name of ["mp4","srt","json"])get(name).download=e.id+"."+name;
+  document.querySelector("#next span").textContent=index===episodes.length-1?"Volver al inicio":"Siguiente video";
+  const chapterButtons=jumpList(get("chapterList"),e.chapters.map(s=>({start:s.start,text:s.title})));
+  const lineButtons=jumpList(get("lines"),e.cues.map(c=>({start:c.startMs/1000,text:c.text.replaceAll("\n"," ")})));
+  state=[chapterButtons,lineButtons];lastChapter=lastLine=-1;
+  get("source").replaceChildren(node("p",e.story.source));
+  (e.story.references||[]).forEach((url,k)=>{
+    const a=node("a",k===0&&e.referenceLabel?e.referenceLabel:new URL(url).hostname);
+    a.href=url;a.target="_blank";a.rel="noopener noreferrer";get("source").append(a,node("br",null));
+  });
+  question(e);panel(0);sync();
+  if(play)start();
+}
+function updateCaption() {
+  if(captions.hidden||current<0)return;
+  const ms=video.currentTime*1000;
+  const body=episodes[current].cues.find(c=>c.startMs<=ms&&ms<c.endMs)?.text||"";
+  if(captions.textContent!==body)captions.textContent=body;
+}
+function sync() {
+  if(current<0||!state.length)return;
+  const e=episodes[current],t=video.currentTime;
+  position.value=String(t);
+  const stamp=clock(Math.floor(t))+" / "+clock(Math.round(e.duration));
+  if(get("time").textContent!==stamp){get("time").textContent=stamp;position.setAttribute("aria-valuetext",stamp);}
+  updateCaption();
+  const ch=e.chapters.findIndex(s=>s.start<=t&&t<s.end);
+  const cue=e.cues.findIndex(s=>s.startMs<=t*1000&&t*1000<s.endMs);
+  if(ch!==lastChapter)state[0].forEach((b,k)=>b.setAttribute("aria-current",String(k===ch)));
+  if(cue!==lastLine)state[1].forEach((b,k)=>b.setAttribute("aria-current",String(k===cue)));
+  lastChapter=ch;lastLine=cue;
+}
+episodes.forEach((e,i)=>{
+  const b=node("button",null,"episode"),image=node("img",null,"thumb");
+  image.src=cover(e);image.alt="";
+  const text=node("span",null),details=node("span",null,"einfo");
+  details.append(node("span",number(i)+" · "+e.topic),node("time",clock(Math.round(e.duration))));
+  text.append(details,node("span",e.story.title,"etitle"));b.append(image,text);
+  b.onclick=()=>{
+    choose(i,!video.paused);
+    if(video.getBoundingClientRect().top<0)get("meta").scrollIntoView({block:"start"});
+  };
+  get("playlist").append(b);
+  const opt=node("option",number(i)+" · "+e.story.title);opt.value=i;get("pick").append(opt);
+});
+get("pick").onchange=event=>choose(Number(event.target.value),!video.paused);
+get("next").onclick=()=>{choose((current+1)%episodes.length,true);if(video.getBoundingClientRect().top<0)get("meta").scrollIntoView();};
+video.ontimeupdate=video.onseeked=sync;
+video.onloadedmetadata=()=>{video.playbackRate=Number(get("speed").value);sync();};
+video.onplay=video.onpause=()=>get("play").setAttribute("aria-label",video.paused?"Reproducir":"Pausar");
+video.onerror=()=>{if(video.hasAttribute("src"))message("No se pudo reproducir el video. Descarga el MP4 para verlo en otro reproductor.");};
+video.onclick=get("play").onclick=toggle;
+get("mute").onclick=()=>{video.muted=!video.muted;get("mute").setAttribute("aria-pressed",String(video.muted));};
+get("cc").onclick=()=>{
+  captions.hidden=!captions.hidden;
+  get("cc").setAttribute("aria-pressed",String(!captions.hidden));updateCaption();
+};
+get("speed").onchange=()=>{video.playbackRate=Number(get("speed").value);};
+position.oninput=()=>{video.currentTime=Number(position.value);sync();};
+position.onkeydown=e=>{
+  if(e.key!=="ArrowLeft"&&e.key!=="ArrowRight")return;
+  e.preventDefault();video.currentTime=Math.min(+position.max,Math.max(0,video.currentTime+(e.key==="ArrowLeft"?-5:5)));
+};
+get("full").hidden=!document.fullscreenEnabled&&!video.webkitEnterFullscreen;
+get("full").onclick=async()=>{
+  try {
+    if(document.fullscreenElement)await document.exitFullscreen();
+    else if(document.fullscreenEnabled)await viewer.requestFullscreen();
+    else {
+      const track=video.textTracks[0];
+      track.mode=captions.hidden?"hidden":"showing";
+      video.addEventListener("webkitendfullscreen",()=>track.mode="hidden",{once:true});
+      video.webkitEnterFullscreen();
+    }
+  } catch {message("La pantalla completa no está disponible en esta ventana.");}
+};
+document.onfullscreenchange=()=>get("full").setAttribute("aria-label",document.fullscreenElement?"Salir de pantalla completa":"Pantalla completa");
+document.addEventListener("keydown",event=>{
+  if(event.altKey||event.ctrlKey||event.metaKey||event.repeat||event.target.matches("select,input,textarea"))return;
+  const shortcut=({k:"play",c:"cc",m:"mute",f:"full"})[event.key.toLowerCase()];
+  if(shortcut&&!get(shortcut).hidden){event.preventDefault();get(shortcut).click();}
+});
+video.onended=()=>{
+  viewed.add(current);progress();
+  if(get("auto").checked&&current<episodes.length-1)choose(current+1,true);
+  else {
+    if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+    panel(1);
+    if(get("quiz").getBoundingClientRect().top>innerHeight-100)get("quiz").scrollIntoView({block:"center"});
+  }
+};
+choose(0);progress();
+</script>
+</body>
+</html>

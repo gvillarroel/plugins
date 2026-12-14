@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "line-world",
-  "version": "1.16.0",
-  "description": "Create and edit narrated explainers with measured attention, source-based charts, portraits, original illustrations and filmed scenes. Generate voices and effects, edit Google Vids and verify the exported MP4.",
+  "version": "1.17.0",
+  "description": "Explain requirements and software components with narrated diagrams, test cases and offline video lessons. Combine charts, illustrations, portraits and footage, generate voices and effects, edit Google Vids and verify exported MP4s.",
   "author": {
     "name": "Gerardo Villarroel"
   },
@@ -10,7 +10,7 @@
     "com.openai": {
       "interface": {
         "displayName": "Line World Motion Studio",
-        "shortDescription": "Create narrated videos with verified motion, imagery and sound.",
+        "shortDescription": "Create narrated videos and animated software diagrams.",
         "category": "Creativity"
       }
     }

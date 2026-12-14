@@ -1,0 +1,7 @@
+{
+  "title":"Arquitectura de software",
+  "episodes":[
+    {"id":"requisitos"},{"id":"componentes"},{"id":"reintentos"},
+    {"id":"eventos"},{"id":"rendimiento"},{"id":"capacidad"}
+  ]
+}

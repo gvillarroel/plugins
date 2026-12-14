@@ -1,0 +1,39 @@
+{
+  "tool": "Earshot 1.0.0",
+  "format": "wav",
+  "sounds": [
+    {
+      "name": "tap",
+      "sound": "tick/key",
+      "seed": 29
+    },
+    {
+      "name": "sent",
+      "sound": "send/swoosh",
+      "seed": 12
+    },
+    {
+      "name": "done",
+      "sound": "success/triad",
+      "voice": "marimba",
+      "dur": 0.55,
+      "seed": 5
+    },
+    {
+      "name": "lock",
+      "sound": "switch/light",
+      "seed": 9
+    },
+    {
+      "name": "fault",
+      "sound": "warning/knock",
+      "seed": 17
+    },
+    {
+      "name": "punch",
+      "sound": "success/shutter",
+      "seed": 19
+    }
+  ],
+  "postprocess": "FFmpeg mono, 48 kHz, PCM s16le"
+}

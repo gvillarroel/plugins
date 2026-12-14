@@ -1,0 +1,39 @@
+{
+  "title":"¿Me queda un día?",
+  "question":"¿Cómo conviertes «aceptamos devoluciones durante siete días» en una prueba sin ambigüedades?",
+  "source":"Política inventada para el ejercicio. Solo se comprueba el plazo de solicitud. La entrega es el 4 de mayo. Se comparan fechas de calendario de la tienda y cada prueba usa un pedido independiente.",
+  "pronunciations":{"día":"[[dˈia]]","días":"[[dˈias]]"},
+  "actors":{
+    "box":{"icon":"box","label":"Pedido entregado"},
+    "policy":{"icon":"document","code":"R1","label":"Regla de plazo"},
+    "test":{"icon":"calendar","label":"Pruebas de frontera"}
+  },
+  "scenes":[
+    {"id":"duda","title":"Dos cuentas distintas","view":"proof","nodes":["box"],"steps":[
+      {"say":"Te entregaron un paquete el cuatro de mayo y quieres devolverlo el once.","label":"Entrega y solicitud","value":"4 de mayo → 11 de mayo"},
+      {"say":"La tienda te da siete días.","label":"Plazo","value":"7 días"},
+      {"say":"¿Llegaste justo a tiempo o te pasaste por un día?","label":"La duda","value":"¿El día 4 cuenta?"}
+    ]},
+    {"id":"contrato","title":"El día de la entrega","view":"proof","nodes":["policy"],"steps":[
+      {"say":"Hay dos formas de contar, así que la tienda elige una.","label":"Referencia","value":"Calendario de la tienda"},
+      {"say":"El día cero es la fecha en que recibes el paquete.","label":"Inicio","value":"Entrega = día 0","sound":"tap","soundAt":0.02},
+      {"say":"Se puede solicitar la devolución hasta el día siete incluido.","label":"Último día válido","value":"Día 7 completo"}
+    ]},
+    {"id":"contar","title":"Dónde cambia el resultado","view":"threshold","nodes":["box"],
+      "scale":{"from":0,"to":8,"limit":7,"op":"<=","metric":"Días desde la entrega","pass":"En plazo","fail":"Fuera de plazo"},
+      "steps":[
+        {"say":"Dejamos el paquete en el cuatro de mayo.","label":"4 de mayo","at":0},
+        {"say":"El cinco es el primer día después de la entrega.","label":"5 de mayo","at":1,"sound":"tap","soundAt":0.66},
+        {"say":"Cuenta conmigo hasta el diez de mayo.","label":"10 de mayo","at":6,"expect":true},
+        {"say":"Van seis días y todavía puedes pedirla.","label":"10 de mayo","at":6,"expect":true},
+        {"say":"El once es el día siete, así que llegaste a tiempo.","label":"11 de mayo","at":7,"expect":true,"sound":"done","soundAt":0.67},
+        {"say":"Una solicitud el doce de mayo queda fuera del plazo.","label":"12 de mayo","at":8,"expect":false,"sound":"fault","soundAt":0.67}
+      ]},
+    {"id":"prueba","title":"Tres pruebas que distinguen la regla","view":"proof","nodes":["test"],"steps":[
+      {"say":"Para probar el requisito, toma un pedido distinto en cada fecha.","label":"Preparación","value":"Misma fecha de entrega"},
+      {"say":"Prueba el día anterior al límite.","label":"10 de mayo · día 6","code":"10","value":"Dentro del plazo"},
+      {"say":"Prueba el último día permitido.","label":"11 de mayo · día 7","code":"11","value":"Dentro del plazo"},
+      {"say":"Y prueba el siguiente, donde la respuesta tiene que cambiar.","label":"12 de mayo · día 8","code":"12","value":"Fuera del plazo","sound":"lock","soundAt":0.61}
+    ]}
+  ]
+}

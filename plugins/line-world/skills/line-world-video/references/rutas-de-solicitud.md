@@ -28,6 +28,12 @@ También se puede llamar a `route(text)` desde [request_route.py](../scripts/req
 
 Los argumentos entre llaves representan archivos, directorios o tiempos por resolver. Asigna un directorio distinto por productor fuera del plugin. Usa el proyecto original para una revisión parcial. Sustituye los marcadores como argumentos individuales, sin intérprete de comandos. Conserva los textos del usuario en datos editables, incluso si contienen comillas o caracteres especiales. No uses un título como nombre de archivo.
 
+## Requerimientos y componentes
+
+La ruta `technical-explainer` propone un guion de arquitectura en español. `adapt-architecture` pide al autor sustituir el ejemplo, sus cifras y sus supuestos por el caso solicitado. En una demostración del propio ejemplo se puede conservar el caso ficticio. `recompose-architecture` marca un formato que necesita otro encuadre. Las plantillas de `explain` se componen en 16:9 a 720p o 1080p. Revisa la [guía de arquitectura](arquitectura-de-software.md) antes de producir la voz. Para una aplicación existente, conserva los nombres, dependencias y reglas que indique la fuente.
+
+Si se combinan requisitos y componentes, revisa también `options.relatedExamples`. Por ejemplo, el primer guion puede plantear el criterio y el segundo mostrar el mapa del servicio o la secuencia de mensajes que lo hace posible.
+
 ## Partir de un ejemplo de la galería
 
 Para seleccionar una plantilla, empieza por `Usa el ejemplo «nombre»` o `Use the template "ID"`. Se admiten los nombres visibles y los identificadores de `video_gallery.py --list`. El paso `gallery-example` prepara [una copia editable](pelicula-local.md#elegir-un-ejemplo-editable). En `adapt-example`, revisa el resto de la solicitud, cambia el contenido y aplica el formato antes de seguir. Si la solicitud menciona un proyecto existente, un clip o una superposición, `example-reference-only` conserva el ejemplo como referencia visual.

@@ -60,6 +60,18 @@ class SceneAudioTest(unittest.TestCase):
         self.assertFalse((self.out / scene["voice"]).exists())
         self.assertFalse((self.out / scene["effects"][0]["file"]).exists())
 
+    def test_action_relative_to_measured_phrase_uses_lead_gap_and_reading_hold(self):
+        self.scene["effects"] = [{"file": "cue.wav", "at_sentence": i, "beat_progress": .5} for i in (1, 2)]
+        scene = self.build(self.scene)["scenes"][0]
+        self.assertEqual([c["absolute_start_sample"] for c in scene["effects"]], [18000, 54000])
+        for bad in (-.01, True, 1.1, float("nan")):
+            self.scene["effects"] = [{"file": "cue.wav", "at_sentence": 1, "beat_progress": bad}]
+            with self.assertRaisesRegex(ValueError, "beat_progress"):
+                self.build(self.scene)
+        self.scene["effects"] = [{"file": "cue.wav", "at_s": 0, "beat_progress": .2}]
+        with self.assertRaisesRegex(ValueError, "requires at_sentence"):
+            self.build(self.scene)
+
     def test_failed_render_preserves_accepted_master_and_authored_content(self):
         initial = self.build(self.scene)
         self.scene["effects"][0] = {"file": "cue.wav", "at_s": 1.49}

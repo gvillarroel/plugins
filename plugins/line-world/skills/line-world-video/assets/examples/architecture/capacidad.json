@@ -1,0 +1,33 @@
+{
+  "title": "La cola que crece sola",
+  "question": "¿Basta con igualar la capacidad de procesamiento al ritmo de llegada?",
+  "source": "Imprenta ficticia. Simulación discreta con lotes al inicio de cada minuto, sin fallos ni reintentos, y trabajos de igual coste. La capacidad se aplica después de las entradas de cada lote.",
+  "palette": "auto",
+  "actors": {
+    "orders": {"icon":"browser","label":"Pedidos","role":"client"},
+    "pending": {"icon":"queue","label":"Cola","role":"store"},
+    "print": {"icon":"printer","label":"Impresoras","role":"service"}
+  },
+  "scenes": [
+    {"id":"misterio","title":"La espera","view":"flow","nodes":["orders","pending","print"],"steps":[
+      {"say":"En esta imprenta todo funciona, pero la fila crece cada minuto.","edge":0,"label":"Trabajos","value":"En espera","sound":"sent","soundAt":0.08},
+      {"say":"¿Dónde está el atasco?","edge":1,"label":"Imprimir","value":"¿Qué falta?"}
+    ]},
+    {"id":"simulacion","title":"Cinco minutos en la imprenta","view":"queue","nodes":["orders","pending","print"],"steps":[
+      {"say":"En el primer minuto entran tres trabajos y las máquinas terminan dos.","arrivals":3,"capacity":2,"sound":"tap","soundAt":0.1},
+      {"say":"En el segundo minuto entran otros tres y terminamos dos más.","arrivals":3,"capacity":2},
+      {"say":"Al final del tercer minuto, ya tenemos tres pendientes.","arrivals":3,"capacity":2,"sound":"fault","soundAt":0.77},
+      {"say":"Subimos la capacidad a tres por minuto y la fila deja de crecer.","arrivals":3,"capacity":3,"sound":"lock","soundAt":0.02},
+      {"say":"Los pedidos cambian, pero todavía quedan tres pendientes.","arrivals":3,"capacity":3}
+    ]},
+    {"id":"recuperacion","title":"Volver a cero","view":"queue","nodes":["orders","pending","print"],"continue":true,"steps":[
+      {"say":"Ahora podemos imprimir cinco por minuto y siguen entrando tres.","arrivals":3,"capacity":5,"sound":"sent","soundAt":0.08},
+      {"say":"En el minuto siete quedan cuatro por hacer y terminamos los cuatro.","arrivals":3,"capacity":5,"sound":"done","soundAt":0.8}
+    ]},
+    {"id":"criterio","title":"Requisito de recuperación","view":"proof","nodes":["print"],"steps":[
+      {"say":"Convierte esa idea en una prueba de capacidad.","label":"Inicio","value":"3 trabajos pendientes"},
+      {"say":"Con tres pedidos nuevos cada minuto, exigimos vaciar la cola en dos minutos.","label":"Carga sostenida","value":"3 trabajos por minuto"},
+      {"say":"En esta simulación, cinco por minuto bastan para cumplir el objetivo.","label":"Criterio de aceptación","value":"Cola vacía en ≤ 2 minutos","sound":"punch","soundAt":0.72}
+    ]}
+  ]
+}
